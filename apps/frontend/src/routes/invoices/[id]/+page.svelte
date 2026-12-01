@@ -442,9 +442,9 @@
               {#each invoice.positions as pos (pos.id)}
                 {@const st = refundStatus(pos.charged_amount, pos.refund_amount)}
                 <TableRow class={pos.is_valid === false ? 'bg-warning/5' : ''}>
-                  <TableCell class="tabular-nums text-sm"
-                    >{formatDate(pos.treatment_date)}</TableCell
-                  >
+                  <TableCell class="tabular-nums text-sm">
+                    {formatDate(pos.treatment_date)}
+                  </TableCell>
                   <TableCell>
                     <div class="flex flex-col gap-0.5">
                       <span class="font-semibold">{pos.goae_number}</span>
@@ -527,9 +527,9 @@
                   <div class="flex flex-col items-end gap-0.5">
                     <span class={totalSt?.className ?? ''}>{formatEur(totalCharged)}</span>
                     {#if totalSt?.tone === 'partial' && totalSt.difference != null}
-                      <span class="text-xs font-normal text-warning"
-                        >{formatEur(totalSt.difference)}</span
-                      >
+                      <span class="text-xs font-normal text-warning">
+                        {formatEur(totalSt.difference)}
+                      </span>
                     {:else if totalSt?.tone === 'rejected'}
                       <span class="text-xs font-normal text-destructive">abgelehnt</span>
                     {/if}

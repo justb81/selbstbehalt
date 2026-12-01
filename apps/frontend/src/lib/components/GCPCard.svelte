@@ -86,13 +86,13 @@
           {#if underThreshold}
             BRE-Staffel nicht gefährdet
           {:else if result.netBenefitOfSubmitting > 0}
-            Vorteil Einreichen: <strong class="text-foreground"
-              >{formatEur(result.netBenefitOfSubmitting)}</strong
-            >
+            Vorteil Einreichen: <strong class="text-foreground">
+              {formatEur(result.netBenefitOfSubmitting)}
+            </strong>
           {:else if result.netBenefitOfSubmitting < 0}
-            Vorteil Selbst zahlen: <strong class="text-foreground"
-              >{formatEur(Math.abs(result.netBenefitOfSubmitting))}</strong
-            >
+            Vorteil Selbst zahlen: <strong class="text-foreground">
+              {formatEur(Math.abs(result.netBenefitOfSubmitting))}
+            </strong>
           {:else}
             Beide Optionen gleichwertig
           {/if}

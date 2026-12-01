@@ -195,9 +195,9 @@
       {/if}
       <Badge variant="outline">{formatEur(insuredPerson.monthly_premium)} / Monat</Badge>
       {#if insuredPerson.self_retention > 0}
-        <Badge variant="outline"
-          >Selbstbehalt: {formatEur(insuredPerson.self_retention)} / Jahr</Badge
-        >
+        <Badge variant="outline">
+          Selbstbehalt: {formatEur(insuredPerson.self_retention)} / Jahr
+        </Badge>
       {/if}
       {#if contract}
         <span class="text-muted-foreground">
@@ -267,8 +267,9 @@
                   <Badge
                     variant="outline"
                     class="border-amber-500/60 text-amber-700 dark:text-amber-400"
-                    >Staffel gebrochen</Badge
                   >
+                    Staffel gebrochen
+                  </Badge>
                 {/if}
               </div>
             </div>
