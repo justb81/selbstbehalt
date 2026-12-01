@@ -18,13 +18,20 @@ updates:
     # any policy (see CLAUDE.md, "Working notes").
     cooldown:
       default-days: 7
+    # At most three npm PRs a week: every minor/patch bump together, every major
+    # bump together (majors break more often and must not hold back the rest),
+    # and security updates — which ignore `update-types` and are never grouped
+    # unless a group says `applies-to: security-updates`.
     groups:
-      dev-dependencies:
-        dependency-type: development
+      npm-minor-patch:
+        patterns: ['*']
         update-types: [minor, patch]
-      prod-dependencies:
-        dependency-type: production
-        update-types: [minor, patch]
+      npm-major:
+        patterns: ['*']
+        update-types: [major]
+      npm-security:
+        applies-to: security-updates
+        patterns: ['*']
     ignore:
       # TypeScript 7 (the native compiler rewrite) is not yet usable here:
       # typescript-eslint still caps its peer range at `typescript: >=4.8.4 <6.1.0`
@@ -47,3 +54,9 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # All action bumps in one PR. This also keeps the init and analyze steps of
+    # github/codeql-action on the same version — a mixed pair fails the Analyze
+    # job with "Loaded a configuration file for version X, but running version Y".
+    groups:
+      actions-all:
+        patterns: ['*']
