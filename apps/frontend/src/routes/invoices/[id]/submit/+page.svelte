@@ -127,10 +127,9 @@
   }
 </script>
 
-<svelte:head
-  ><title>{mode === 'edit' ? 'Einreichung bearbeiten' : 'Einreichung'} · selbstbehalt</title
-  ></svelte:head
->
+<svelte:head>
+  <title>{mode === 'edit' ? 'Einreichung bearbeiten' : 'Einreichung'} · selbstbehalt</title>
+</svelte:head>
 
 <div class="container mx-auto max-w-5xl px-4 py-8 space-y-6">
   <h1 class="text-2xl font-bold tracking-tight">
@@ -228,9 +227,9 @@
                   ? 'Änderungen speichern'
                   : 'Einreichung speichern'}
             </Button>
-            <Button variant="outline" href={resolve('/invoices/[id]', { id: invoiceId })}
-              >Abbrechen</Button
-            >
+            <Button variant="outline" href={resolve('/invoices/[id]', { id: invoiceId })}>
+              Abbrechen
+            </Button>
           </div>
         </CardContent>
       </Card>

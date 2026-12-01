@@ -131,9 +131,9 @@
           </p>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div class="space-y-1">
-              <Label for="insurer"
-                >Versicherungsgesellschaft <span class="text-destructive">*</span></Label
-              >
+              <Label for="insurer">
+                Versicherungsgesellschaft <span class="text-destructive">*</span>
+              </Label>
               <Input
                 id="insurer"
                 type="text"
@@ -236,9 +236,9 @@
                 </div>
               {:else}
                 <div class="space-y-1">
-                  <Label for="person"
-                    >Person auswählen <span class="text-destructive">*</span></Label
-                  >
+                  <Label for="person">
+                    Person auswählen <span class="text-destructive">*</span>
+                  </Label>
                   {#if persons.length === 0}
                     <p class="text-sm text-muted-foreground">
                       Noch keine Personen vorhanden.

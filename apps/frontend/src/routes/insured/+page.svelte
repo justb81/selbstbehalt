@@ -87,8 +87,10 @@
         <p class="text-sm text-muted-foreground">
           Versicherte Personen werden im <a
             href={resolve('/contracts')}
-            class="underline hover:text-primary">Vertrag</a
-          > angelegt.
+            class="underline hover:text-primary"
+          >
+            Vertrag
+          </a> angelegt.
         </p>
       {/snippet}
     </EmptyState>
@@ -107,14 +109,14 @@
               {group.contract.insurer_name}
             </a>
             {#if group.insuredPersons === null}
-              <Badge variant="secondary" class="text-xs"
-                >—<span class="sr-only"> Anzahl nicht verfügbar</span></Badge
-              >
+              <Badge variant="secondary" class="text-xs">
+                —<span class="sr-only"> Anzahl nicht verfügbar</span>
+              </Badge>
             {:else}
-              <Badge variant="secondary" class="text-xs"
-                >{group.insuredPersons.length}
-                {group.insuredPersons.length === 1 ? 'Person' : 'Personen'}</Badge
-              >
+              <Badge variant="secondary" class="text-xs">
+                {group.insuredPersons.length}
+                {group.insuredPersons.length === 1 ? 'Person' : 'Personen'}
+              </Badge>
             {/if}
           </div>
           {#if group.insuredPersons === null}

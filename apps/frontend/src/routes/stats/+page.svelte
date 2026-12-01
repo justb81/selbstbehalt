@@ -440,9 +440,9 @@
     <Card>
       <CardHeader>
         <CardTitle>BRE-Verlauf</CardTitle>
-        <CardDescription
-          >Tatsächliche und prognostizierte Beitragsrückerstattung je Jahr.</CardDescription
-        >
+        <CardDescription>
+          Tatsächliche und prognostizierte Beitragsrückerstattung je Jahr.
+        </CardDescription>
         {#if personOptions.length > 0}
           <div class="pt-2">
             <Select

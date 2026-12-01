@@ -332,9 +332,9 @@
           {#each openInvoices.slice(0, 5) as invoice (invoice.id)}
             <a href={resolve('/invoices/[id]', { id: invoice.id })} class={invoiceRowClass}>
               <span class="flex items-center justify-between gap-2 sm:contents">
-                <span class="text-muted-foreground sm:order-1"
-                  >{formatDate(invoice.invoice_date)}</span
-                >
+                <span class="text-muted-foreground sm:order-1">
+                  {formatDate(invoice.invoice_date)}
+                </span>
                 <span class="flex flex-wrap justify-end gap-1 sm:order-4">
                   <InvoiceBadge status={invoice.status.submission} />
                   <PaymentDueBadge

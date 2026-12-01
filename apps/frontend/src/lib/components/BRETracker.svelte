@@ -136,11 +136,11 @@
           <span>Höchste Stufe erreicht</span>
         {/if}
         {#if projectedBRE > 0}
-          <span
-            >Projizierte BRE: <strong class="text-green-600 dark:text-green-400"
-              >{formatEur(projectedBRE)}</strong
-            ></span
-          >
+          <span>
+            Projizierte BRE: <strong class="text-green-600 dark:text-green-400">
+              {formatEur(projectedBRE)}
+            </strong>
+          </span>
         {/if}
       </div>
     {:else}

@@ -839,9 +839,9 @@
               >
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="text-sm font-semibold">Position {i + 1}</span>
-                  <span class="text-sm text-muted-foreground tabular-nums"
-                    >· {formatEur(pos.charged_amount || 0)}</span
-                  >
+                  <span class="text-sm text-muted-foreground tabular-nums">
+                    · {formatEur(pos.charged_amount || 0)}
+                  </span>
                   {#if pos.is_valid === false}
                     <span
                       class="inline-flex items-center gap-1 rounded-full border border-warning/70 px-2 py-0.5 text-[0.68rem] font-semibold text-warning"
