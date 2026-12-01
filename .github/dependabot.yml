@@ -47,3 +47,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      # The init and analyze steps of github/codeql-action must run the same
+      # version — a mixed pair fails the Analyze job with "Loaded a configuration
+      # file for version X, but running version Y". Bump them in one PR.
+      codeql-action:
+        patterns:
+          - github/codeql-action*
