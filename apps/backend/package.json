@@ -28,7 +28,7 @@
     "@selbstbehalt/shared": "workspace:*",
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.18",
+    "hono": "^4.13.21",
     "zod": "^4.6.6"
   },
   "devDependencies": {
