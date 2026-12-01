@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.16.5](https://github.com/justb81/selbstbehalt/compare/v1.16.4...v1.16.5) (2026-12-01)
+
+### Build System
+
+- **deps-dev:** bump the dev-dependencies group across 1 directory with 5 updates ([#594](https://github.com/justb81/selbstbehalt/issues/594)) ([f8c55c5](https://github.com/justb81/selbstbehalt/commit/f8c55c58307b21e991717ddf0a7f8c8833612ba5))
+- **deps-dev:** bump the npm-major group across 1 directory with 2 updates ([#602](https://github.com/justb81/selbstbehalt/issues/602)) ([adb0825](https://github.com/justb81/selbstbehalt/commit/adb08258f827c27b7336d7f35248a5036e19914f))
+- **deps:** bump anchore/sbom-action ([#600](https://github.com/justb81/selbstbehalt/issues/600)) ([d44b254](https://github.com/justb81/selbstbehalt/commit/d44b2546da6acdf0941bca4b7c57775f6b402701))
+- **deps:** bump codeql-action to 4.39.4 and consolidate dependabot groups ([#599](https://github.com/justb81/selbstbehalt/issues/599)) ([669c2b2](https://github.com/justb81/selbstbehalt/commit/669c2b28521a0275efbbff7d12b70c205c4d862a))
+- **deps:** bump the npm-minor-patch group with 6 updates ([#601](https://github.com/justb81/selbstbehalt/issues/601)) ([4b3db4d](https://github.com/justb81/selbstbehalt/commit/4b3db4d6f99874357719a583bbfef933d811c694))
+
 ## [1.16.4](https://github.com/justb81/selbstbehalt/compare/v1.16.3...v1.16.4) (2026-11-28)
 
 ### Build System
