@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.16.6](https://github.com/justb81/selbstbehalt/compare/v1.16.5...v1.16.6) (2026-12-05)
+
+
+### Build System
+
+* **deps:** bump the actions-all group with 3 updates ([#603](https://github.com/justb81/selbstbehalt/issues/603)) ([89f0885](https://github.com/justb81/selbstbehalt/commit/89f088533c39d74f6a5dfb91713d3d3ae2232876))
+* **deps:** bump the npm-minor-patch group with 14 updates ([#604](https://github.com/justb81/selbstbehalt/issues/604)) ([ddc9c87](https://github.com/justb81/selbstbehalt/commit/ddc9c8748492d454b1c5b100d070ff68ef5168a0))
+
 ## [1.16.5](https://github.com/justb81/selbstbehalt/compare/v1.16.4...v1.16.5) (2026-12-01)
 
 ### Build System
