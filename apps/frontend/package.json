@@ -1,6 +1,6 @@
 {
   "name": "@selbstbehalt/frontend",
-  "version": "1.16.8",
+  "version": "1.16.9",
   "private": true,
   "description": "SvelteKit PWA for selbstbehalt (PKV Manager).",
   "license": "Apache-2.0",
