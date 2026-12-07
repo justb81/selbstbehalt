@@ -35,7 +35,7 @@
     "typecheck": "svelte-check --tsconfig ./tsconfig.json"
   },
   "dependencies": {
-    "@lucide/svelte": "^1.83.0",
+    "@lucide/svelte": "^1.84.0",
     "bits-ui": "^2.22.0",
     "clsx": "^2.1.1",
     "tailwind-merge": "^3.7.1",
