@@ -60,3 +60,34 @@ updates:
     groups:
       actions-all:
         patterns: ['*']
+
+  # Base images in the Dockerfiles and the reverse-proxy compose overrides.
+  # Only the `FROM`/`image:` tags are bumped — Dependabot never scans what an
+  # image contains (apt packages, embedded binaries); that needs an image
+  # scanner. The Caddy Dockerfile takes its tag from `ARG CADDY_VERSION`, which
+  # Dependabot cannot resolve, so its compose override is the one that moves.
+  - package-ecosystem: docker
+    directories:
+      - /apps/backend
+      - /apps/frontend
+      - /deploy/reverse-proxy/caddy
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docker-all:
+        patterns: ['*']
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /deploy/reverse-proxy/caddy
+      - /deploy/reverse-proxy/nginx
+      - /deploy/reverse-proxy/traefik
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      docker-compose-all:
+        patterns: ['*']
