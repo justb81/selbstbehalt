@@ -2,10 +2,9 @@
 
 ## [1.16.9](https://github.com/justb81/selbstbehalt/compare/v1.16.8...v1.16.9) (2026-12-07)
 
-
 ### Bug Fixes
 
-* **docker:** pin node base images to 24 lts ([#612](https://github.com/justb81/selbstbehalt/issues/612)) ([2822fa9](https://github.com/justb81/selbstbehalt/commit/2822fa971831ee846b6d76718ab6a0e3bb592512))
+- **docker:** pin node base images to 24 lts ([#612](https://github.com/justb81/selbstbehalt/issues/612)) ([2822fa9](https://github.com/justb81/selbstbehalt/commit/2822fa971831ee846b6d76718ab6a0e3bb592512))
 
 ## [1.16.8](https://github.com/justb81/selbstbehalt/compare/v1.16.7...v1.16.8) (2026-12-07)
 
