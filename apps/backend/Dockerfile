@@ -65,12 +65,6 @@ ENV DATABASE_PATH=/app/db/pkv.sqlite
 ENV PORT=8080
 WORKDIR /app
 
-# gosu lets the entrypoint drop from root to the unprivileged `node` user after
-# fixing bind-mount ownership (see docker-entrypoint.sh).
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends gosu \
-  && rm -rf /var/lib/apt/lists/*
-
 COPY --from=build /app ./
 COPY apps/backend/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh

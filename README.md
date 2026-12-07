@@ -169,8 +169,10 @@ automatically. Two workflows run on every push to `main` and every pull request
   - **SBOM** — a [CycloneDX](https://cyclonedx.org/) SBOM (`sbom.cdx.json`) is
     generated per build and uploaded as the `sbom-cyclonedx` artifact.
 
-[Dependabot](.github/dependabot.yml) keeps npm packages and GitHub Actions
-patched with grouped, cooldown-gated PRs (see above). Every action is pinned to a
+[Dependabot](.github/dependabot.yml) keeps npm packages, GitHub Actions and
+container base images (Dockerfiles, reverse-proxy compose files) patched with
+grouped, cooldown-gated PRs (see above). It only bumps image tags — what an image
+contains (apt packages, embedded binaries) needs an image scanner. Every action is pinned to a
 full commit SHA with its version as a trailing comment — a re-pointed upstream
 tag can therefore not change what a workflow runs, and Dependabot keeps the pins
 current. Each workflow also declares the minimal `permissions:` it needs

@@ -9,7 +9,9 @@
 # database file with SQLITE_CANTOPEN.
 #
 # When started as root we fix ownership of the data directories, then drop to
-# `node` (via gosu) to exec the server. If the container is already running as a
+# `node` (via `setpriv` from util-linux — Essential in Debian, so already in the
+# base image; unlike gosu it is no Go binary dragging an outdated Go stdlib
+# into the image) to exec the server. If the container is already running as a
 # non-root user (e.g. a compose `user:` override mapping to the host UID), we
 # skip the chown and exec directly — the bind mount is writable by definition.
 set -e
@@ -20,7 +22,7 @@ FILES_DIR=/app/files
 if [ "$(id -u)" = "0" ]; then
   mkdir -p "$DB_DIR" "$FILES_DIR"
   chown -R node:node "$DB_DIR" "$FILES_DIR"
-  exec gosu node "$@"
+  exec setpriv --reuid=node --regid=node --init-groups "$@"
 fi
 
 exec "$@"

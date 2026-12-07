@@ -46,7 +46,8 @@ every pull request and push to `main`, plus a weekly schedule:
 - **SBOM** — a CycloneDX software bill of materials is produced per build and
   retained as a downloadable artifact.
 - **Dependabot** ([`.github/dependabot.yml`](.github/dependabot.yml)) — grouped,
-  cooldown-gated updates for npm packages and GitHub Actions.
+  cooldown-gated updates for npm packages, GitHub Actions and container base
+  images (tags only — image contents are not scanned).
 - **Workflow hardening** — every action is pinned to a full commit SHA (with the
   version as a trailing comment), so a re-pointed upstream tag cannot inject
   code into a run; every workflow declares a minimal `permissions:` block.
