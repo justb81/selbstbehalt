@@ -20,7 +20,7 @@
 # rebuild. Users can also override it at runtime via the in-app settings.
 
 # ---- Stage 1: build the static PWA bundle ----
-FROM node:25-bookworm-slim AS build
+FROM node:24-bookworm-slim AS build
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable

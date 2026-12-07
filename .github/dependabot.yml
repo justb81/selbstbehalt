@@ -78,6 +78,15 @@ updates:
     groups:
       docker-all:
         patterns: ['*']
+    ignore:
+      # The Node base image tracks the LTS line pinned in .nvmrc, not "latest".
+      # A major bump is a deliberate migration (CI's node-version-file, README,
+      # engines) and must not arrive via a bump PR: Node 25 dropped the bundled
+      # Corepack, so `RUN corepack enable` failed with exit 127 and broke the
+      # image build. Moving to the next LTS needs Corepack (or pnpm) installed
+      # explicitly in the build stages.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: docker-compose
     directories:

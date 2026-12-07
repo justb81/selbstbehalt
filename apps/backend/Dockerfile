@@ -16,7 +16,7 @@
 # sets `context: .` accordingly.
 
 # ---- Stage 1: build (TypeScript → JS, native modules compiled) ----
-FROM node:25-bookworm-slim AS build
+FROM node:24-bookworm-slim AS build
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable
@@ -58,7 +58,7 @@ RUN --mount=type=cache,id=pnpm-store-backend,target=/pnpm/store \
   deploy --prod /app
 
 # ---- Stage 2: runtime (slim; entrypoint drops to the non-root `node` user) ----
-FROM node:25-bookworm-slim AS runtime
+FROM node:24-bookworm-slim AS runtime
 ENV NODE_ENV=production
 # Defaults mirror docs/architecture.md §7.2; the DB path points at the mounted volume.
 ENV DATABASE_PATH=/app/db/pkv.sqlite
