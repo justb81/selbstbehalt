@@ -18,7 +18,7 @@
 
 services:
   traefik:
-    image: traefik:v3.3
+    image: traefik:v3.8
     command:
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
