@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.16.8](https://github.com/justb81/selbstbehalt/compare/v1.16.7...v1.16.8) (2026-12-07)
+
+
+### Build System
+
+* **deps:** bump the docker-all group across 2 directories with 2 updates ([#609](https://github.com/justb81/selbstbehalt/issues/609)) ([4a8b948](https://github.com/justb81/selbstbehalt/commit/4a8b948e5935215b86c98b97daea3697f37314a7))
+* **deps:** bump the docker-compose-all group across 2 directories with 2 updates ([#608](https://github.com/justb81/selbstbehalt/issues/608)) ([03d4b78](https://github.com/justb81/selbstbehalt/commit/03d4b78bf4f95b361501f18767c4ddb854b4e0e3))
+* **deps:** bump the npm-minor-patch group with 5 updates ([#610](https://github.com/justb81/selbstbehalt/issues/610)) ([578a704](https://github.com/justb81/selbstbehalt/commit/578a704d1aa61089a7ab17dc71158881e73572ed))
+
 ## [1.16.7](https://github.com/justb81/selbstbehalt/compare/v1.16.6...v1.16.7) (2026-12-07)
 
 ### Bug Fixes
