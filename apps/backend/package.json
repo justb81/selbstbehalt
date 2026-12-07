@@ -1,6 +1,6 @@
 {
   "name": "@selbstbehalt/backend",
-  "version": "1.16.6",
+  "version": "1.16.7",
   "private": true,
   "description": "Hono REST API + SQLite (Drizzle) backend for selbstbehalt (PKV Manager).",
   "license": "Apache-2.0",
