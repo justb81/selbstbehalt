@@ -20,7 +20,7 @@
 # rebuild. Users can also override it at runtime via the in-app settings.
 
 # ---- Stage 1: build the static PWA bundle ----
-FROM node:24-bookworm-slim AS build
+FROM node:25-bookworm-slim AS build
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable
@@ -79,7 +79,7 @@ RUN node scripts/generate-frontend-security-headers.mjs \
   apps/frontend/security-headers.generated.conf
 
 # ---- Stage 2: runtime (nginx serving the static SPA, non-root) ----
-FROM nginx:1.30-alpine AS runtime
+FROM nginx:1.31-alpine AS runtime
 COPY apps/frontend/nginx.conf /etc/nginx/nginx.conf
 # security-headers.conf is `include`d by nginx.conf — nginx resolves a
 # relative `include` against the directory of the file that references it, so
