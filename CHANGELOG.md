@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.16.7](https://github.com/justb81/selbstbehalt/compare/v1.16.6...v1.16.7) (2026-12-07)
+
+### Bug Fixes
+
+- **deps:** drop gosu, bump nginx to 1.30, patch dev advisories, dependabot for docker ([#606](https://github.com/justb81/selbstbehalt/issues/606)) ([2369a2e](https://github.com/justb81/selbstbehalt/commit/2369a2e98e004831b63b95efa95e2a9b676218d3))
+
 ## [1.16.6](https://github.com/justb81/selbstbehalt/compare/v1.16.5...v1.16.6) (2026-12-05)
 
 ### Build System
