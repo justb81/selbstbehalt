@@ -50,6 +50,27 @@ overrides:
   # the patched 3.x line is forced here.
   '@sveltejs/kit@<3.1.1': '>=3.1.1'
 
+  # glob <=14.0.5 carries two moderate advisories (GHSA-3g3m-2fjr-6pw4,
+  # GHSA-c6wh-w8c3-cv3g), and the minimatch 10.x it pulls two more
+  # (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4). It reaches us only via vite-plugin-pwa →
+  # workbox-build, whose latest release (7.4.1) still pins `glob: ^11.0.1` — no
+  # 11.x is patched. workbox-build only calls `globSync(pattern, { cwd, follow,
+  # ignore })`, which glob 14 keeps unchanged, so the patched line is forced.
+  glob@<14.0.6: '>=14.0.6 <15.0.0'
+
+  # drizzle-kit (backend dev tool) still pulls the deprecated
+  # @esbuild-kit/esm-loader → @esbuild-kit/core-utils, which pins esbuild 0.18
+  # (moderate GHSA-67mh-4wv8-2f99: esbuild's dev server answers any origin).
+  # core-utils only uses esbuild's `transform` API, unchanged in the 0.25 line
+  # drizzle-kit itself already depends on.
+  '@esbuild-kit/core-utils>esbuild': '^0.25.12'
+
+  # cross-spawn <7.1.1 carries a critical and two high advisories
+  # (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f); it reaches us only through eslint (dev tooling). eslint's
+  # range already allows the patched line, but `pnpm update` re-resolves
+  # unrelated transitives along with it, so the floor is set here instead.
+  cross-spawn@<7.1.1: '>=7.1.1 <8.0.0'
+
 allowBuilds:
   esbuild: true
   better-sqlite3: true
