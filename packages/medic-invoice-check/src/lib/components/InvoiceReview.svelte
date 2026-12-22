@@ -1,48 +1,36 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  InvoiceReview (issue #169, extracted from apps/frontend's InvoiceForm.svelte):
-  the reusable, backend-free "review a scanned/edited invoice" view shared by the
-  main app and the GOÄ-Wächter demo (issue #166).
+  InvoiceReview (docs/architecture.md §6.1, issue #169): the backend-free "capture and
+  check an invoice" view shared by the main app and the GOÄ-Wächter demo (issue #166).
 
-  In create mode it starts with the capture (OCRScanner) and nothing else; the form
-  follows once the invoice is read or the user goes on by hand (`step`).
+  In create mode it starts with the capture (OCRScanner) and nothing else. After a scan it
+  answers first — what passes, what needs a look — and shows the read values as text; the
+  fields open on request, or by themselves where something was not read. By hand and in
+  edit mode the fields are open. An invoice that is hardly readable stays at the capture.
 
-  It owns the OCR scan section, a reduced Rechnungskopf (Rechnungsdatum,
-  Rechnungsnummer, Leistungserbringer, Art, Rechnungsbetrag — deliberately NO
-  versicherte Person and NO Notizen), and the GOÄ/GOZ position table with §5
-  Steigerungsfaktor hints/warnings (`is_valid`/`flag_reason`). Positions are
-  re-validated automatically (debounced) whenever Kategorie, Ziffer, Faktor or
-  Anzahl changes. An info icon opens the fee-schedule entry dialog.
+  It owns the Rechnungskopf (deliberately NO versicherte Person and NO Notizen) and the
+  positions ({@link ReviewPositions}), which are re-validated automatically (debounced)
+  whenever Kategorie, Ziffer, Faktor, Anzahl or Betrag changes. The host adds its own
+  fields through the `beforeHeader` and `footer` snippets, both shown with the form only.
 
-  Positions can be minimized to their title bar (issue #207): after a scan or
-  re-parse, positions found clear (`is_valid === true`) collapse automatically
-  while auffällige/unvalidated ones stay open; each card also has its own
-  toggle, plus "Alle einklappen"/"Alle ausklappen" above the list.
-
-  It carries NO `eligible_amount`/Erstattungsspalte: reimbursement is
-  tariff-dependent and computed by the consuming app around this component (see
-  apps/frontend InvoiceForm + erstattungs-engine.ts). `benefit_category` is seeded
-  per row from the fee-table lookup (falling back to the provider default) and
-  surfaced so the parent can run that computation without repeating the lookup.
-  With `showBenefitCategory`, a per-position Leistungsbereich picker lets the user
-  override it (pinned via `benefit_category_overridden`) — for every category
-  including the non-fee-schedule ones, since the Leistungsbereich alone decides the
-  reimbursement; the tariff-agnostic GOÄ-Wächter demo leaves it off.
+  It carries NO `eligible_amount`/Erstattung: reimbursement is tariff-dependent and
+  computed by the consuming app (see apps/frontend InvoiceForm + erstattungs-engine.ts).
+  `benefit_category` is seeded per row from the fee-table lookup (falling back to the
+  provider default) so that the parent can run that computation without repeating the
+  lookup; with `showBenefitCategory` the user can override it per position.
 
   All state the parent needs to save is exposed via `bind:` props.
 -->
 <script lang="ts">
-  import { onDestroy, tick, type Snippet } from 'svelte';
+  import { onDestroy, tick, untrack, type Snippet } from 'svelte';
   import {
-    BENEFIT_CATEGORY_LABELS,
-    benefitCategoryValues,
     defaultBenefitCategoryForProvider,
     defaultPaymentDueDate,
     DEFAULT_PAYMENT_TERM_DAYS,
+    formatDate,
     formatEur,
     isNonScheduleCategory,
-    nonScheduleGoaeCategoryValues,
     PROVIDER_TYPE_LABELS,
     providerTypeValues,
     roundCents,
@@ -61,8 +49,6 @@
   import { disposeScanOcr } from '../ocr/scan-ocr';
   import {
     SUPPORTED_INVOICE_SCHEDULES,
-    amountMatchesFee,
-    calculateAmount,
     categoryToSchedule,
     isAuslagenersatzDescription,
     loadFeeIndex,
@@ -71,20 +57,24 @@
     lookupPosition,
     parseInvoice,
     validatePositions,
-    type FeeEntry,
-    type FeeScheduleId,
     type ParsedPosition,
     type RawPosition,
   } from '@selbstbehalt/fee-rules';
   import type { ReviewPositionRow } from './invoice-review-types';
   import InvoicePagePreview from './InvoicePagePreview.svelte';
   import { isImagePagePreview, type ScanPreview } from '../ocr/preview';
-  import OCRScanner from './OCRScanner.svelte';
+  import OCRScanner, { type ScanNotice } from './OCRScanner.svelte';
+  import ReviewPositions from './ReviewPositions.svelte';
+  import {
+    describeUnreadable,
+    isUnreadable,
+    missingHeaderFields,
+    selectZero,
+    summarizeReview,
+  } from './review-checks';
   import { Button } from '@selbstbehalt/ui/button';
   import { Input } from '@selbstbehalt/ui/input';
   import { Label } from '@selbstbehalt/ui/label';
-  import { Textarea } from '@selbstbehalt/ui/textarea';
-  import { Card, CardContent, CardHeader } from '@selbstbehalt/ui/card';
   import {
     Select,
     SelectContent,
@@ -93,15 +83,17 @@
     SelectValue,
   } from '@selbstbehalt/ui/select';
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
-  import { DialogRoot, DialogContent, DialogHeader, DialogTitle } from '@selbstbehalt/ui/dialog';
-  import { Collapsible, CollapsibleContent } from '@selbstbehalt/ui/collapsible';
-  import InfoIcon from '@lucide/svelte/icons/info';
-  import PlusIcon from '@lucide/svelte/icons/plus';
+  import {
+    Collapsible,
+    CollapsibleContent,
+    CollapsibleTrigger,
+  } from '@selbstbehalt/ui/collapsible';
+  import CheckIcon from '@lucide/svelte/icons/check';
+  import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+  import PencilIcon from '@lucide/svelte/icons/pencil';
   import RefreshCcwIcon from '@lucide/svelte/icons/refresh-ccw';
   import ScanIcon from '@lucide/svelte/icons/scan';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
-  import ChevronsDownUpIcon from '@lucide/svelte/icons/chevrons-down-up';
-  import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
   import { cn } from '@selbstbehalt/ui/utils';
 
   // ---------------------------------------------------------------------------
@@ -139,14 +131,14 @@
     positions = $bindable<ReviewPositionRow[]>([]),
     /** Set once a scan has been reviewed here; parent reads it for `ocr_raw`. */
     scanResult = $bindable<ScanResult | null>(null),
-    /** `capture` shows the scanner alone; the host hides its own fields meanwhile. */
-    step = $bindable<'capture' | 'review'>(mode === 'create' ? 'capture' : 'review'),
     /** Open the camera right away on a device made for it (see `OCRScanner`). */
     openCamera = false,
     /** Where closing that camera leads. */
     leaveHref = undefined,
-    /** The host app's own fields, between the scan and the Rechnungskopf. */
+    /** The host app's own fields, between the answer and the Rechnungskopf. */
     beforeHeader = undefined,
+    /** What the host app shows below the positions, its buttons included. */
+    footer = undefined,
   }: {
     mode: 'create' | 'edit';
     disabled?: boolean;
@@ -162,10 +154,10 @@
     totalAmount?: number;
     positions?: ReviewPositionRow[];
     scanResult?: ScanResult | null;
-    step?: 'capture' | 'review';
     openCamera?: boolean;
     leaveHref?: string;
     beforeHeader?: Snippet;
+    footer?: Snippet;
   } = $props();
 
   /**
@@ -182,80 +174,10 @@
   const providerTypeLabel = (t: ProviderType): string =>
     PROVIDER_TYPE_OPTION_LABELS[t] ?? PROVIDER_TYPE_LABELS[t];
 
-  /** Display label override for `goae_category` options; falls back to the raw value. */
-  const GOAE_CATEGORY_LABELS: Partial<Record<GoaeCategory, string>> = {
-    Auslagenersatz: 'Auslagenersatz (§10 GOÄ)',
-    'Material-/Laborkosten': 'Material-/Laborkosten (§9 GOZ)',
-  };
-
-  /**
-   * Categories offered by the per-position Kategorie picker. GOT (veterinary)
-   * is deliberately excluded here — issues #183/#224 — pending a separate
-   * vet-invoice app; the shared schema/DB column still accept it unchanged.
-   * The non-fee-schedule categories (Auslagenersatz, Arznei-/Hilfsmittel,
-   * Material-/Laborkosten) have no Ziffer/Faktor and are billed as Anzahl × Basis.
-   */
-  const SELECTABLE_GOAE_CATEGORIES: GoaeCategory[] = [
-    ...SUPPORTED_INVOICE_SCHEDULES,
-    ...nonScheduleGoaeCategoryValues,
-  ];
-
-  /**
-   * A row's own category is always included in its options, even when it's
-   * not generally offered (e.g. `GOT` on a position saved before GOT was
-   * excluded here) — otherwise the Select shows a blank trigger for that
-   * value and picking any option would silently rewrite it.
-   */
-  function categoryOptionsFor(current: GoaeCategory | null): GoaeCategory[] {
-    return current && !SELECTABLE_GOAE_CATEGORIES.includes(current)
-      ? [...SELECTABLE_GOAE_CATEGORIES, current]
-      : SELECTABLE_GOAE_CATEGORIES;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Positions add/remove
-  // ---------------------------------------------------------------------------
-
-  function addPosition() {
-    positions = [
-      ...positions,
-      {
-        goae_number: '',
-        goae_category: 'GOÄ' as GoaeCategory,
-        quantity: 1,
-        treatment_date: '',
-        description: '',
-        multiplier: 2.3,
-        base_amount: 0,
-        charged_amount: 0,
-        is_valid: null,
-        flag_reason: null,
-        confidence: 1,
-        benefit_category: null,
-      },
-    ];
-  }
-
-  function removePosition(i: number) {
-    positions = positions.filter((_, idx) => idx !== i);
-    recalcTotal();
-  }
-
-  // ---------------------------------------------------------------------------
-  // Minimize/maximize per position (issue #207): a position card can be
-  // collapsed to its title bar (number + amount). The state sits on the row as
-  // transient UI state (`collapsed`), never part of the saved data. After a fresh
-  // OCR scan or re-parse, positions found "clear" (`is_valid === true`) start
-  // collapsed; auffällige/unvalidated ones stay open so they draw attention.
-  // ---------------------------------------------------------------------------
-
-  function setAllCollapsed(collapsed: boolean) {
-    for (const pos of positions) pos.collapsed = collapsed;
-  }
-
-  // ---------------------------------------------------------------------------
-  // OCR (create mode only)
-  // ---------------------------------------------------------------------------
+  /** `capture` shows the scanner alone; there is nothing to fill in yet. */
+  let step = $state<'capture' | 'review'>(
+    untrack(() => (mode === 'create' ? 'capture' : 'review')),
+  );
 
   // Own copy of `sharedFile` (issue #158): cleared once the form is reached, so
   // that going back to the capture does not scan the same PDF again.
@@ -275,6 +197,9 @@
   let scanPreview = $state<ScanPreview | null>(null);
   /** Recognised line the preview highlights — the row the user is checking. */
   let activeLineIndex = $state<number | null>(null);
+  /** Folded where the page stands below the form; beside it, it is always shown. */
+  let photoOpen = $state(false);
+  let photo = $state<HTMLElement | null>(null);
 
   /** The user has been in the form before, so the capture offers the way back. */
   let resuming = $state(false);
@@ -283,9 +208,23 @@
   async function showReview(): Promise<void> {
     autoFile = null;
     resuming = true;
+    notice = null;
     step = 'review';
     await tick();
     reviewStart?.focus();
+  }
+
+  async function showInPhoto(position: ReviewPositionRow): Promise<void> {
+    photoOpen = true;
+    activeLineIndex = position.line_index ?? null;
+    await tick();
+    photo?.scrollIntoView?.({ block: 'start' });
+  }
+
+  function readTextOf(position: ReviewPositionRow): string | null {
+    return position.line_index == null
+      ? null
+      : (scanResult?.lines[position.line_index]?.text ?? null);
   }
 
   const hasScan = $derived(scanResult !== null);
@@ -296,10 +235,44 @@
    * promise a picture that isn't there (#362).
    */
   const hasPageImage = $derived(scanPreview?.pages.some(isImagePagePreview) ?? false);
+  const photoLabel = $derived.by(() => {
+    if (!hasPageImage) return 'Rechnungstext aus dem PDF';
+    const pages = scanPreview?.documentPageCount ?? 1;
+    return `Gescannte Vorlage, ${pages === 1 ? '1 Seite' : `${pages} Seiten`}`;
+  });
   const lowConfidence = $derived(
     scanResult !== null && scanResult.meanConfidence < DEFAULT_CONFIDENCE_THRESHOLD,
   );
-  const flaggedCount = $derived(positions.filter((p) => p.is_valid === false).length);
+  // ---------------------------------------------------------------------------
+  // Rechnungskopf — text after a scan, fields on request
+  // ---------------------------------------------------------------------------
+
+  let headerOpen = $state(false);
+  /** Required fields the scan left open, named above the fields. */
+  let unreadFields = $state.raw<string[]>([]);
+  let headerHeading = $state<HTMLElement | null>(null);
+  let headerPencil = $state<HTMLElement | null>(null);
+
+  const headerComplete = $derived(
+    providerName.trim() !== '' && invoiceDate !== '' && totalAmount > 0,
+  );
+  const headerLine = $derived(
+    [
+      PROVIDER_TYPE_LABELS[providerType],
+      `Rechnung vom ${formatDate(invoiceDate)}`,
+      paymentDueDate && `zahlbar bis ${formatDate(paymentDueDate)}`,
+      invoiceNumber && `Nr. ${invoiceNumber}`,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  );
+
+  async function setHeaderOpen(open: boolean): Promise<void> {
+    headerOpen = open;
+    if (!open) unreadFields = [];
+    await tick();
+    (open ? headerHeading : headerPencil)?.focus();
+  }
 
   // ---------------------------------------------------------------------------
   // Zahlungsziel (issue #288) — unless it was set explicitly (by the user, a
@@ -334,6 +307,13 @@
     totalPinned && positions.length > 0 ? roundCents(totalAmount - positionSum) : 0,
   );
 
+  /** What the review of a scan answers first. */
+  const summary = $derived(
+    hasScan
+      ? summarizeReview({ positions, totalGap, totalStated: totalPinned, lowConfidence })
+      : null,
+  );
+
   function sumOfPositions(): number {
     return roundCents(positions.reduce((s, p) => s + (p.charged_amount || 0), 0));
   }
@@ -347,8 +327,15 @@
 
   /** Takes over freshly read rows together with the total the invoice prints. */
   function adoptRows(rows: ReviewPositionRow[], printedTotal: number | null) {
-    positions = rows.map((row) => ({ ...row, collapsed: row.is_valid === true }));
+    positions = rows;
     applyReadTotal(printedTotal);
+  }
+
+  /** Follows a changed position, unless the invoice states the total itself. */
+  function recalcTotal() {
+    if (totalPinned) return;
+    totalStated = false;
+    totalAmount = positionSum;
   }
 
   function adoptPositionSum() {
@@ -356,11 +343,41 @@
     recalcTotal();
   }
 
+  /** The capture was too bad to go on with; the scanner says so and offers the ways out. */
+  let notice = $state.raw<ScanNotice | null>(null);
+
   function onScanned(result: ScanResult, preview: ScanPreview): void {
+    if (isUnreadable(result)) {
+      const image = preview.pages.find(isImagePagePreview)?.image ?? null;
+      const found = describeUnreadable(result);
+      notice = image
+        ? {
+            title: 'Die Rechnung ist kaum lesbar',
+            text: `${found} Am besten flach hinlegen und bei Tageslicht fotografieren.`,
+            image,
+          }
+        : // The text of a PDF is read exactly, so a better picture would not help.
+          { title: 'In dem PDF ist keine Rechnung zu erkennen', text: found, image };
+      // What the user already has in the form is worth more than this.
+      if (!resuming) adoptScan(result, preview);
+      return;
+    }
+    notice = null;
+    adoptScan(result, preview);
+    void showReview();
+  }
+
+  function adoptScan(result: ScanResult, preview: ScanPreview): void {
     scanResult = result;
     scanPreview = preview;
     activeLineIndex = null;
+    photoOpen = false;
     if (result.parsed.invoiceDate) invoiceDate = result.parsed.invoiceDate;
+    else if (!resuming) {
+      // A date the host prefilled would pass for the one of this invoice.
+      invoiceDate = '';
+      if (!dueDatePinned) paymentDueDate = '';
+    }
     if (result.parsed.paymentDueDate) {
       // The invoice states its own Zahlungsziel — pin it against the default.
       paymentDueDate = result.parsed.paymentDueDate;
@@ -370,7 +387,8 @@
     if (result.parsed.providerName) providerName = result.parsed.providerName;
     providerType = result.providerType;
     adoptRows(toReviewPositions(result), result.parsed.printedTotal);
-    void showReview();
+    unreadFields = missingHeaderFields(result);
+    headerOpen = unreadFields.length > 0;
   }
 
   // Teardown the OCR worker when the component unmounts (no-op in edit mode since
@@ -381,72 +399,12 @@
   // Re-validate positions
   // ---------------------------------------------------------------------------
 
-  let revalidating = $state(false);
   let revalidateError = $state<string | null>(null);
 
-  // ---------------------------------------------------------------------------
-  // Live recalculation (Faktor/Anzahl/Basis → Betrag → Rechnungsbetrag, unless
-  // that is pinned; Ziffer/Kategorie → Basis) — the debounced auto-revalidation
-  // effect further below remains responsible for full re-validation
-  // (is_valid/flag_reason) against the fee tables.
-  // ---------------------------------------------------------------------------
-
-  function recalcTotal() {
-    if (totalPinned) return;
-    totalStated = false;
-    totalAmount = positionSum;
-  }
-
-  function recalcChargedAmount(i: number) {
-    const pos = positions[i];
-    if (!pos) return;
-    // Non-fee-schedule categories (Auslagenersatz, Arznei-/Hilfsmittel): Anzahl × Basis
-    // (no Steigerungsfaktor). GOÄ/GOZ/GOT: Basis × Faktor × Anzahl.
-    pos.charged_amount = calculatedAmountOf(pos);
-    recalcTotal();
-  }
-
-  function calculatedAmountOf(pos: ReviewPositionRow): number {
-    const multiplier = isNonScheduleCategory(pos.goae_category) ? 1 : pos.multiplier || 0;
-    return calculateAmount(pos.base_amount || 0, multiplier, pos.quantity || 0);
-  }
-
-  /** Whether the row's Betrag deviates from Basis × Faktor × Anzahl (§8.3). */
-  function hasAmountMismatch(pos: ReviewPositionRow): boolean {
-    return (
-      !isNonScheduleCategory(pos.goae_category) &&
-      !amountMatchesFee({
-        baseAmount: pos.base_amount,
-        multiplier: pos.multiplier,
-        quantity: pos.quantity,
-        chargedAmount: pos.charged_amount,
-      })
-    );
-  }
-
-  async function recalcBaseAmount(i: number) {
-    const pos = positions[i];
-    if (!pos || isNonScheduleCategory(pos.goae_category) || !pos.goae_number.trim()) return;
-    const entry = await lookupFeeEntry(pos.goae_category, pos.goae_number);
-    if (entry?.baseAmount == null) return;
-    pos.base_amount = entry.baseAmount;
-    recalcChargedAmount(i);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Per-position Leistungsbereich (benefit_category) override (shown only when
-  // `showBenefitCategory`). Picking a category pins it (benefit_category_overridden)
-  // so the auto-revalidation no longer re-seeds it from the fee table; "Automatisch"
-  // clears the pin and re-derives the schedule/provider default.
-  // ---------------------------------------------------------------------------
-
-  function setBenefitCategory(i: number, category: BenefitCategory) {
-    const pos = positions[i];
-    if (!pos) return;
-    pos.benefit_category = category;
-    pos.benefit_category_overridden = true;
-  }
-
+  /**
+   * Back to the Leistungsbereich the fee schedule or the Art gives. A category the user
+   * picked is pinned (`benefit_category_overridden`), so the re-validation leaves it alone.
+   */
   async function resetBenefitCategory(i: number) {
     const pos = positions[i];
     if (!pos) return;
@@ -463,7 +421,6 @@
 
   async function revalidatePositions() {
     if (positions.length === 0) return;
-    revalidating = true;
     revalidateError = null;
     try {
       const schedules = new Set(
@@ -558,8 +515,6 @@
       positions = inheritTreatmentDates(positions);
     } catch (e) {
       revalidateError = e instanceof Error ? e.message : 'Neuprüfung fehlgeschlagen.';
-    } finally {
-      revalidating = false;
     }
   }
 
@@ -637,146 +592,50 @@
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Fee schedule info dialog (Ziffer / Kat. lookup)
-  // ---------------------------------------------------------------------------
-
-  type InfoEntry = { ziffer: string; schedule: FeeScheduleId; entry: FeeEntry | null };
-  let infoDialogOpen = $state(false);
-  let infoEntry = $state<InfoEntry | null>(null);
-  let infoLoading = $state(false);
-
-  // Only reachable for fee-schedule categories — the info button is hidden
-  // alongside the Ziffer field for non-fee-schedule positions (Auslagenersatz,
-  // Arznei-/Hilfsmittel).
-  async function openFeeInfo(pos: ReviewPositionRow) {
-    if (!pos.goae_number.trim()) return;
-    infoLoading = true;
-    infoDialogOpen = true;
-    infoEntry = null;
-    try {
-      const entry = (await lookupFeeEntry(pos.goae_category, pos.goae_number)) ?? null;
-      const schedule = categoryToSchedule(pos.goae_category);
-      infoEntry = { ziffer: pos.goae_number, schedule, entry };
-    } finally {
-      infoLoading = false;
-    }
+  /** With room to spare there is no reason to hide the passing positions. */
+  function hasRoom(): boolean {
+    return globalThis.matchMedia?.('(min-width: 640px)').matches ?? false;
   }
 </script>
 
-{#snippet review()}
-  {#if mode === 'create'}
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-4">
-      <p
-        bind:this={reviewStart}
-        tabindex="-1"
-        class={cn('text-sm outline-none', hasScan ? 'text-success' : 'text-muted-foreground')}
-      >
-        {hasScan ? '✓ Aus Scan übernommen – bitte prüfen' : 'Ohne Scan, von Hand eingetragen'}
-      </p>
-      <Button
-        type="button"
-        variant="outline"
-        class="h-11 px-4"
-        onclick={() => (step = 'capture')}
-        {disabled}
-      >
-        <ScanIcon class="size-4" />
-        {hasScan ? 'Neu aufnehmen' : 'Rechnung aufnehmen'}
-      </Button>
-    </div>
-
-    {#if hasScan && lowConfidence}
-      <Alert>
-        <AlertDescription>
-          Geringe Erkennungsgenauigkeit – bitte alle Felder und Positionen sorgfältig prüfen.
-        </AlertDescription>
-      </Alert>
-    {/if}
-    {#if hasScan && flaggedCount > 0}
-      <Alert>
-        <AlertDescription>
-          {flaggedCount}
-          {flaggedCount === 1 ? 'Position ist' : 'Positionen sind'} auffällig und markiert.
-        </AlertDescription>
-      </Alert>
-    {/if}
-  {/if}
-
-  {#if hasPreview && scanPreview}
-    <!-- The scanned page next to the parsed result, so a suspect Ziffer or
-    Betrag can be checked against the paper it came from. For a PDF read from its
-    text layer there is no page image — the source is the text itself, and the
-    heading and footnote say so rather than claiming a picture (#362). -->
-    <div class="flex flex-col gap-2">
-      <p class="text-muted-foreground text-xs font-semibold tracking-widest uppercase">
-        {hasPageImage ? 'Gescannte Vorlage' : 'Rechnungstext aus dem PDF'}
-      </p>
-      <InvoicePagePreview
-        preview={scanPreview}
-        {activeLineIndex}
-        onLineSelect={(index) => (activeLineIndex = index)}
-      />
-      <p class="text-muted-foreground text-xs">
-        {hasPageImage
-          ? 'Nur zur Prüfung: das Bild bleibt auf diesem Gerät und wird beim Speichern verworfen.'
-          : 'Nur zur Prüfung: der Text wurde direkt aus dem PDF gelesen und verlässt dieses Gerät nicht.'}
-      </p>
-    </div>
-  {/if}
-
-  {@render beforeHeader?.()}
-
-  <!-- Header fields (reduced Rechnungskopf: no versicherte Person, no Notizen) -->
-  <p class="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Rechnungskopf</p>
-  <div class="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3">
-    <!-- Rechnungsdatum -->
+{#snippet headerFields()}
+  <div class="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-4">
     <div class="space-y-1.5">
-      <Label for="field-date">
-        Rechnungsdatum <span class="text-destructive">*</span>
+      <Label for="field-total">
+        Rechnungsbetrag (€) <span class="text-destructive">*</span>
       </Label>
-      <Input id="field-date" type="date" bind:value={invoiceDate} required {disabled} />
-    </div>
-
-    <!-- Zahlungsziel (issue #288) -->
-    <div class="space-y-1.5">
-      <Label for="field-due-date">Zahlungsziel</Label>
       <Input
-        id="field-due-date"
-        type="date"
-        bind:value={paymentDueDate}
-        oninput={() => (dueDatePinned = true)}
+        id="field-total"
+        type="number"
+        inputmode="decimal"
+        bind:value={totalAmount}
+        oninput={() => (totalStated = true)}
+        onfocus={selectZero}
+        min="0"
+        step="0.01"
+        required
         {disabled}
+        class="h-11"
       />
-      <p class="text-xs text-muted-foreground">
-        {dueDatePinned ? 'Laut Rechnung' : `Standard: ${paymentTermDays} Tage nach Rechnungsdatum`}
-      </p>
+      {#if positions.length > 0}
+        <p class="text-xs text-muted-foreground">
+          {totalPinned ? 'Laut Rechnung' : 'Summe der Positionen'}
+        </p>
+      {/if}
     </div>
-
-    <!-- Rechnungsnummer -->
-    <div class="space-y-1.5">
-      <Label for="field-number">Rechnungsnummer</Label>
-      <Input
-        id="field-number"
-        type="text"
-        bind:value={invoiceNumber}
-        placeholder="optional"
-        autocapitalize="none"
-        autocorrect="off"
-        spellcheck="false"
-        {disabled}
-      />
-    </div>
-
-    <!-- Leistungserbringer -->
     <div class="space-y-1.5">
       <Label for="field-provider">
         Leistungserbringer <span class="text-destructive">*</span>
       </Label>
-      <Input id="field-provider" type="text" bind:value={providerName} required {disabled} />
+      <Input
+        id="field-provider"
+        type="text"
+        bind:value={providerName}
+        required
+        {disabled}
+        class="h-11"
+      />
     </div>
-
-    <!-- Art -->
     <div class="space-y-1.5">
       <Label for="field-type">Art</Label>
       <Select
@@ -788,7 +647,7 @@
         {disabled}
         items={providerTypeValues.map((t) => ({ value: t, label: providerTypeLabel(t) }))}
       >
-        <SelectTrigger id="field-type" class="w-full">
+        <SelectTrigger id="field-type" class="w-full data-[size=default]:h-11">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -798,462 +657,303 @@
         </SelectContent>
       </Select>
     </div>
-
-    <!-- Rechnungsbetrag -->
     <div class="space-y-1.5">
-      <Label for="field-total">
-        Rechnungsbetrag (€) <span class="text-destructive">*</span>
+      <Label for="field-date">
+        Rechnungsdatum <span class="text-destructive">*</span>
       </Label>
       <Input
-        id="field-total"
-        type="number"
-        bind:value={totalAmount}
-        oninput={() => (totalStated = true)}
-        min="0"
-        step="0.01"
+        id="field-date"
+        type="date"
+        bind:value={invoiceDate}
         required
         {disabled}
+        class="h-11"
       />
-      <p class="text-xs text-muted-foreground">
-        {totalPinned ? 'Laut Rechnung' : 'Summe der Positionen'}
-      </p>
     </div>
-  </div>
-
-  {#if totalGap !== 0}
-    <Alert class="border-warning/60 text-warning">
-      <TriangleAlertIcon />
-      <AlertDescription class="flex flex-col items-start gap-2">
-        <div>
-          <span class="font-medium text-foreground">
-            {totalGap > 0
-              ? `Es fehlen ${formatEur(totalGap)}.`
-              : `Die Positionen ergeben ${formatEur(-totalGap)} zu viel.`}
-          </span>
-          Summe der Positionen: {formatEur(positionSum)}, Rechnungsbetrag: {formatEur(totalAmount)}.
-          {totalGap > 0
-            ? 'Vielleicht wurde eine Zeile nicht erkannt oder ein Betrag falsch gelesen.'
-            : 'Vielleicht ist ein Betrag falsch gelesen, eine Zeile doppelt oder ein Abzug nicht erfasst.'}
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          class="text-foreground"
-          onclick={adoptPositionSum}
-          {disabled}
-        >
-          Summe übernehmen
-        </Button>
-      </AlertDescription>
-    </Alert>
-  {/if}
-
-  <!-- Positions -->
-  <div class="flex flex-col gap-2">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <p class="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-        GOÄ/GOZ-Positionen
-      </p>
-      <div class="flex flex-wrap items-center gap-2">
-        {#if canReparseFromOcr}
-          <Button
-            type="button"
-            variant="outline"
-            onclick={reparseFromRawOcr}
-            disabled={reparsing || disabled}
-          >
-            <RefreshCcwIcon class="mr-1.5 size-3.5" />
-            {reparsing ? 'Wird eingelesen …' : 'Positionen neu einlesen'}
-          </Button>
-        {/if}
-        {#if revalidating}
-          <span class="text-xs text-muted-foreground">Wird geprüft …</span>
-        {/if}
-        {#if positions.length > 0}
-          <Button type="button" variant="outline" onclick={() => setAllCollapsed(true)} {disabled}>
-            <ChevronsDownUpIcon class="mr-1.5 size-3.5" />
-            Alle einklappen
-          </Button>
-          <Button type="button" variant="outline" onclick={() => setAllCollapsed(false)} {disabled}>
-            <ChevronsUpDownIcon class="mr-1.5 size-3.5" />
-            Alle ausklappen
-          </Button>
-        {/if}
-        <Button type="button" variant="default" onclick={addPosition} {disabled}>
-          <PlusIcon class="mr-1.5 size-3.5" />
-          Position hinzufügen
-        </Button>
-      </div>
-    </div>
-
-    {#if reparseError}
-      <Alert variant="destructive">
-        <AlertDescription>{reparseError}</AlertDescription>
-      </Alert>
-    {/if}
-    {#if revalidateError}
-      <Alert variant="destructive">
-        <AlertDescription>{revalidateError}</AlertDescription>
-      </Alert>
-    {/if}
-
-    {#if positions.length > 0}
-      <div class="flex flex-col gap-3">
-        {#each positions as pos, i (i)}
-          <Collapsible bind:open={() => !pos.collapsed, (open) => (pos.collapsed = !open)}>
-            <!-- Pointing at or focusing a row highlights the OCR line it was
-            parsed from in the page preview. `onfocusin` as well as hover so the
-            link works for keyboard users: tabbing into any field of the row —
-            say the Steigerungsfaktor — lights up its source line. -->
-            <Card
-              class={cn(pos.is_valid === false && 'bg-warning/10 ring-2 ring-warning/50')}
-              onmouseenter={() => (activeLineIndex = pos.line_index ?? null)}
-              onfocusin={() => (activeLineIndex = pos.line_index ?? null)}
-            >
-              <CardHeader
-                class="flex flex-row items-center justify-between gap-2 border-b border-border pb-3"
-              >
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-sm font-semibold">Position {i + 1}</span>
-                  <span class="text-sm text-muted-foreground tabular-nums">
-                    · {formatEur(pos.charged_amount || 0)}
-                  </span>
-                  {#if pos.is_valid === false}
-                    <span
-                      class="inline-flex items-center gap-1 rounded-full border border-warning/70 px-2 py-0.5 text-[0.68rem] font-semibold text-warning"
-                    >
-                      <TriangleAlertIcon class="size-3" />
-                      Auffällig
-                    </span>
-                  {/if}
-                </div>
-                <div class="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onclick={() => (pos.collapsed = !pos.collapsed)}
-                    aria-label="Position {i + 1} {pos.collapsed ? 'einblenden' : 'minimieren'}"
-                    class="text-muted-foreground hover:text-foreground"
-                  >
-                    {#if !pos.collapsed}
-                      <ChevronsDownUpIcon class="size-3.5" />
-                    {:else}
-                      <ChevronsUpDownIcon class="size-3.5" />
-                    {/if}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onclick={() => removePosition(i)}
-                    aria-label="Position {i + 1} entfernen"
-                    {disabled}
-                    class="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                  >
-                    ✕
-                  </Button>
-                </div>
-              </CardHeader>
-              <CollapsibleContent>
-                <CardContent class="flex flex-col gap-3">
-                  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    <div class="space-y-1.5">
-                      <Label for="pos-{i}-datum">
-                        Datum <span class="text-destructive" aria-hidden="true">*</span>
-                      </Label>
-                      <Input
-                        id="pos-{i}-datum"
-                        type="date"
-                        bind:value={pos.treatment_date}
-                        {disabled}
-                      />
-                    </div>
-                    <div class="space-y-1.5">
-                      <Label for="pos-{i}-kategorie">Kategorie</Label>
-                      <Select
-                        type="single"
-                        value={pos.goae_category ?? ''}
-                        onValueChange={(v: string) => {
-                          pos.goae_category = (v || null) as GoaeCategory | null;
-                          // Non-fee-schedule: recompute Gesamtbetrag = Anzahl × Basis (Faktor
-                          // no longer applies). GOÄ/GOZ: pull Basis from the fee table.
-                          if (isNonScheduleCategory(pos.goae_category)) recalcChargedAmount(i);
-                          else void recalcBaseAmount(i);
-                        }}
-                        {disabled}
-                        items={categoryOptionsFor(pos.goae_category).map((cat) => ({
-                          value: cat,
-                          label: GOAE_CATEGORY_LABELS[cat] ?? cat,
-                        }))}
-                      >
-                        <SelectTrigger class="w-full" id="pos-{i}-kategorie">
-                          <SelectValue placeholder="Kategorie" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {#each categoryOptionsFor(pos.goae_category) as cat (cat)}
-                            <SelectItem value={cat} label={GOAE_CATEGORY_LABELS[cat] ?? cat} />
-                          {/each}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    {#if !isNonScheduleCategory(pos.goae_category)}
-                      <div class="space-y-1.5">
-                        <Label for="pos-{i}-ziffer">Ziffer</Label>
-                        <div class="flex items-center gap-1">
-                          <Input
-                            id="pos-{i}-ziffer"
-                            type="text"
-                            bind:value={pos.goae_number}
-                            onchange={() => void recalcBaseAmount(i)}
-                            placeholder="z.B. 1"
-                            autocapitalize="none"
-                            autocorrect="off"
-                            spellcheck="false"
-                            required
-                            {disabled}
-                          />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            class="size-9 shrink-0 text-muted-foreground hover:text-foreground"
-                            title="Gebührenverzeichnis-Eintrag anzeigen"
-                            disabled={!pos.goae_number.trim() || infoLoading}
-                            onclick={() => openFeeInfo(pos)}
-                          >
-                            <InfoIcon class="size-3.5" />
-                          </Button>
-                        </div>
-                      </div>
-                    {/if}
-                  </div>
-                  {#if showBenefitCategory}
-                    <div class="space-y-1.5">
-                      <Label for="pos-{i}-leistungsbereich">Leistungsbereich (Erstattung)</Label>
-                      <div class="flex items-center gap-1">
-                        <Select
-                          type="single"
-                          value={pos.benefit_category ?? ''}
-                          onValueChange={(v: string) => {
-                            if (v) setBenefitCategory(i, v as BenefitCategory);
-                          }}
-                          {disabled}
-                          items={benefitCategoryValues.map((c) => ({
-                            value: c,
-                            label: BENEFIT_CATEGORY_LABELS[c],
-                          }))}
-                        >
-                          <SelectTrigger class="w-full" id="pos-{i}-leistungsbereich">
-                            <SelectValue placeholder="automatisch" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {#each benefitCategoryValues as c (c)}
-                              <SelectItem value={c} label={BENEFIT_CATEGORY_LABELS[c]} />
-                            {/each}
-                          </SelectContent>
-                        </Select>
-                        {#if pos.benefit_category_overridden}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            class="size-9 shrink-0 text-muted-foreground hover:text-foreground"
-                            title="Leistungsbereich automatisch bestimmen"
-                            aria-label="Leistungsbereich für Position {i + 1} automatisch bestimmen"
-                            {disabled}
-                            onclick={() => void resetBenefitCategory(i)}
-                          >
-                            <RefreshCcwIcon class="size-3.5" />
-                          </Button>
-                        {/if}
-                      </div>
-                      {#if !pos.benefit_category_overridden}
-                        <p class="text-xs text-muted-foreground">
-                          Automatisch aus dem Gebührenverzeichnis bzw. der Rechnungsart bestimmt.
-                        </p>
-                      {/if}
-                    </div>
-                  {/if}
-                  <div class="space-y-1.5">
-                    <Label for="pos-{i}-beschreibung">Beschreibung</Label>
-                    <Textarea
-                      id="pos-{i}-beschreibung"
-                      bind:value={pos.description}
-                      placeholder="optional"
-                      rows={2}
-                      {disabled}
-                    />
-                  </div>
-                  <div
-                    class={cn(
-                      'grid grid-cols-2 gap-3',
-                      isNonScheduleCategory(pos.goae_category)
-                        ? 'sm:grid-cols-3'
-                        : 'sm:grid-cols-4',
-                    )}
-                  >
-                    {#if !isNonScheduleCategory(pos.goae_category)}
-                      <div class="space-y-1.5">
-                        <Label for="pos-{i}-faktor">Faktor</Label>
-                        <Input
-                          id="pos-{i}-faktor"
-                          type="number"
-                          bind:value={pos.multiplier}
-                          oninput={() => recalcChargedAmount(i)}
-                          min="0.01"
-                          step="0.01"
-                          required
-                          {disabled}
-                          class="text-right"
-                        />
-                      </div>
-                    {/if}
-                    <div class="space-y-1.5">
-                      <Label for="pos-{i}-anzahl">Anz.</Label>
-                      <Input
-                        id="pos-{i}-anzahl"
-                        type="number"
-                        bind:value={pos.quantity}
-                        oninput={() => recalcChargedAmount(i)}
-                        min="1"
-                        step="1"
-                        required
-                        {disabled}
-                        class="text-right"
-                      />
-                    </div>
-                    <div class="space-y-1.5">
-                      <Label for="pos-{i}-basis">Basis (€)</Label>
-                      <Input
-                        id="pos-{i}-basis"
-                        type="number"
-                        bind:value={pos.base_amount}
-                        oninput={() => recalcChargedAmount(i)}
-                        min="0"
-                        step="0.01"
-                        required
-                        {disabled}
-                        class="text-right"
-                      />
-                    </div>
-                    <div class="space-y-1.5">
-                      <Label for="pos-{i}-betrag">
-                        {isNonScheduleCategory(pos.goae_category)
-                          ? 'Gesamtbetrag (€)'
-                          : 'Betrag (€)'}
-                      </Label>
-                      <Input
-                        id="pos-{i}-betrag"
-                        type="number"
-                        bind:value={pos.charged_amount}
-                        oninput={recalcTotal}
-                        min="0"
-                        step="0.01"
-                        required
-                        readonly={isNonScheduleCategory(pos.goae_category)}
-                        {disabled}
-                        class="text-right"
-                      />
-                    </div>
-                  </div>
-                  {#if pos.is_valid === false && pos.flag_reason}
-                    <div
-                      class="flex items-start gap-2 rounded-md border border-warning/60 px-2.5 py-2 text-xs font-medium text-warning"
-                    >
-                      <TriangleAlertIcon class="size-3.5 shrink-0 translate-y-px" />
-                      <span class="whitespace-pre-line">{pos.flag_reason}</span>
-                    </div>
-                    {#if hasAmountMismatch(pos)}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        class="self-start"
-                        onclick={() => recalcChargedAmount(i)}
-                        {disabled}
-                      >
-                        {formatEur(calculatedAmountOf(pos))} übernehmen
-                      </Button>
-                    {/if}
-                  {/if}
-                  {#if pos.confidence < DEFAULT_CONFIDENCE_THRESHOLD}
-                    <p class="text-xs italic text-muted-foreground">
-                      Unsichere Erkennung – bitte prüfen.
-                    </p>
-                  {/if}
-                </CardContent>
-              </CollapsibleContent>
-            </Card>
-          </Collapsible>
-        {/each}
-      </div>
-    {:else}
-      <p class="text-sm text-muted-foreground">Noch keine Positionen. Positionen sind optional.</p>
-    {/if}
+    {#if hasScan || mode === 'edit'}{@render optionalFields()}{/if}
   </div>
 {/snippet}
 
-<div class="flex flex-col gap-4">
-  {#if step === 'capture'}
-    <OCRScanner
-      {onScanned}
-      onSkip={() => void showReview()}
-      {resuming}
-      {openCamera}
-      {leaveHref}
-      {autoFile}
+{#snippet optionalFields()}
+  <div class="space-y-1.5">
+    <Label for="field-number">Rechnungsnummer</Label>
+    <Input
+      id="field-number"
+      type="text"
+      bind:value={invoiceNumber}
+      placeholder="optional"
+      autocapitalize="none"
+      autocorrect="off"
+      spellcheck="false"
+      {disabled}
+      class="h-11"
     />
-  {:else}
-    {@render review()}
-  {/if}
-</div>
+  </div>
+  <!-- Zahlungsziel (issue #288) -->
+  <div class="space-y-1.5">
+    <Label for="field-due-date">Zahlungsziel</Label>
+    <Input
+      id="field-due-date"
+      type="date"
+      bind:value={paymentDueDate}
+      oninput={() => (dueDatePinned = true)}
+      {disabled}
+      class="h-11"
+    />
+    <p class="text-xs text-muted-foreground">
+      {dueDatePinned ? 'Laut Rechnung' : `Standard: ${paymentTermDays} Tage nach Rechnungsdatum`}
+    </p>
+  </div>
+{/snippet}
 
-<!-- Fee schedule entry info dialog -->
-<DialogRoot bind:open={infoDialogOpen}>
-  <DialogContent class="max-w-lg">
-    <DialogHeader>
-      <DialogTitle>
-        {#if infoEntry}
-          {infoEntry.schedule} {infoEntry.ziffer}
-        {:else if infoLoading}
-          Wird geladen …
-        {:else}
-          Gebührenverzeichnis
-        {/if}
-      </DialogTitle>
-    </DialogHeader>
-    {#if infoLoading}
-      <p class="text-sm text-muted-foreground">Eintrag wird geladen …</p>
-    {:else if infoEntry?.entry}
-      {@const entry = infoEntry.entry}
-      <div class="flex flex-col gap-3 text-sm">
-        <p class="font-medium leading-snug">{entry.description}</p>
-        {#if entry.notes && entry.notes.length > 0}
-          <div
-            class="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+{#snippet header()}
+  {#if hasScan && !headerOpen}
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0 space-y-1">
+        <p class="text-lg font-semibold break-words">{providerName}</p>
+        <p class="text-3xl font-bold tracking-tight tabular-nums">{formatEur(totalAmount)}</p>
+        <p class="text-sm text-muted-foreground">{headerLine}</p>
+      </div>
+      <Button
+        bind:ref={headerPencil}
+        type="button"
+        variant="ghost"
+        size="icon"
+        class="size-11 shrink-0 text-muted-foreground"
+        aria-label="Rechnungsangaben ändern"
+        onclick={() => void setHeaderOpen(true)}
+        {disabled}
+      >
+        <PencilIcon class="size-5" />
+      </Button>
+    </div>
+  {:else}
+    <section class="flex flex-col gap-4" aria-labelledby="header-heading">
+      <div class="flex min-h-11 items-center justify-between gap-2">
+        <h2
+          bind:this={headerHeading}
+          id="header-heading"
+          tabindex="-1"
+          class="text-lg font-semibold outline-none"
+        >
+          Rechnung
+        </h2>
+        {#if hasScan && headerComplete}
+          <Button
+            type="button"
+            variant="outline"
+            class="h-11 px-4"
+            onclick={() => void setHeaderOpen(false)}
           >
-            <p class="mb-1 font-semibold uppercase tracking-wide text-foreground/60">Hinweise</p>
-            {#each entry.notes as note (note)}
-              <p>{note}</p>
-            {/each}
+            Fertig
+          </Button>
+        {/if}
+      </div>
+      {#if unreadFields.length > 0}
+        <p class="flex items-start gap-2 text-sm">
+          <TriangleAlertIcon class="mt-0.5 size-4 shrink-0 text-warning" />
+          Nicht erkannt: {unreadFields.join(', ')}. Bitte ergänzen.
+        </p>
+      {/if}
+      {@render headerFields()}
+      {#if !hasScan && mode === 'create'}
+        <Collapsible class="border-y border-border">
+          <CollapsibleTrigger
+            class="group flex min-h-11 w-full items-center justify-between gap-2 text-left text-sm font-medium"
+          >
+            Rechnungsnummer und Zahlungsziel
+            <ChevronDownIcon
+              class="size-5 transition-transform group-data-[state=open]:rotate-180"
+            />
+          </CollapsibleTrigger>
+          <CollapsibleContent
+            class="grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-4 pt-1 pb-4"
+          >
+            {@render optionalFields()}
+          </CollapsibleContent>
+        </Collapsible>
+      {/if}
+    </section>
+  {/if}
+{/snippet}
+
+{#snippet captureButton(label: string)}
+  <Button
+    type="button"
+    variant="outline"
+    class="h-11 px-4"
+    onclick={() => (step = 'capture')}
+    {disabled}
+  >
+    <ScanIcon class="size-4" />
+    {label}
+  </Button>
+{/snippet}
+
+{#if step === 'capture'}
+  <OCRScanner
+    {onScanned}
+    onSkip={() => void showReview()}
+    {resuming}
+    {openCamera}
+    {leaveHref}
+    {autoFile}
+    {notice}
+  />
+{:else}
+  <!-- Three blocks: form, page, footer. Below each other on a phone; with room, the page
+  stands beside the other two, so the user can compare without scrolling. -->
+  <div class="@container">
+    <div
+      class={cn(
+        'grid gap-8',
+        hasPreview && '@3xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @3xl:grid-rows-[auto_1fr]',
+      )}
+    >
+      <div class={cn('flex min-w-0 flex-col gap-6', hasPreview && '@3xl:col-start-2')}>
+        {#if summary}
+          <div class="flex items-start gap-3">
+            {#if summary.ok}
+              <CheckIcon class="mt-0.5 size-6 shrink-0 rounded-full bg-success p-1 text-white" />
+            {:else}
+              <TriangleAlertIcon class="mt-0.5 size-6 shrink-0 text-warning" />
+            {/if}
+            <div class="space-y-1">
+              <h2
+                bind:this={reviewStart}
+                tabindex="-1"
+                class="text-xl font-bold tracking-tight outline-none"
+              >
+                {summary.title}
+              </h2>
+              {#if summary.text}<p class="text-muted-foreground">{summary.text}</p>{/if}
+            </div>
+          </div>
+        {:else if mode === 'create'}
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              bind:this={reviewStart}
+              tabindex="-1"
+              class="text-xl font-bold tracking-tight outline-none"
+            >
+              Von Hand eintragen
+            </h2>
+            {@render captureButton('Rechnung aufnehmen')}
           </div>
         {/if}
-        <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-          <dt class="text-muted-foreground">Kategorie</dt>
-          <dd>{entry.category}</dd>
-          {#if entry.baseAmount != null}
-            <dt class="text-muted-foreground">Basis (1,0×)</dt>
-            <dd>{formatEur(entry.baseAmount)}</dd>
-          {/if}
-          <dt class="text-muted-foreground">Max. Faktor</dt>
-          <dd>{entry.maxMultiplier ?? '—'}</dd>
-        </dl>
+
+        {@render beforeHeader?.()}
+        {@render header()}
+
+        {#if totalGap !== 0}
+          <Alert class="border-warning/60 text-warning">
+            <TriangleAlertIcon />
+            <AlertDescription class="flex flex-col items-start gap-2">
+              <div>
+                <span class="font-medium text-foreground">
+                  {totalGap > 0
+                    ? `Es fehlen ${formatEur(totalGap)}.`
+                    : `Die Positionen ergeben ${formatEur(-totalGap)} zu viel.`}
+                </span>
+                Summe der Positionen: {formatEur(positionSum)}, Rechnungsbetrag: {formatEur(
+                  totalAmount,
+                )}.
+                {totalGap > 0
+                  ? 'Vielleicht wurde eine Zeile nicht erkannt oder ein Betrag falsch gelesen.'
+                  : 'Vielleicht ist ein Betrag falsch gelesen, eine Zeile doppelt oder ein Abzug nicht erfasst.'}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                class="h-11 text-foreground"
+                onclick={adoptPositionSum}
+                {disabled}
+              >
+                Summe übernehmen
+              </Button>
+            </AlertDescription>
+          </Alert>
+        {/if}
+
+        {#each [reparseError, revalidateError].filter((e) => e !== null) as error (error)}
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        {/each}
+
+        <!-- Remounted per scan, so that it starts folded or open as the new scan needs. -->
+        {#key scanResult}
+          <ReviewPositions
+            bind:positions
+            initiallyOpen={!hasScan || lowConfidence || hasRoom()}
+            {disabled}
+            {showBenefitCategory}
+            {readTextOf}
+            onAmountChange={recalcTotal}
+            onResetBenefitCategory={(index) => void resetBenefitCategory(index)}
+            onPoint={(position) => (activeLineIndex = position.line_index ?? null)}
+            onShowInPhoto={hasPageImage ? (position) => void showInPhoto(position) : undefined}
+          >
+            {#snippet actions()}
+              {#if canReparseFromOcr}
+                <Button
+                  type="button"
+                  variant="outline"
+                  class="h-11"
+                  onclick={reparseFromRawOcr}
+                  disabled={reparsing || disabled}
+                >
+                  <RefreshCcwIcon class="size-4" />
+                  {reparsing ? 'Wird eingelesen …' : 'Positionen neu einlesen'}
+                </Button>
+              {/if}
+            {/snippet}
+          </ReviewPositions>
+        {/key}
       </div>
-    {:else if infoEntry}
-      <p class="text-sm text-muted-foreground">
-        Ziffer <strong>{infoEntry.ziffer}</strong> ist im {infoEntry.schedule}-Verzeichnis nicht
-        bekannt.
-      </p>
-    {/if}
-  </DialogContent>
-</DialogRoot>
+
+      {#if hasPreview && scanPreview}
+        <!-- The page next to the parsed result, so a suspect Ziffer or Betrag can be
+        checked against the paper it came from. For a PDF read from its text layer there
+        is no page image, and the label says so rather than claiming a picture (#362). -->
+        <div
+          bind:this={photo}
+          class="min-w-0 scroll-mt-16 space-y-3 @3xl:col-start-1 @3xl:row-span-2 @3xl:row-start-1"
+        >
+          <button
+            type="button"
+            aria-expanded={photoOpen}
+            aria-controls="scan-preview"
+            class="flex min-h-14 w-full items-center justify-between gap-3 rounded-lg border border-border px-4 text-left font-medium hover:bg-muted/50 @3xl:hidden"
+            onclick={() => (photoOpen = !photoOpen)}
+          >
+            {photoLabel}
+            <ChevronDownIcon
+              class={cn(
+                'size-5 text-muted-foreground transition-transform',
+                photoOpen && 'rotate-180',
+              )}
+            />
+          </button>
+          <div id="scan-preview" class={cn('space-y-2', !photoOpen && 'hidden @3xl:block')}>
+            <InvoicePagePreview
+              preview={scanPreview}
+              {activeLineIndex}
+              onLineSelect={(index) => (activeLineIndex = index)}
+            />
+            <p class="text-muted-foreground text-xs">
+              {hasPageImage
+                ? 'Nur zur Prüfung: das Bild bleibt auf diesem Gerät und wird beim Speichern verworfen.'
+                : 'Nur zur Prüfung: der Text wurde direkt aus dem PDF gelesen und verlässt dieses Gerät nicht.'}
+            </p>
+          </div>
+          {@render captureButton('Neu aufnehmen')}
+        </div>
+      {/if}
+
+      {#if footer}
+        <div class={cn('min-w-0', hasPreview && '@3xl:col-start-2')}>{@render footer()}</div>
+      {/if}
+    </div>
+  </div>
+{/if}

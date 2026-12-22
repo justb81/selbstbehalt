@@ -21,8 +21,18 @@
   The capture/preprocess/recognise steps are injectable via `deps` so the flow is
   unit-testable without a real camera, worker or DOM.
 -->
+<script lang="ts" module>
+  /** Why the user is back at the choice after a capture. */
+  export interface ScanNotice {
+    title: string;
+    text: string;
+    /** The page it is about, where there is a picture of it. */
+    image: ImageData | null;
+  }
+</script>
+
 <script lang="ts">
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
 
   import {
     cameraPlan as defaultCameraPlan,
@@ -85,6 +95,7 @@
     openCamera = false,
     leaveHref = undefined,
     autoFile = null,
+    notice = null,
     deps = {},
   }: {
     /**
@@ -104,6 +115,8 @@
     leaveHref?: string;
     /** A file supplied by the caller (PWA share target, issue #158), scanned at once. */
     autoFile?: File | null;
+    /** Shown above the choice, with the focus on it. */
+    notice?: ScanNotice | null;
     deps?: Partial<ScannerDeps>;
   } = $props();
 
@@ -272,6 +285,12 @@
     else takePhoto(page.id);
   }
 
+  let noticeHeading = $state<HTMLElement | null>(null);
+
+  $effect(() => {
+    if (notice) void tick().then(() => noticeHeading?.focus());
+  });
+
   onMount(() => {
     if (openCamera && !autoFile && plan === 'at-once') {
       openedByItself = true;
@@ -433,6 +452,21 @@
   </div>
 {:else}
   <div class="flex flex-col gap-4">
+    {#if notice}
+      <div class="space-y-1.5">
+        <h2
+          bind:this={noticeHeading}
+          tabindex="-1"
+          class="text-xl font-bold tracking-tight outline-none"
+        >
+          {notice.title}
+        </h2>
+        <p class="text-muted-foreground">{notice.text}</p>
+      </div>
+      {#if notice.image}
+        <PageThumbnail image={notice.image} class="mx-auto max-h-60 w-auto rounded-md border" />
+      {/if}
+    {/if}
     <div
       role="presentation"
       onclick={onDropzoneClick}

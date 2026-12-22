@@ -4,6 +4,7 @@ import { invoice } from '@selbstbehalt/shared/testing';
 import { expect, test } from '@playwright/test';
 
 import {
+  headerOf,
   INSURED,
   INSURED_ID,
   insured,
@@ -66,8 +67,10 @@ test('scan → parse → save files a metadata-only invoice', async ({ page }) =
   await uploadInvoice(page);
 
   // Review screen: parsed header + the §5-flagged position are shown.
-  await expect(page.getByLabel('Leistungserbringer')).toHaveValue('Praxis Dr. med. Mustermann');
-  await expect(page.getByLabel('Rechnungsdatum')).toHaveValue('2026-03-15');
+  await expect(headerOf(page)).toContainText('Praxis Dr. med. Mustermann');
+  await expect(
+    page.getByText(/^Arzt · Rechnung vom 15\.03\.2026 .* Nr\. R-2026-001$/),
+  ).toBeVisible();
   await expect(page.getByText(/Steigerungsfaktor/)).toBeVisible();
 
   // The patient named on the invoice is preselected, not the addressee.

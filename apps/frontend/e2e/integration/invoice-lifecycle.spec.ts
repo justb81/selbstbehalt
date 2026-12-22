@@ -129,7 +129,8 @@ test('Klärung: fragen, Antwort steht aus, korrigierte Rechnung ersetzt die bish
   await steps.getByRole('link', { name: /^Neue Rechnung ist da/ }).click();
   await expect(page.getByRole('heading', { name: 'Neue Rechnung aufnehmen' })).toBeVisible();
   await page.getByRole('button', { name: 'Von Hand eintragen' }).click();
-  await page.getByLabel('Rechnungsnummer').fill('R-1001-K');
+  await page.getByRole('button', { name: 'Rechnungsnummer und Zahlungsziel' }).click();
+  await page.getByLabel('Rechnungsnummer', { exact: true }).fill('R-1001-K');
   await page.getByLabel('Rechnungsbetrag (€)').fill('21.44');
   await page.getByRole('button', { name: 'Rechnung speichern' }).click();
   await expect(page).toHaveURL(new RegExp(`/invoices/${invoice.id}$`));

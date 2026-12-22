@@ -456,6 +456,7 @@ nicht.
 | Komponente | Datei | Zweck |
 |---|---|---|
 | `OCRScanner` | `packages/medic-invoice-check/src/lib/components/OCRScanner.svelte` | Von der Papierrechnung, dem Foto oder dem PDF bis zum `ScanResult`: Kameraweg wählen, Seiten klären, erkennen (§6.1); darin `CameraView` (Kamera der App) und `CapturedPages` (aufgenommene Seiten) |
+| `InvoiceReview` | `packages/medic-invoice-check/src/lib/components/InvoiceReview.svelte` | Aufnehmen und Prüfen einer Rechnung (§6.1): nach dem Scan zuerst, was auffällt, von Hand und beim Bearbeiten die Felder; darin `ReviewPositions` (Liste der Positionen) und `PositionEditor` (Dialog einer Position) |
 | `InvoicePagePreview` | `packages/medic-invoice-check/src/lib/components/InvoicePagePreview.svelte` | Seitenvorschau je Dokumentseite (§6.1): gescannte Seite mit eingezeichneten erkannten Textzeilen, Textlayer-Seite als benannter Zustand ohne Bild; hebt in beiden Fällen die Quellzeile der geprüften Position hervor |
 | `GCPCard` | `lib/components/GCPCard.svelte` | Günstigerprüfungs-Verdikt je Leistungsjahr (auf `/insured/[id]`) |
 | `InvoiceDetail` | `lib/components/InvoiceDetail.svelte` | Die Rechnungsseite: Kopf, Schrittliste, Hauptknopf, Beträge, Positionen, Verlauf; führt jede Statusänderung aus und meldet sie der ladenden Seite |
@@ -476,7 +477,9 @@ nicht.
 `InvoiceForm` umschließt das `InvoiceReview` aus
 `packages/medic-invoice-check` (Kapitel 5.3) und ergänzt es um das, was die Demo
 nicht hat: Auswahl der versicherten Person, Notizen, den tarifabhängigen
-`eligible_amount` und das Speichern. Das visuelle System ist das von
+`eligible_amount` und das Speichern. Diese Felder reicht es als Snippets hinein; das
+`InvoiceReview` zeigt sie erst mit dem Formular, während der Aufnahme gibt es also nichts
+zu speichern. Das visuelle System ist das von
 shadcn-svelte und Tailwind (Kapitel 8.7); einen eigenen Styleguide gibt es nicht.
 
 #### Oberfläche der Günstigerprüfung
@@ -539,7 +542,8 @@ was er liefert, sind erkannte Positionen und Beanstandungen.
 | `ocr/preview.ts` | heruntergerechnete Seitenkopie für den Review (nie persistiert) |
 | `@selbstbehalt/fee-rules` (eigenes Paket, `packages/fee-rules`) | Strukturparser, Regelprüfung, Betragsprüfung (`charged-amount.ts`) und die versionierten Lookup-Tabellen (Kapitel 8.3); wird hier re-exportiert |
 | `components/OCRScanner.svelte` mit `CameraView.svelte` und `CapturedPages.svelte` | Aufnahme-Oberfläche |
-| `components/InvoiceReview.svelte`, `InvoicePagePreview.svelte` | Review-Oberfläche; `InvoiceReview` zeigt beim Anlegen zuerst nur die Aufnahme und meldet den Wechsel über `step` |
+| `components/InvoiceReview.svelte` mit `ReviewPositions.svelte`, `PositionEditor.svelte` und `InvoicePagePreview.svelte` | Review-Oberfläche; beim Anlegen steht dort zuerst nur die Aufnahme |
+| `components/review-checks.ts` | was der Review-Screen hervorhebt: welche Position auffällt, die Antwort nach dem Scan, ab wann eine Rechnung kaum lesbar ist |
 
 Die Engine-Naht ist der Grund, warum das Paket testbar ist: die eigentliche
 ONNX-Runtime hängt hinter einer injizierbaren Schnittstelle und landet in einem
@@ -1207,7 +1211,7 @@ sequenceDiagram
 6. **GOÄ-Strukturparser:** Regex-Extraktion der Rechnungsfelder,
    Ziffern-Lookup, Regelprüfung (Kapitel 8.3).
 7. **Person erkennen** (nur in der Hauptanwendung, s. u.).
-8. **Review-Screen** mit Seitenvorschau (s. u.); bei Bestätigung `POST` an die
+8. **Review-Screen** (s. u.); bei Bestätigung `POST` an die
    API — ausschließlich strukturierte Metadaten.
 
 **Welche Kamera? (`cameraPlan` in `ocr/capture.ts`, Issue #380).** Entscheidend ist, wie gut das
@@ -1225,6 +1229,34 @@ Merkmal nicht: Safari hat es seit 18.4, `takePhoto()` nimmt in WebKit aber die *
 Fotogröße des laufenden Videoformats. Erkannt wird iOS deshalb an der CSS-Eigenschaft
 `-webkit-touch-callout`, die nur WebKit dort kennt, nicht am User-Agent. Die Prüfung aus Schritt 3
 gilt für beide Wege.
+
+**Prüfen: zuerst, was auffällt (`InvoiceReview`, `components/review-checks.ts`).** Nach dem
+Scan steht oben die Antwort, nicht ein Formular mit allen gelesenen Feldern:
+
+| Gelesen | Der Review-Screen |
+|---|---|
+| alles passt | „14 Positionen passen", darunter ob die Summe mit dem Rechnungsbetrag übereinstimmt |
+| einzelne Positionen verletzen eine Regel oder sind unsicher gelesen | „2 von 14 Positionen fallen auf"; sie stehen mit Grund und gelesenem Text oben, die übrigen sind eine Zeile |
+| die ganze Seite unsicher (mittlere Konfidenz unter 0,8) | „Bitte alles prüfen", alle Positionen aufgeklappt |
+| nur der Rechnungsbetrag, keine Position | „Keine Positionen erkannt"; der Betrag allein reicht zum Speichern |
+| weder Position noch Rechnungsbetrag | bleibt bei der Aufnahme: „Die Rechnung ist kaum lesbar", was dennoch erkannt wurde, und die Wege neu aufnehmen oder von Hand eintragen (bei einem PDF mit Textlayer: „In dem PDF ist keine Rechnung zu erkennen") |
+
+Danach folgen die Frage nach der Person, der Rechnungskopf und die Positionen. Der
+Rechnungskopf ist Text mit einem Stift zum Ändern; die Felder sind von selbst offen, wenn eine
+Pflichtangabe nicht gelesen wurde. Ein nicht gelesenes Rechnungsdatum bleibt leer, denn das
+vorbelegte Tagesdatum sähe aus wie gelesen. Eine kaum lesbare zweite Aufnahme überschreibt
+nicht, was schon im Formular steht.
+
+Eine Position wird in einem Dialog geändert (`PositionEditor`): Ziffer, Faktor, Anzahl und
+Betrag, dazu der amtliche Text der Ziffer; Datum, Beschreibung, Kategorie und Leistungsbereich
+sind eingeklappt. Jede Änderung wird sofort geprüft; ohne „Übernehmen" geschlossen, ist alles
+wie vorher. „Stimmt so" bestätigt eine unsicher gelesene Position. Eine beanstandete darf
+bleiben, wie sie ist: Die Praxis fragt man nach dem Speichern auf der Rechnungsseite (§6.2).
+
+Ist Platz (ab 640 px), sind die passenden Positionen von Anfang an aufgeklappt, und in einem
+breiten Fenster steht die Seite neben dem Formular. Auf dem Handy ist sie eingeklappt, „Im Foto
+zeigen" öffnet sie an der Position. Von Hand und beim Bearbeiten sind die Felder offen;
+Rechnungsnummer und Zahlungsziel sind von Hand eingeklappt, weil sie optional sind.
 
 **Für wen ist die Rechnung? (`lib/utils/person-recognition.ts`).** Die Person entscheidet, auf
 welchen Selbstbehalt und welche BRE eine Rechnung zählt, und in der Anschrift steht oft nicht sie,
@@ -1245,7 +1277,7 @@ eigene Auswahl und die Person einer gespeicherten Rechnung überschreibt der Sca
 **Seitenvorschau im Review (`ocr/preview.ts`, `InvoicePagePreview`).** Der
 Review-Screen zeigt die gescannte Seite und zeichnet jede erkannte Textzeile als
 Rahmen darüber; die Zeile hinter der gerade geprüften Position ist hervorgehoben
-(Maus **oder** Tastaturfokus auf der Positionszeile). Damit ist ein Fehlleser
+(Maus **oder** Tastaturfokus auf der Position, „Im Foto zeigen" auf dem Handy). Damit ist ein Fehlleser
 nachprüfbar, statt nur behauptet. Die Geometrie stammt aus `OcrResult.bbox` —
 `mapPaddleResult` vereinigt dort schon die Regionen-Boxen einer Zeile zu einem
 Viereck. Jede geparste Position nennt ihre Quellzeile
@@ -1656,7 +1688,7 @@ const service = new PaddleOcrService({
   // Versions-Bumps); minimumConfidence wird abweichend vom 6.2.0-Default
   // (0.5) auf 0 gepinnt — sonst verwirft die Bindung unsichere Zeilen
   // lautlos vor dem Review und hebt meanConfidence künstlich über die
-  // "Geringe Erkennungsgenauigkeit"-Schwelle (InvoiceReview.svelte, 0.8).
+  // Schwelle für „Bitte alles prüfen" (DEFAULT_CONFIDENCE_THRESHOLD, 0.8).
   recognition: { strategy: 'per-box', minimumConfidence: 0 },
   // Backend-Wahl (WebGPU bevorzugt, sonst WASM) → ONNX-Execution-Provider.
   session: { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' },
@@ -1818,8 +1850,9 @@ arbeitet in vier Schritten:
    §5-Schwellenwert und praktisch keine Nummern-Abhängigkeiten.
 
 **Summenabgleich in der Prüfmaske.** `InvoiceReview` übernimmt den gedruckten
-Rechnungsbetrag und vergleicht ihn laufend mit der Summe der Positionen. Weichen
-beide voneinander ab, nennt ein Hinweis die Differenz: Es fehlt eine Zeile, ein
+Rechnungsbetrag und vergleicht ihn laufend mit der Summe der Positionen. Stimmen
+beide überein, sagt das die Antwort nach dem Scan (§6.1). Weichen
+sie voneinander ab, nennt ein Hinweis die Differenz: Es fehlt eine Zeile, ein
 Betrag ist falsch gelesen, oder unter den Positionen steht ein Abzug (z. B. die
 Minderung nach §6a GOÄ in einer Summe). Der Hinweis blockiert das Speichern nicht
 und setzt kein `is_valid`, denn er betrifft die Rechnung, nicht eine einzelne
