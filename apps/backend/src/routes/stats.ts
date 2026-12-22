@@ -67,6 +67,7 @@ const FLAG_CATEGORY_CASE = sql<ValidationFlagCategory>`
     when ${invoicePositions.flagReason} like '%Mindestdauer%' then 'dauer'
     when ${invoicePositions.flagReason} like '%Lebensjahr%'
       or ${invoicePositions.flagReason} like '%Alter von%' then 'alter'
+    when ${invoicePositions.flagReason} like '%passt nicht zur Ziffer%' then 'betrag'
     when ${invoicePositions.flagReason} like '%nicht bekannt%'
       or ${invoicePositions.flagReason} like '%Ziffer erkannt%' then 'unbekannte_ziffer'
     else 'sonstiges'
