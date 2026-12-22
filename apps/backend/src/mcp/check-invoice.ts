@@ -7,8 +7,8 @@
 // persisted, and no reimbursement is calculated.
 
 import {
-  buildIndex,
   isAuslagenersatzDescription,
+  loadFeeIndex,
   loadFeeTable,
   lookupPosition,
   validatePositions,
@@ -107,8 +107,10 @@ export async function checkInvoice(input: CheckInvoiceInput, request: ApiRequest
   const schedules = new Map<FeeScheduleId, IndexedFeeTable>();
   for (const schedule of new Set(positions.map(scheduleOf))) {
     if (!schedule) continue;
-    const table = await loadFeeTable(schedule);
-    schedules.set(schedule, { table, index: buildIndex(table) });
+    schedules.set(schedule, {
+      table: await loadFeeTable(schedule),
+      index: await loadFeeIndex(schedule),
+    });
   }
 
   const warnings: string[] = [];

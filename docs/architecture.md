@@ -1107,9 +1107,11 @@ Rahmen darüber; die Zeile hinter der gerade geprüften Position ist hervorgehob
 (Maus **oder** Tastaturfokus auf der Positionszeile). Damit ist ein Fehlleser
 nachprüfbar, statt nur behauptet. Die Geometrie stammt aus `OcrResult.bbox` —
 `mapPaddleResult` vereinigt dort schon die Regionen-Boxen einer Zeile zu einem
-Viereck; `ScanResult.positionLineIndex` verbindet jede geparste Position mit
-ihrer Quellzeile (abgeleitet aus **einem** Durchlauf der Zeilen, gemeinsam mit
-`positionConfidence`, damit die beiden GOZ-Sonderfälle nicht auseinanderlaufen).
+Viereck. Jede geparste Position nennt ihre Quellzeile
+(`ParsedPosition.sourceLineIndex`, gesetzt von `extractPositions` beim Lesen
+selbst), darüber kommen Rahmen und OCR-Konfidenz an die Review-Zeile. Bei einer
+aus mehreren Zeilen zusammengefügten Position ist es die erste davon, die für
+sich allein als Position lesbar ist, sonst die Kopfzeile.
 
 Zwei Fallstricke, die die Implementierung bestimmen:
 

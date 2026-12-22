@@ -120,10 +120,11 @@ export {
   buildScanResult,
   ocrResultsToText,
   meanConfidence,
-  positionLineIndices,
+  flagReasonOf,
+  parsedPositionToRow,
+  inheritTreatmentDates,
   scheduleForProviderType,
   toReviewPositions,
-  toInvoicePayload,
   DEFAULT_CONFIDENCE_THRESHOLD,
 } from './scan-flow';
-export type { ScanResult, ReviewState, ReviewPosition, InsuredOption } from './scan-flow';
+export type { ScanResult, InsuredOption } from './scan-flow';

@@ -125,28 +125,31 @@
     autoFile?: File | null;
   } = $props();
 
+  const DEFAULT_DEPS: ScannerDeps = {
+    filesToPages: (files) => loadAllInvoicePages(files),
+    preprocess: (image) => defaultPreprocess(image, { contrast: 1.2 }),
+    recognize: recognizeInvoiceImage,
+    requestCameraStream: () => defaultRequestCameraStream(),
+    stopStream: defaultStopStream,
+    capturePhoto: (s, v) => defaultCapturePhoto(s, v),
+    assessQuality: (image) => defaultAssessQuality(image),
+    grabPreviewFrame: (v) => defaultGrabPreviewFrame(v, QUALITY_METRIC_MAX_SIDE),
+  };
+
   // `deps` is injected once (tests) and never changes; capturing the initial
   // value here is intentional, so silence the seed-once reactivity warning.
   // svelte-ignore state_referenced_locally
-  const filesToPages = deps.filesToPages ?? ((f: File[]) => loadAllInvoicePages(f));
-  // svelte-ignore state_referenced_locally
-  const preprocess =
-    deps.preprocess ?? ((img: ImageData) => defaultPreprocess(img, { contrast: 1.2 }));
-  // svelte-ignore state_referenced_locally
-  const recognize = deps.recognize ?? recognizeInvoiceImage;
-  // svelte-ignore state_referenced_locally
-  const requestCameraStream = deps.requestCameraStream ?? (() => defaultRequestCameraStream());
-  // svelte-ignore state_referenced_locally
-  const stopStream = deps.stopStream ?? defaultStopStream;
-  // svelte-ignore state_referenced_locally
-  const capturePhoto =
-    deps.capturePhoto ?? ((s: MediaStream, v: HTMLVideoElement) => defaultCapturePhoto(s, v));
-  // svelte-ignore state_referenced_locally
-  const assessQuality = deps.assessQuality ?? ((img: ImageData) => defaultAssessQuality(img));
-  // svelte-ignore state_referenced_locally
-  const grabPreviewFrame =
-    deps.grabPreviewFrame ??
-    ((v: HTMLVideoElement) => defaultGrabPreviewFrame(v, QUALITY_METRIC_MAX_SIDE));
+  const injected = { ...DEFAULT_DEPS, ...deps };
+  const {
+    filesToPages,
+    preprocess,
+    recognize,
+    requestCameraStream,
+    stopStream,
+    capturePhoto,
+    assessQuality,
+    grabPreviewFrame,
+  } = injected;
 
   type Phase = 'idle' | 'camera' | 'processing' | 'quality-warning';
   let phase = $state<Phase>('idle');
@@ -158,21 +161,26 @@
   let dragDepth = $state(0);
   const isDragging = $derived(dragDepth > 0);
 
-  /** Pages parked by the quality gate, awaiting the user's call (issue #279). */
-  let pendingPages: ScanPage[] = [];
-  /**
-   * Previews of {@link pendingPages}, so the warning can show the frame it faults.
-   * Image pages only — a text-layer page has no frame to fault, and explaining
-   * that next to capture advice would be noise.
-   */
-  let pendingPreviews = $state<ImagePagePreview[]>([]);
-  let pendingQuality = $state<QualityReport | null>(null);
-  /** Document page numbers of the parked pages that failed, so the warning can name them. */
-  let pendingFailingPages = $state<number[]>([]);
-  /** How many pages the parked document has — the warning only names a sheet when >1. */
-  let pendingPageCount = $state(0);
-  /** Which entry point produced {@link pendingPages} — drives the retake action. */
-  let pendingSource = $state<'camera' | 'file'>('file');
+  /** A document parked by the quality gate, awaiting the user's call (issue #279). */
+  interface PendingScan {
+    pages: ScanPage[];
+    /**
+     * Previews of {@link pages}, so the warning can show the frame it faults.
+     * Image pages only — a text-layer page has no frame to fault, and explaining
+     * that next to capture advice would be noise.
+     */
+    previews: ImagePagePreview[];
+    quality: QualityReport;
+    /** Document page numbers of the pages that failed, so the warning can name them. */
+    failingPages: number[];
+    /** How many pages the document has — the warning only names a sheet when >1. */
+    pageCount: number;
+    /** Which entry point produced the pages — drives the retake action. */
+    source: 'camera' | 'file';
+  }
+
+  // Raw: replaced as a whole, and the frames must not be wrapped in proxies.
+  let pending = $state.raw<PendingScan | null>(null);
 
   /**
    * Sheets shot in the current camera session, awaiting "Fertig". Full-resolution
@@ -256,13 +264,11 @@
         buildScanResult(allResults, tables),
         buildScanPreview(previews, allResults, ranges, pages.length),
       );
-      phase = 'idle';
-      progress = null;
     } catch (err) {
       error = messageFor(err);
-      phase = 'idle';
-      progress = null;
     }
+    phase = 'idle';
+    progress = null;
   }
 
   /**
@@ -294,12 +300,14 @@
       .map((entry) => createPagePreview(entry.page.image, { documentPage: entry.documentPage }));
     const verdict = mergeQualityReports(reports.map((entry) => entry.report));
     if (!verdict.ok) {
-      pendingPages = pages;
-      pendingPreviews = previews;
-      pendingQuality = verdict;
-      pendingFailingPages = failingPageNumbers(reports);
-      pendingPageCount = pages.length;
-      pendingSource = source;
+      pending = {
+        pages,
+        previews,
+        quality: verdict,
+        failingPages: failingPageNumbers(reports),
+        pageCount: pages.length,
+        source,
+      };
       error = null;
       phase = 'quality-warning';
       return;
@@ -307,27 +315,24 @@
     await runPages(pages, previews);
   }
 
+  /** Takes the parked document out of the quality gate. */
+  function takePending(): PendingScan | null {
+    const parked = pending;
+    pending = null;
+    return parked;
+  }
+
   /** "Trotzdem erkennen": the warning is advice, never a wall. */
   async function confirmQuality(): Promise<void> {
-    const pages = pendingPages;
-    const previews = pendingPreviews;
-    pendingPages = [];
-    pendingPreviews = [];
-    pendingQuality = null;
-    pendingFailingPages = [];
-    pendingPageCount = 0;
-    await runPages(pages, previews);
+    const parked = takePending();
+    if (parked) await runPages(parked.pages, parked.previews);
   }
 
   /** Discard the parked pages and offer the same entry point again. */
   async function retakeQuality(): Promise<void> {
-    pendingPages = [];
-    pendingPreviews = [];
-    pendingQuality = null;
-    pendingFailingPages = [];
-    pendingPageCount = 0;
+    const source = takePending()?.source;
     phase = 'idle';
-    if (pendingSource === 'camera') {
+    if (source === 'camera') {
       await startCamera();
       return;
     }
@@ -418,11 +423,18 @@
     void tickOnce();
   }
 
+  /** Drops the sheets of the current camera session and returns them. */
+  function resetCaptured(): ScanPage[] {
+    const pages = capturedPages;
+    capturedPages = [];
+    capturedCount = 0;
+    return pages;
+  }
+
   async function startCamera(): Promise<void> {
     error = null;
     liveQuality = null;
-    capturedPages = [];
-    capturedCount = 0;
+    resetCaptured();
     try {
       stream = await requestCameraStream();
       phase = 'camera';
@@ -452,8 +464,7 @@
 
   function cancelCamera(): void {
     // Abandon every sheet shot in this session, not just the preview.
-    capturedPages = [];
-    capturedCount = 0;
+    resetCaptured();
     teardownCamera();
     phase = 'idle';
   }
@@ -479,9 +490,7 @@
 
   /** "Fertig – erkennen": close the camera and run the sheets shot so far. */
   async function finishCamera(): Promise<void> {
-    const pages = capturedPages;
-    capturedPages = [];
-    capturedCount = 0;
+    const pages = resetCaptured();
     teardownCamera();
     if (pages.length === 0) {
       phase = 'idle';
@@ -494,8 +503,7 @@
   // user captures or cancels — the LED must not stay on (privacy, §8.1) — and drop
   // any sheets shot but not yet recognised, so frames never outlive the view.
   onDestroy(() => {
-    capturedPages = [];
-    capturedCount = 0;
+    resetCaptured();
     teardownCamera();
   });
 </script>
@@ -508,7 +516,7 @@
         <Progress value={Math.round(progress.ratio * 100)} max={100} />
       {/if}
     </div>
-  {:else if phase === 'quality-warning' && pendingQuality}
+  {:else if phase === 'quality-warning' && pending}
     <!-- Pre-OCR quality warning (issue #279). Advisory, not a gate: the primary
     action is still to recognise the frame the user already captured. -->
     <div class="flex flex-col gap-3">
@@ -517,16 +525,16 @@
         <AlertTitle>Die Vorlage könnte für die Erkennung zu schlecht sein</AlertTitle>
         <AlertDescription>
           <ul class="list-disc space-y-1 pl-4">
-            {#each pendingQuality.issues as issue (issue.code)}
+            {#each pending.quality.issues as issue (issue.code)}
               <li>{issue.hint}</li>
             {/each}
           </ul>
           <!-- Name the offending sheet: on a multi-page document, unqualified
           advice leaves the user re-shooting all of them. -->
-          {#if pendingPageCount > 1 && pendingFailingPages.length > 0}
+          {#if pending.pageCount > 1 && pending.failingPages.length > 0}
             <p class="mt-2">
-              Betrifft {pendingFailingPages.length === 1 ? 'Seite' : 'Seiten'}
-              {pendingFailingPages.join(', ')} von {pendingPageCount}.
+              Betrifft {pending.failingPages.length === 1 ? 'Seite' : 'Seiten'}
+              {pending.failingPages.join(', ')} von {pending.pageCount}.
             </p>
           {/if}
         </AlertDescription>
@@ -535,12 +543,12 @@
       when the shot is on screen next to the advice. No line list here —
       recognition has not run yet, so a count would read as "nothing was found"
       when in fact nothing has been attempted (issue #362). -->
-      {#if pendingPreviews.length > 0}
+      {#if pending.previews.length > 0}
         <InvoicePagePreview
           preview={{
-            pages: pendingPreviews,
+            pages: pending.previews,
             lines: [],
-            documentPageCount: pendingPageCount,
+            documentPageCount: pending.pageCount,
           }}
           showRecognizedLines={false}
         />
@@ -550,7 +558,7 @@
           Trotzdem erkennen
         </Button>
         <Button type="button" variant="outline" onclick={() => void retakeQuality()}>
-          {pendingSource === 'camera' ? 'Neu aufnehmen' : 'Andere Dateien wählen'}
+          {pending.source === 'camera' ? 'Neu aufnehmen' : 'Andere Dateien wählen'}
         </Button>
       </div>
     </div>

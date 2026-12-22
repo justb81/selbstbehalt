@@ -69,12 +69,11 @@ rejects any field outside this list. The client builders agree:
 
 - `InvoiceForm.svelte` (`FormPayload`, `handleSubmit`) sends only metadata +
   `ocr_raw` (recognised **text**) + positions.
-- `toInvoicePayload` in
-  `packages/medic-invoice-check/src/lib/ocr/scan-flow.ts` builds the POST body
-  from a `ReviewState`; those types carry `ocrText`/`positions` and no
-  `ImageData`/canvas/dataURL/File/Blob field. Header comment: *"only recognised
-  text and structured metadata travel through these helpers — never the
-  image."*
+- `packages/medic-invoice-check/src/lib/ocr/scan-flow.ts` turns recognised lines
+  into review rows; `ScanResult` and those rows carry text, figures and line
+  geometry and no `ImageData`/canvas/dataURL/File/Blob field. Header comment:
+  *"only recognised text and structured metadata travel through these helpers —
+  never the image."*
 - `apps/backend/src/db/schema.ts` `invoices` and every other table have **no
   BLOB and no image column**. `file_path` is a `text` path *reference* (for the
   optional on-disk PDF volume, §7.2), not image binary; `ocr_raw` is text.

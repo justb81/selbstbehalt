@@ -12,7 +12,10 @@
  * Tables are generated reproducibly from the source XML under `data/input/`
  * (see docs/data-format.md, `pnpm fees:build`); never edited here.
  */
-import type { FeeScheduleId, FeeScheduleTable } from './fee-schedule.js';
+import type { GoaeCategory } from '@selbstbehalt/shared';
+
+import { buildIndex, normalizeZiffer } from '../goae-parser.js';
+import type { FeeEntry, FeeScheduleId, FeeScheduleTable } from './fee-schedule.js';
 
 /** Every schedule this package's data covers (part of the public API). */
 export const FEE_SCHEDULE_IDS: readonly FeeScheduleId[] = ['GOÄ', 'GOZ', 'GOT'];
@@ -42,4 +45,32 @@ export async function loadFeeTable(schedule: FeeScheduleId): Promise<FeeSchedule
   const table = module.default as unknown as FeeScheduleTable;
   cache.set(schedule, table);
   return table;
+}
+
+const indexCache = new Map<FeeScheduleId, Map<string, FeeEntry>>();
+
+/** Loads a schedule's table and returns its (cached) Ziffer → entry index. */
+export async function loadFeeIndex(schedule: FeeScheduleId): Promise<Map<string, FeeEntry>> {
+  const cached = indexCache.get(schedule);
+  if (cached) return cached;
+  const index = buildIndex(await loadFeeTable(schedule));
+  indexCache.set(schedule, index);
+  return index;
+}
+
+/**
+ * The fee schedule a position category is looked up in: GOZ and GOT name their
+ * own table, everything else falls back to GOÄ.
+ */
+export function categoryToSchedule(category: GoaeCategory | null | undefined): FeeScheduleId {
+  return category === 'GOZ' || category === 'GOT' ? category : 'GOÄ';
+}
+
+/** The table entry for a position's category and Ziffer, if there is one. */
+export async function lookupFeeEntry(
+  category: GoaeCategory | null,
+  ziffer: string,
+): Promise<FeeEntry | undefined> {
+  const index = await loadFeeIndex(categoryToSchedule(category));
+  return index.get(normalizeZiffer(ziffer));
 }

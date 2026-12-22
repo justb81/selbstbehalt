@@ -290,7 +290,7 @@ export function buildScanPreview(
 /**
  * Index into {@link ScanPreview.lines} for a given scan-line index, or `-1` when
  * that line has no preview. Lets the review screen light up the source line for
- * a position row, which carries the scan-line index (`ReviewPosition.lineIndex`).
+ * a position row, which carries the scan-line index (`ReviewPositionRow.line_index`).
  */
 export function findPreviewLineIndex(preview: ScanPreview, sourceLineIndex: number): number {
   return preview.lines.findIndex((line) => line.sourceLineIndex === sourceLineIndex);

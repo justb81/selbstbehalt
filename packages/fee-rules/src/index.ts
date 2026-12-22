@@ -7,4 +7,11 @@
 export * from './goae-parser.js';
 export * from './charged-amount.js';
 export * from './data/fee-schedule.js';
-export { FEE_SCHEDULE_IDS, SUPPORTED_INVOICE_SCHEDULES, loadFeeTable } from './data/fee-tables.js';
+export {
+  FEE_SCHEDULE_IDS,
+  SUPPORTED_INVOICE_SCHEDULES,
+  categoryToSchedule,
+  loadFeeIndex,
+  loadFeeTable,
+  lookupFeeEntry,
+} from './data/fee-tables.js';

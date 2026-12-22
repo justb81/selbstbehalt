@@ -117,6 +117,12 @@ export interface RawPosition {
    * positions, not from a table. `null`/absent for ordinary positions.
    */
   nonScheduleCategory?: GoaeCategory | null;
+  /**
+   * Index of the text line the position starts on, set by
+   * {@link extractPositions}. Lets a caller trace a position back to its OCR
+   * line (confidence, page highlight) without re-running the parser.
+   */
+  sourceLineIndex?: number;
 }
 
 /** Why a single position was flagged during lookup / §5 validation. */
@@ -195,6 +201,8 @@ export interface ParsedPosition {
    * for ordinary fee-schedule positions. See {@link RawPosition.nonScheduleCategory}.
    */
   nonScheduleCategory?: GoaeCategory | null;
+  /** See {@link RawPosition.sourceLineIndex}. */
+  sourceLineIndex?: number;
 }
 
 /** The type of cross-invoice rule a {@link ConstraintViolation} reports. */
@@ -589,7 +597,9 @@ const PRINTED_TOTAL_RES = [
  * partial sums come before the invoice total.
  */
 export function extractPrintedTotal(text: string): number | null {
-  const lines = joinContinuationLines(linesBeforeBeleg(text)).map((l) => l.trim());
+  const lines = joinContinuationLines(numberLines(linesBeforeBeleg(text.split(/\r?\n/)))).map((l) =>
+    l.text.trim(),
+  );
   for (const re of PRINTED_TOTAL_RES) {
     let total: number | null = null;
     for (const line of lines) {
@@ -882,6 +892,20 @@ export function parsePositionLine(
 const BARE_NUMBER_RE = /^\s*\d[\d.,]*(?:\s+\d[\d.,]*)*\s*(?:(?:[€$]|EUR)\s*)?$/i;
 
 /**
+ * A line as seen by the parser: possibly joined from several text lines, whose
+ * indices it keeps — the head line (the one the join started on) first.
+ */
+interface SourceLine {
+  text: string;
+  sources: number[];
+}
+
+/** Wraps raw text lines as {@link SourceLine}s. */
+function numberLines(lines: string[]): SourceLine[] {
+  return lines.map((text, i) => ({ text, sources: [i] }));
+}
+
+/**
  * Joins lines where OCR has wrapped the amount onto its own line: e.g.
  * ```
  * Ä1 Beratung, auch mittels Fernsprecher 2,3000 1
@@ -889,17 +913,19 @@ const BARE_NUMBER_RE = /^\s*\d[\d.,]*(?:\s+\d[\d.,]*)*\s*(?:(?:[€$]|EUR)\s*)?$
  * ```
  * becomes a single line before `parsePositionLine` sees it.
  */
-function joinContinuationLines(lines: string[]): string[] {
-  const result: string[] = [];
+function joinContinuationLines(lines: SourceLine[]): SourceLine[] {
+  const result: SourceLine[] = [];
   for (const line of lines) {
     // A bare date (e.g. a Sammelrechnung's Leistungsdatum on its own line)
     // is also just digits and dots, so it would otherwise match
     // BARE_NUMBER_RE and get fused onto the preceding line as if it were a
     // wrapped amount — excluded so it survives as its own line.
-    if (BARE_NUMBER_RE.test(line) && !BARE_DATE_RE.test(line) && result.length > 0) {
-      result[result.length - 1] += ' ' + line.trim();
+    const previous = result[result.length - 1];
+    if (previous && BARE_NUMBER_RE.test(line.text) && !BARE_DATE_RE.test(line.text)) {
+      previous.text += ' ' + line.text.trim();
+      previous.sources.push(...line.sources);
     } else {
-      result.push(line);
+      result.push({ text: line.text, sources: [...line.sources] });
     }
   }
   return result;
@@ -943,25 +969,28 @@ const MAX_PENDING_CONTINUATION_LINES = 3;
  * ({@link BARE_DATE_RE}) is always its own boundary — a Sammelrechnung's
  * per-block date header must never be bridged into an unrelated merge.
  */
-function joinDescriptionContinuations(lines: string[]): string[] {
-  const result: string[] = [];
-  let pending: string[] = [];
+function joinDescriptionContinuations(lines: SourceLine[]): SourceLine[] {
+  const result: SourceLine[] = [];
+  let pending: SourceLine[] = [];
 
-  for (const raw of lines) {
-    const line = raw.trim();
-    const isDateBoundary = BARE_DATE_RE.test(line);
-    if (isDateBoundary || standsAlone(line) || result.length === 0) {
+  for (const { text, sources } of lines) {
+    const line = { text: text.trim(), sources };
+    const isDateBoundary = BARE_DATE_RE.test(line.text);
+    if (isDateBoundary || standsAlone(line.text) || result.length === 0) {
       if (
         !isDateBoundary &&
         pending.length > 0 &&
         pending.length <= MAX_PENDING_CONTINUATION_LINES
       ) {
-        const prevIdx = result.length - 1;
-        const prevTokens = result[prevIdx]!.split(/\s+/).filter(Boolean);
+        const prev = result[result.length - 1]!;
+        const prevTokens = prev.text.split(/\s+/).filter(Boolean);
         const idx = trailingNumericRunStart(prevTokens);
-        result[prevIdx] = [...prevTokens.slice(0, idx), ...pending, ...prevTokens.slice(idx)].join(
-          ' ',
-        );
+        prev.text = [
+          ...prevTokens.slice(0, idx),
+          ...pending.map((l) => l.text),
+          ...prevTokens.slice(idx),
+        ].join(' ');
+        prev.sources.push(...pending.flatMap((l) => l.sources));
       }
       pending = [];
       result.push(line);
@@ -1061,8 +1090,7 @@ export function matchMaterialLaborSummary(
  * position. Acceptable for single-invoice scans; revisit (switch-back detection or
  * a "n Zeilen verworfen" parser hint) if multi-document scans land.
  */
-function linesBeforeBeleg(text: string): string[] {
-  const lines = text.split(/\r?\n/);
+function linesBeforeBeleg(lines: string[]): string[] {
   const cutAt = lines.findIndex(
     (l) => isBelegSectionMarker(l) && matchMaterialLaborSummary(l) === null,
   );
@@ -1070,11 +1098,15 @@ function linesBeforeBeleg(text: string): string[] {
 }
 
 /**
- * Extracts every position line from invoice text. A standalone date line
+ * Extracts every position line from the lines of an invoice. A standalone date line
  * (see {@link BARE_DATE_RE} — a Sammelrechnung's Leistungsdatum printed once
  * before the block of positions it covers) is itself never a position, but
  * is applied forward as `treatmentDate` to every following position that
  * doesn't carry its own inline date, until a later date line supersedes it.
+ *
+ * Each position carries the index into `lines` it came from
+ * ({@link RawPosition.sourceLineIndex}). For a position joined from several lines
+ * that is the first of them which reads as a position by itself, else the first.
  *
  * `isKnownZiffer`, when given, is threaded into {@link parsePositionLine} to
  * drive its Tabellen-Lookahead for bare FDI tooth numbers (issue #250).
@@ -1086,12 +1118,21 @@ function linesBeforeBeleg(text: string): string[] {
  * ({@link isBelegSectionMarker}) truncates extraction — cutting it before the
  * join step keeps the marker from being absorbed as a description continuation.
  */
-export function extractPositions(text: string, isKnownZiffer?: ZifferKnownCheck): RawPosition[] {
+export function extractPositions(lines: string[], isKnownZiffer?: ZifferKnownCheck): RawPosition[] {
   const positions: RawPosition[] = [];
 
-  const lines = joinDescriptionContinuations(joinContinuationLines(linesBeforeBeleg(text)));
+  const sourceLineIndex = (sources: number[]): number =>
+    (sources.length > 1
+      ? sources.find(
+          (i) => matchMaterialLaborSummary(lines[i]!) ?? parsePositionLine(lines[i]!) !== null,
+        )
+      : undefined) ?? sources[0]!;
+
+  const joined = joinDescriptionContinuations(
+    joinContinuationLines(numberLines(linesBeforeBeleg(lines))),
+  );
   let currentDate: string | null = null;
-  for (const line of lines) {
+  for (const { text: line, sources } of joined) {
     const trimmed = line.trim();
 
     // §9-GOZ practice-lab expenses → one Material-/Laborkosten Sammelposition
@@ -1118,6 +1159,7 @@ export function extractPositions(text: string, isKnownZiffer?: ZifferKnownCheck)
           treatmentDate: currentDate,
           detectedSchedule: null,
           nonScheduleCategory: 'Material-/Laborkosten',
+          sourceLineIndex: sourceLineIndex(sources),
         });
       }
       continue;
@@ -1129,7 +1171,13 @@ export function extractPositions(text: string, isKnownZiffer?: ZifferKnownCheck)
       continue;
     }
     const p = parsePositionLine(line, isKnownZiffer);
-    if (p) positions.push(p.treatmentDate === null ? { ...p, treatmentDate: currentDate } : p);
+    if (p) {
+      positions.push({
+        ...p,
+        treatmentDate: p.treatmentDate ?? currentDate,
+        sourceLineIndex: sourceLineIndex(sources),
+      });
+    }
   }
   return positions;
 }
@@ -1180,6 +1228,7 @@ export function lookupPosition(
     raw: raw.raw,
     treatmentDate: raw.treatmentDate ?? null,
     feeSchedule: table.feeSchedule,
+    sourceLineIndex: raw.sourceLineIndex,
   };
   /** Table-derived fields of a position without a table entry. */
   const noEntry = {
@@ -1628,7 +1677,7 @@ export function parseInvoice(
   };
 
   const fields = extractInvoiceFields(text);
-  const rawPositions = extractPositions(text, isKnownZiffer);
+  const rawPositions = extractPositions(text.split(/\r?\n/), isKnownZiffer);
 
   const rawPositionsLookedUp = rawPositions.map((raw) => {
     const scheduleId = raw.detectedSchedule ?? primaryTable.feeSchedule;

@@ -44,7 +44,7 @@
     /** Pages + recognised lines to draw (from `buildScanPreview`). */
     preview: ScanPreview;
     /**
-     * Scan-line index to highlight (`ReviewPosition.lineIndex`), or `null` for
+     * Scan-line index to highlight (`ReviewPositionRow.line_index`), or `null` for
      * none. The page holding it is selected automatically.
      */
     activeLineIndex?: number | null;
