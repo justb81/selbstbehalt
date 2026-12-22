@@ -122,7 +122,7 @@ export const invoices = sqliteTable('invoices', {
   // Server-computed: Σ positions.eligible_amount (read-only from the client).
   eligible_amount: real('eligible_amount'),
   // No denormalised status column: the lifecycle state is derived from
-  // invoice_status_events (see invoiceCurrentStatus view / deriveInvoiceStatus).
+  // invoice_status_events (see the invoiceCurrentStatus view).
   file_path: text('file_path'),
   ocr_raw: text('ocr_raw'),
   notes: text('notes'),
@@ -166,7 +166,7 @@ export const invoicePositions = sqliteTable('invoice_positions', {
  * Immutable audit trail and **single source of truth** for the invoice lifecycle.
  * Every track transition (review, payment, submit, refund, or a revert back to a
  * ground state) appends a row here; the current per-track state is derived as the
- * latest event per track (see `invoiceCurrentStatus` / `deriveInvoiceStatus`).
+ * latest event per track (see `invoiceCurrentStatus`).
  */
 export const invoiceStatusEvents = sqliteTable(
   'invoice_status_events',

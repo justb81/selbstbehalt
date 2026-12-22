@@ -18,16 +18,15 @@ export function serializeInsuredPerson(
 }
 
 /**
- * The lifecycle `status` is derived from the event log, and `self_paid_amount`
- * depends on the person's other invoices (`lib/invoice-amounts.ts`): neither is a
- * column, so both are supplied separately.
+ * The lifecycle `status` comes joined from the `invoice_current_status` view, and
+ * `self_paid_amount` depends on the person's other invoices
+ * (`lib/invoice-amounts.ts`): neither is a column of `invoices`.
  */
 export function serializeInvoice(
-  row: typeof invoices.$inferSelect,
-  status: InvoiceStatus,
+  { invoice, status }: { invoice: typeof invoices.$inferSelect; status: InvoiceStatus },
   self_paid_amount: number,
 ) {
-  return { ...row, self_paid_amount, status };
+  return { ...invoice, self_paid_amount, status };
 }
 
 /** `quantity` is omittable on the wire and defaults to 1. */

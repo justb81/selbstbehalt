@@ -524,6 +524,20 @@ describe('POST /api/invoices/:id/payment', () => {
   });
 });
 
+describe('append order of the status log', () => {
+  it('lets a later revert win over a future-dated Zahlungsdatum', async () => {
+    // The view orders by rowid, not changed_at (ADR-0008).
+    const { body } = await createInvoice(baseInvoice());
+    await json('POST', `/api/invoices/${body.id}/review`, { status: 'geprüft' });
+    await json('POST', `/api/invoices/${body.id}/payment`, {
+      status: 'bezahlt',
+      paid_on: '2099-12-31',
+    });
+    const res = await json('POST', `/api/invoices/${body.id}/payment`, { status: 'offen' });
+    expect((await res.json()).status).toMatchObject({ payment: 'offen', paid_on: null });
+  });
+});
+
 describe('POST /api/invoices/:id/submit', () => {
   it('submits a reviewed invoice without requiring payment first (parallel tracks)', async () => {
     const { body } = await createInvoice();

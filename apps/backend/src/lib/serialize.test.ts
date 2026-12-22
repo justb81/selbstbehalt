@@ -33,14 +33,14 @@ describe('serializers', () => {
   });
 
   it('add the derived status and self-borne amount to the invoice row', () => {
-    const row = { id: ID } as Parameters<typeof serializeInvoice>[0];
+    const invoice = { id: ID } as Parameters<typeof serializeInvoice>[0]['invoice'];
     const status = {
       review: 'geprüft' as const,
       payment: 'bezahlt' as const,
       submission: 'nicht_eingereicht' as const,
       paid_on: '2026-07-01',
     };
-    expect(serializeInvoice(row, status, 22.5)).toEqual({
+    expect(serializeInvoice({ invoice, status }, 22.5)).toEqual({
       id: ID,
       self_paid_amount: 22.5,
       status,

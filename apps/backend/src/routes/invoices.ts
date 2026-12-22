@@ -5,7 +5,7 @@
 //
 // The lifecycle is modelled as three INDEPENDENT tracks whose current value is
 // derived from the append-only `invoice_status_events` log (latest event per track,
-// see `deriveInvoiceStatus` / the `invoice_current_status` view):
+// read from the `invoice_current_status` view):
 //   review:      neu ↔ geprüft            (Anlage/Prüfung gate)
 //   payment:     offen ↔ bezahlt          (Bezahlung an den Arzt)
 //   submission:  nicht_eingereicht → eingereicht → erstattet
@@ -22,7 +22,6 @@
 // place without a track change.
 
 import {
-  deriveInvoiceStatus,
   invoiceCreatePayloadSchema,
   invoicePaymentChangeSchema,
   invoiceRefundPayloadSchema,
@@ -38,7 +37,6 @@ import {
   todayIso,
   uuid,
   type Invoice,
-  type InvoiceStatus,
   type InvoiceStatusEvent,
   type InvoiceWithPositions,
   type InvoicePosition,
@@ -76,8 +74,24 @@ const listQuerySchema = z.object({
   include: z.enum(['positions']).optional(),
 });
 
+/** Invoices joined with their derived lifecycle state from `invoice_current_status`. */
+function selectInvoicesWithStatus(db: Database) {
+  return db
+    .select({
+      invoice: invoices,
+      status: {
+        review: invoiceCurrentStatus.review,
+        payment: invoiceCurrentStatus.payment,
+        submission: invoiceCurrentStatus.submission,
+        paid_on: invoiceCurrentStatus.paid_on,
+      },
+    })
+    .from(invoices)
+    .innerJoin(invoiceCurrentStatus, eq(invoiceCurrentStatus.invoice_id, invoices.id));
+}
+
 function findInvoice(db: Database, id: string) {
-  return db.select().from(invoices).where(eq(invoices.id, id)).get();
+  return selectInvoicesWithStatus(db).where(eq(invoices.id, id)).get();
 }
 
 /** The most recent submission of an invoice, or undefined if it was never submitted. */
@@ -89,25 +103,6 @@ function findLatestSubmission(db: Database, invoiceId: string) {
     .orderBy(desc(submissions.submitted_at))
     .limit(1)
     .get();
-}
-
-/**
- * Derives the current per-track lifecycle state of one invoice from its event log.
- * Events are ordered oldest-first so the derivation's tie-break (later wins) matches
- * the `invoice_current_status` view's `ORDER BY changed_at DESC, id DESC`.
- */
-function deriveStatus(db: Database, invoiceId: string): InvoiceStatus {
-  // Order by rowid (insertion / append order), matching the invoice_current_status
-  // view. This is the authoritative order of transitions — a payment event's
-  // changed_at carries the user-supplied Zahlungsdatum, so it cannot order the log.
-  // deriveInvoiceStatus takes the last event per track, so feed them oldest-first.
-  const rows = db
-    .select()
-    .from(invoiceStatusEvents)
-    .where(eq(invoiceStatusEvents.invoice_id, invoiceId))
-    .orderBy(sql`${invoiceStatusEvents}.rowid ASC`)
-    .all();
-  return deriveInvoiceStatus(rows);
 }
 
 /** Append an immutable status event for a track transition. */
@@ -142,9 +137,9 @@ function likeContains(column: AnyColumn, term: string): SQL {
 }
 
 /** The invoice DTO with its derived lifecycle state and self-borne amount. */
-function invoiceDto(db: Database, row: typeof invoices.$inferSelect): Invoice {
-  const amounts = loadInvoiceAmounts(db, row.insured_person_id).get(row.id);
-  return serializeInvoice(row, deriveStatus(db, row.id), amounts?.selfPaid ?? 0);
+function invoiceDto(db: Database, row: NonNullable<ReturnType<typeof findInvoice>>): Invoice {
+  const amounts = loadInvoiceAmounts(db, row.invoice.insured_person_id).get(row.invoice.id);
+  return serializeInvoice(row, amounts?.selfPaid ?? 0);
 }
 
 /** Assemble the detail response: the invoice joined with its line items. */
@@ -194,31 +189,11 @@ export function createInvoicesRoute(db: Database) {
             )
           : undefined,
       ];
-      const rows = db
-        .select({
-          inv: invoices,
-          review: invoiceCurrentStatus.review,
-          payment: invoiceCurrentStatus.payment,
-          submission: invoiceCurrentStatus.submission,
-          paidOn: invoiceCurrentStatus.paid_on,
-        })
-        .from(invoices)
-        .innerJoin(invoiceCurrentStatus, eq(invoiceCurrentStatus.invoice_id, invoices.id))
+      const rows = selectInvoicesWithStatus(db)
         .where(and(...conditions))
         .all();
       const amounts = loadInvoiceAmounts(db, f.insured_person_id);
-      const list = rows.map((r) =>
-        serializeInvoice(
-          r.inv,
-          {
-            review: r.review,
-            payment: r.payment,
-            submission: r.submission,
-            paid_on: r.paidOn ?? null,
-          },
-          amounts.get(r.inv.id)?.selfPaid ?? 0,
-        ),
-      );
+      const list = rows.map((r) => serializeInvoice(r, amounts.get(r.invoice.id)?.selfPaid ?? 0));
       if (f.include !== 'positions') return c.json(list);
 
       // All line items of the listed invoices in ONE query, grouped by invoice —
@@ -298,10 +273,9 @@ export function createInvoicesRoute(db: Database) {
     .get('/:id', (c) => c.json(invoiceWithPositions(db, c.req.param('id'))))
     .put('/:id', jsonBody(invoiceUpdatePayloadSchema), (c) => {
       const id = c.req.param('id');
-      requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
+      const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
 
       // Editier-Sperre: once paid or submitted, the invoice is immutable.
-      const status = deriveStatus(db, id);
       if (status.payment === 'bezahlt' || status.submission !== 'nicht_eingereicht') {
         throw new HTTPException(422, {
           message: 'Bezahlte oder eingereichte Rechnungen können nicht mehr bearbeitet werden',
@@ -349,9 +323,8 @@ export function createInvoicesRoute(db: Database) {
     })
     .post('/:id/review', jsonBody(invoiceReviewChangeSchema), (c) => {
       const id = c.req.param('id');
-      const invoice = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
+      const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       const input = c.req.valid('json');
-      const status = deriveStatus(db, id);
       if (status.review === input.status) {
         throw new HTTPException(409, {
           message: `Prüfstatus ist bereits '${input.status}'`,
@@ -367,13 +340,12 @@ export function createInvoicesRoute(db: Database) {
         });
       }
       appendEvent(db, id, 'review', input.status, input.note);
-      return c.json(invoiceDto(db, invoice));
+      return c.json(invoiceDto(db, findInvoice(db, id)!));
     })
     .post('/:id/payment', jsonBody(invoicePaymentChangeSchema), (c) => {
       const id = c.req.param('id');
-      const invoice = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
+      const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       const input = c.req.valid('json');
-      const status = deriveStatus(db, id);
       if (status.payment === input.status) {
         throw new HTTPException(409, { message: `Zahlungsstatus ist bereits '${input.status}'` });
       }
@@ -387,12 +359,11 @@ export function createInvoicesRoute(db: Database) {
       const changedAt =
         input.status === 'bezahlt' ? `${input.paid_on ?? todayIso()}T00:00:00.000Z` : undefined;
       appendEvent(db, id, 'payment', input.status, input.note, changedAt);
-      return c.json(invoiceDto(db, invoice));
+      return c.json(invoiceDto(db, findInvoice(db, id)!));
     })
     .post('/:id/submit', jsonBody(submissionInputSchema), (c) => {
       const id = c.req.param('id');
-      requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
-      const status = deriveStatus(db, id);
+      const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       if (status.review !== 'geprüft') {
         throw new HTTPException(409, {
           message: "Die Rechnung muss vor der Einreichung geprüft sein (Status 'geprüft')",
@@ -434,8 +405,7 @@ export function createInvoicesRoute(db: Database) {
       // Corrects the submission captured by /submit in place (issue #230
       // "Bearbeiten") — the submission track stays 'eingereicht', no new event.
       const id = c.req.param('id');
-      requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
-      const status = deriveStatus(db, id);
+      const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       if (status.submission !== 'eingereicht') {
         throw new HTTPException(409, {
           message: `Einreichung kann nur im Status 'eingereicht' bearbeitet werden (Status: '${status.submission}')`,
@@ -462,8 +432,7 @@ export function createInvoicesRoute(db: Database) {
     })
     .put('/:id/refund', jsonBody(invoiceRefundPayloadSchema), (c) => {
       const id = c.req.param('id');
-      requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
-      const status = deriveStatus(db, id);
+      const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       // From 'eingereicht' this captures the refund for the first time and advances
       // the submission track to 'erstattet'; from 'erstattet' it corrects the
       // already-recorded amounts in place (issue #230 "Bearbeiten").
@@ -505,8 +474,7 @@ export function createInvoicesRoute(db: Database) {
       // Steps the submission track back one level (issue #230 "Löschen"),
       // discarding the data that step captured.
       const id = c.req.param('id');
-      requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
-      const status = deriveStatus(db, id);
+      const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       if (status.submission === 'nicht_eingereicht') {
         throw new HTTPException(409, {
           message: 'Für diese Rechnung liegt keine Einreichung vor, die zurückgenommen werden kann',
