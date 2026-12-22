@@ -25,7 +25,7 @@
 // Both consult the same allow-list: the API's own origin, plus whatever
 // `CORS_ORIGINS` names explicitly. `CORS_ORIGINS=*` deliberately does *not*
 // widen it — "any origin may read" is not "any web page may write" — so a
-// separate-origin deployment (§7.2) has to name its frontend origin.
+// separate-origin deployment (§7.3) has to name its frontend origin.
 
 import type { Context, MiddlewareHandler } from 'hono';
 import { csrf } from 'hono/csrf';

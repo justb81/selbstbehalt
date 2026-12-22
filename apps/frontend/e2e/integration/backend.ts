@@ -15,7 +15,7 @@
 //
 // The browser is pointed at that backend through the app's own runtime setting
 // (`settings.apiUrl`, localStorage — the documented separate-origin deployment of
-// §7.2), not through the Vite proxy, which can only ever target one fixed port.
+// §7.3), not through the Vite proxy, which can only ever target one fixed port.
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type AddressInfo } from 'node:net';
@@ -156,7 +156,7 @@ async function spawnBackend(): Promise<{ backend: Backend; stop: () => Promise<v
       NODE_ENV: 'test',
       // No API key, and the dev server's origin named explicitly: the browser
       // talks to this backend cross-origin, exactly like the documented
-      // separate-backend setup (§7.2) — where `CORS_ORIGINS` doubles as the
+      // separate-backend setup (§7.3) — where `CORS_ORIGINS` doubles as the
       // CSRF write allow-list, so `*` would get every write rejected (#404).
       API_KEY: '',
       CORS_ORIGINS: DEV_SERVER_ORIGIN,
