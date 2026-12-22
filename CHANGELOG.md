@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.17.0](https://github.com/justb81/selbstbehalt/compare/v1.16.9...v1.17.0) (2026-12-22)
+
+
+### Features
+
+* **backend:** add streamable http mcp server ([#621](https://github.com/justb81/selbstbehalt/issues/621)) ([3850b50](https://github.com/justb81/selbstbehalt/commit/3850b50a60b58e2c8f1b6fe54fc1e3c0fa762945))
+* **invoices:** check amounts against the fee and the printed total ([#623](https://github.com/justb81/selbstbehalt/issues/623)) ([15dfa6b](https://github.com/justb81/selbstbehalt/commit/15dfa6bb18662f18499ee8fdba31d83d1bd7a71e))
+
+
+### Bug Fixes
+
+* **docker:** remove fixable vulnerabilities from the runtime images ([#622](https://github.com/justb81/selbstbehalt/issues/622)) ([6e437be](https://github.com/justb81/selbstbehalt/commit/6e437be222fde8cb444c7814ca7527acf3fe0d20))
+* **invoices:** derive self-paid amount and yearly refund after the deductible ([#620](https://github.com/justb81/selbstbehalt/issues/620)) ([c8e3d5e](https://github.com/justb81/selbstbehalt/commit/c8e3d5ef8ec9065048a7b0c2bbee549d951c94aa))
+
+
+### Build System
+
+* check out text files with lf line endings ([#624](https://github.com/justb81/selbstbehalt/issues/624)) ([e9e47e0](https://github.com/justb81/selbstbehalt/commit/e9e47e060870cab27c21a403884f5d3013e41e2d))
+* **deps:** bump the actions-all group across 1 directory with 4 updates ([#616](https://github.com/justb81/selbstbehalt/issues/616)) ([61c22cf](https://github.com/justb81/selbstbehalt/commit/61c22cf666e4893c4e8021865cf87e44a6996fe2))
+* **deps:** bump the npm-minor-patch group with 22 updates ([#619](https://github.com/justb81/selbstbehalt/issues/619)) ([6aeec05](https://github.com/justb81/selbstbehalt/commit/6aeec0535a3181b1450594bacaa80d234963bcc7))
+
 ## [1.16.9](https://github.com/justb81/selbstbehalt/compare/v1.16.8...v1.16.9) (2026-12-07)
 
 ### Bug Fixes
