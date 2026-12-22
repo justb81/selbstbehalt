@@ -13,8 +13,15 @@ export default mergeConfig(
         // coverage (their core logic is exercised via the integration test).
         // schema.ts is a declarative Drizzle table definition — its correctness
         // (tables, FKs, defaults, JSON columns) is asserted by the integration
-        // test, not by line coverage of its column-builder closures.
-        exclude: ['src/index.ts', 'src/db/migrate.ts', 'src/db/seed.ts', 'src/db/schema.ts'],
+        // test, not by line coverage of its column-builder closures. src/test is
+        // the tests' own setup code.
+        exclude: [
+          'src/index.ts',
+          'src/db/migrate.ts',
+          'src/db/seed.ts',
+          'src/db/schema.ts',
+          'src/test/**',
+        ],
       },
     },
   }),

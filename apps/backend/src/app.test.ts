@@ -1,24 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { createApp } from './app.js';
-import { loadConfig } from './config.js';
-import { createDb, type DbHandle } from './db/client.js';
+import { useTestApp } from './test/setup.js';
 
-let handle: DbHandle;
+const ctx = useTestApp();
 
-beforeEach(() => {
-  handle = createDb(':memory:');
-});
-
-afterEach(() => {
-  if (handle.sqlite.open) handle.sqlite.close();
-});
-
-function app(env: NodeJS.ProcessEnv = {}) {
-  return createApp({ db: handle.db, config: loadConfig(env) });
-}
+const app = ctx.build;
 
 describe('createApp', () => {
   it('serves an unauthenticated health check reporting db status', async () => {
@@ -44,7 +32,7 @@ describe('createApp', () => {
 
   it('reports degraded health (503) when the database is closed', async () => {
     const built = app();
-    handle.sqlite.close();
+    ctx.handle.sqlite.close();
     const res = await built.request('/api/health');
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ status: 'degraded', db: 'down' });

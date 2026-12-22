@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
+import { breLadder, staffel } from '@selbstbehalt/shared/testing';
 
 import BRETracker from './BRETracker.svelte';
 import type { InsuredPerson } from '@selbstbehalt/shared';
@@ -25,34 +26,25 @@ const BASE_PERSON: InsuredPerson = {
 
 const PERSON_WITH_BRE: InsuredPerson = {
   ...BASE_PERSON,
-  bre_structure: {
-    type: 'staffel',
-    levels: [{ claim_free_years: 1, bre_years: 1, pct_of_premium: 100 }],
-    current_streak_start: '2024-01-01',
-  },
+  bre_structure: breLadder('2024-01-01', 1),
 };
 
 const PERSON_AT_MAX_LEVEL: InsuredPerson = {
   ...BASE_PERSON,
-  bre_structure: {
-    type: 'staffel',
-    levels: [{ claim_free_years: 1, bre_years: 1, pct_of_premium: 100 }],
-    // Streak start far enough in the past that no further level remains.
-    current_streak_start: '2000-01-01',
-  },
+  // Streak start far enough in the past that no further level remains.
+  bre_structure: breLadder('2000-01-01', 1),
 };
 
 const PERSON_BELOW_NEXT_LEVEL: InsuredPerson = {
   ...BASE_PERSON,
-  bre_structure: {
-    type: 'staffel',
-    levels: [
+  // Recent enough that a next level is always still ahead.
+  bre_structure: staffel(
+    [
       { claim_free_years: 1, bre_years: 1, pct_of_premium: 50 },
       { claim_free_years: 3, bre_years: 3, pct_of_premium: 100 },
     ],
-    // Recent enough that a next level is always still ahead.
-    current_streak_start: '2026-01-01',
-  },
+    '2026-01-01',
+  ),
 };
 
 describe('BRETracker', () => {

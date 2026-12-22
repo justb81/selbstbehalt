@@ -9,21 +9,18 @@ import { assessImageQuality, QUALITY_OK_HINT, type QualityReport } from '../ocr/
 import { textToOcrResults } from '../ocr/scan-ocr';
 import type { ScanResult } from '../ocr/scan-flow';
 import type { ScanPage } from '../ocr/types';
+import { flat, imageData } from '../test-utils/images';
 import OCRScanner from './OCRScanner.svelte';
 
 const SAMPLE = ['250  Blutentnahme  2,3  5,36', '75  Bericht  3,5  26,53'].join('\n');
 
-function dummyImage(): ImageData {
-  return { data: new Uint8ClampedArray(4), width: 1, height: 1, colorSpace: 'srgb' } as ImageData;
-}
-
 function imagePage(): ScanPage {
-  return { kind: 'image', image: dummyImage() };
+  return { kind: 'image', image: imageData(1, 1) };
 }
 
 /**
  * A frame the quality gate (#279) waves through. Injected by every test that is
- * about something else — the one-pixel `dummyImage()` those tests use is, quite
+ * about something else — the one-pixel `imageData(1, 1)` those tests use is, quite
  * correctly, judged unusable, and each of them would otherwise stop at the
  * warning instead of exercising the flow it is actually testing.
  */
@@ -33,20 +30,8 @@ const OK_QUALITY: QualityReport = {
   metrics: { sharpness: 500, brightness: 140, contrast: 70, clipped: 0 },
 };
 
-/** A flat mid-gray frame: no edges and no contrast, so the gate rejects it. */
-function flatImage(size = 8): ImageData {
-  const data = new Uint8ClampedArray(size * size * 4);
-  for (let i = 0; i < data.length; i += 4) {
-    data[i] = 128;
-    data[i + 1] = 128;
-    data[i + 2] = 128;
-    data[i + 3] = 255;
-  }
-  return { data, width: size, height: size, colorSpace: 'srgb' } as unknown as ImageData;
-}
-
-/** The real verdict on {@link flatImage} — no hand-written expectations to drift. */
-const BAD_QUALITY = assessImageQuality(flatImage());
+/** The real verdict on a flat mid-gray frame — no hand-written expectations to drift. */
+const BAD_QUALITY = assessImageQuality(flat(8, 8));
 
 function stubCameraDeps(recognizeText = SAMPLE) {
   const stream = { id: 'cam-stream' } as unknown as MediaStream;
@@ -54,11 +39,11 @@ function stubCameraDeps(recognizeText = SAMPLE) {
     stream,
     requestCameraStream: vi.fn(async () => stream),
     stopStream: vi.fn(),
-    capturePhoto: vi.fn(async () => dummyImage()),
+    capturePhoto: vi.fn(async () => imageData(1, 1)),
     preprocess: vi.fn((img: ImageData) => img),
     recognize: vi.fn(async () => textToOcrResults(recognizeText)),
     assessQuality: vi.fn(() => OK_QUALITY),
-    grabPreviewFrame: vi.fn(async () => dummyImage()),
+    grabPreviewFrame: vi.fn(async () => imageData(1, 1)),
   };
 }
 
@@ -348,8 +333,8 @@ describe('OCRScanner capture-quality gate (issue #279)', () => {
     const deps = {
       requestCameraStream: vi.fn(async () => stream),
       stopStream: vi.fn(),
-      capturePhoto: vi.fn(async () => dummyImage()),
-      grabPreviewFrame: vi.fn(async () => dummyImage()),
+      capturePhoto: vi.fn(async () => imageData(1, 1)),
+      grabPreviewFrame: vi.fn(async () => imageData(1, 1)),
       preprocess: vi.fn((img: ImageData) => img),
       recognize: vi.fn(async () => textToOcrResults(SAMPLE)),
       assessQuality: vi.fn(() => BAD_QUALITY),
@@ -393,7 +378,7 @@ describe('OCRScanner capture-quality gate (issue #279)', () => {
   it('shows no recognised-line count in the quality warning', async () => {
     const onScanned = vi.fn<(r: ScanResult) => void>();
     const deps = {
-      filesToPages: vi.fn(async (): Promise<ScanPage[]> => [{ kind: 'image', image: flatImage() }]),
+      filesToPages: vi.fn(async (): Promise<ScanPage[]> => [{ kind: 'image', image: flat(8, 8) }]),
       preprocess: vi.fn((img: ImageData) => img),
       recognize: vi.fn(async () => textToOcrResults(SAMPLE)),
       assessQuality: vi.fn(() => BAD_QUALITY),
@@ -411,7 +396,7 @@ describe('OCRScanner capture-quality gate (issue #279)', () => {
     const deps = {
       filesToPages: vi.fn(async (): Promise<ScanPage[]> => [
         { kind: 'text', lines: textToOcrResults(SAMPLE) },
-        { kind: 'image', image: flatImage() },
+        { kind: 'image', image: flat(8, 8) },
       ]),
       preprocess: vi.fn((img: ImageData) => img),
       recognize: vi.fn(async () => []),
@@ -486,8 +471,8 @@ describe('OCRScanner live capture hints (issue #281)', () => {
       stream,
       requestCameraStream: vi.fn(async () => stream),
       stopStream: vi.fn(),
-      capturePhoto: vi.fn(async () => dummyImage()),
-      grabPreviewFrame: vi.fn(async () => dummyImage()),
+      capturePhoto: vi.fn(async () => imageData(1, 1)),
+      grabPreviewFrame: vi.fn(async () => imageData(1, 1)),
       preprocess: vi.fn((img: ImageData) => img),
       recognize: vi.fn(async () => textToOcrResults(SAMPLE)),
       assessQuality: vi.fn(() => quality),

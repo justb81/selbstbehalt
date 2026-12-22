@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Shared read-only backend mocks for e2e specs that need a populated app without
 // a live backend (this e2e project only starts the frontend dev/preview servers).
+import {
+  invoice,
+  MUSTERMANN_MAX,
+  position,
+  STEIGERUNG_FLAG_REASON,
+} from '@selbstbehalt/shared/testing';
 import type { Page } from '@playwright/test';
+import type { InvoiceStatus } from '@selbstbehalt/shared';
 
 export const NOW = '2026-01-01T00:00:00.000Z';
 export const PERSON_ID = '10000000-0000-4000-8000-000000000001';
@@ -15,8 +22,7 @@ const SUBMISSION_ID = '10000000-0000-4000-8000-000000000007';
 
 export const PERSON = {
   id: PERSON_ID,
-  name: 'Max Mustermann',
-  birth_date: '1985-06-15',
+  ...MUSTERMANN_MAX,
   created_at: NOW,
 };
 
@@ -50,11 +56,10 @@ export const INSURED = {
 };
 
 const POSITIONS = [
-  {
+  position({
     id: POSITION_OK_ID,
     invoice_id: INVOICE_ID,
     goae_number: '1',
-    goae_category: 'GOÄ',
     quantity: 1,
     treatment_date: '2026-03-15',
     description: 'Beratung',
@@ -65,12 +70,11 @@ const POSITIONS = [
     refund_amount: null,
     is_valid: true,
     flag_reason: null,
-  },
-  {
+  }),
+  position({
     id: POSITION_FLAGGED_ID,
     invoice_id: INVOICE_ID,
     goae_number: '5',
-    goae_category: 'GOÄ',
     quantity: 1,
     treatment_date: '2026-03-15',
     description: 'Untersuchung',
@@ -80,14 +84,14 @@ const POSITIONS = [
     eligible_amount: 31.89,
     refund_amount: null,
     is_valid: false,
-    flag_reason: 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).',
-  },
+    flag_reason: STEIGERUNG_FLAG_REASON,
+  }),
 ];
 
 // `GET /api/invoices` returns bare invoices (invoiceListSchema); positions are
 // only present on the `GET /api/invoices/:id` detail shape — mixing them up trips
 // the client's strict Zod validation and silently renders an error state.
-export const INVOICE_LIST_ITEM = {
+export const INVOICE_LIST_ITEM = invoice({
   id: INVOICE_ID,
   insured_person_id: INSURED_ID,
   invoice_date: '2026-03-15',
@@ -96,26 +100,15 @@ export const INVOICE_LIST_ITEM = {
   provider_name: 'Praxis Dr. med. Mustermann',
   provider_type: null,
   total_amount: 58,
-  status: {
-    review: 'neu',
-    clarification: 'keine_rückfrage',
-    payment: 'offen',
-    submission: 'nicht_eingereicht',
-    asked_on: null as string | null,
-    paid_on: null,
-  },
   file_path: null,
   ocr_raw: null,
   notes: null,
   eligible_amount: 54.89,
   self_paid_amount: 0,
   created_at: NOW,
-};
+});
 
 export const INVOICE = { ...INVOICE_LIST_ITEM, positions: POSITIONS };
-
-/** The derived status tracks of the invoice DTO (see CLAUDE.md). */
-export type InvoiceStatusFixture = typeof INVOICE_LIST_ITEM.status;
 
 // `GET /api/invoices/:id/submission` — only reached once the invoice is
 // `eingereicht`, where /invoices/:id/submit doubles as the correction form (#230).
@@ -163,10 +156,7 @@ export async function abortApi(page: Page, prefix = '/api/'): Promise<void> {
  */
 export async function mockBackend(
   page: Page,
-  {
-    populated,
-    invoiceStatus,
-  }: { populated: boolean; invoiceStatus?: Partial<InvoiceStatusFixture> },
+  { populated, invoiceStatus }: { populated: boolean; invoiceStatus?: Partial<InvoiceStatus> },
 ): Promise<void> {
   const persons = populated ? [PERSON] : [];
   const contracts = populated ? [CONTRACT] : [];

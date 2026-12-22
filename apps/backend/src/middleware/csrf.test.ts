@@ -3,27 +3,13 @@
 //
 // CSRF protection (#404): a cross-site page must not be able to reach any
 // state-changing endpoint, in neither of the ambient-auth deployment modes.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { createApp } from '../app.js';
-import { loadConfig } from '../config.js';
-import { createDb, type DbHandle } from '../db/client.js';
-import { runMigrations } from '../db/migrate.js';
+import { useTestApp } from '../test/setup.js';
 
-let handle: DbHandle;
+const ctx = useTestApp();
 
-beforeEach(() => {
-  handle = createDb(':memory:');
-  runMigrations(handle);
-});
-
-afterEach(() => {
-  if (handle.sqlite.open) handle.sqlite.close();
-});
-
-function app(env: NodeJS.ProcessEnv = {}) {
-  return createApp({ db: handle.db, config: loadConfig(env) });
-}
+const app = ctx.build;
 
 /** A person payload the create endpoint would accept if it ever ran. */
 const person = JSON.stringify({ name: 'Max Mustermann' });

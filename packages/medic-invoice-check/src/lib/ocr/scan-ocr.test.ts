@@ -12,15 +12,12 @@ import {
   type MultiPageLoader,
   type OcrRecognizer,
 } from './scan-ocr';
+import { imageData } from '../test-utils/images';
 
 afterEach(() => {
   setOcrRecognizer(null);
   setPageLoader(null);
 });
-
-function dummyImage(): ImageData {
-  return { data: new Uint8ClampedArray(4), width: 1, height: 1, colorSpace: 'srgb' } as ImageData;
-}
 
 describe('textToOcrResults', () => {
   it('splits text into one full-confidence line each', () => {
@@ -73,7 +70,7 @@ describe('recognizeInvoiceImage', () => {
     setOcrRecognizer(recognizer);
 
     const onProgress = vi.fn();
-    const results = await recognizeInvoiceImage(dummyImage(), onProgress);
+    const results = await recognizeInvoiceImage(imageData(1, 1), onProgress);
 
     expect(recognizer).toHaveBeenCalledOnce();
     expect(onProgress).toHaveBeenCalledWith({ phase: 'recognize', ratio: 0.5 });

@@ -17,6 +17,7 @@ import {
   requestCameraStream,
   stopStream,
 } from './capture';
+import { gray, imageData } from '../test-utils/images';
 
 let restoreNavigator: (() => void) | undefined;
 afterEach(() => {
@@ -33,22 +34,10 @@ function setNavigator(value: unknown): void {
   };
 }
 
-const sentinel = { data: new Uint8ClampedArray(4), width: 1, height: 1 } as unknown as ImageData;
+const sentinel = imageData(1, 1);
 
 /** Never actually wait between the frames of a best-frame burst in tests. */
 const noSleep = vi.fn(async () => {});
-
-/** An opaque grayscale frame built from per-pixel luma values. */
-function gray(width: number, height: number, lumas: number[]): ImageData {
-  const bytes: number[] = [];
-  for (const value of lumas) bytes.push(value, value, value, 255);
-  return {
-    data: new Uint8ClampedArray(bytes),
-    width,
-    height,
-    colorSpace: 'srgb',
-  } as unknown as ImageData;
-}
 
 /** A flat frame — no edge energy at all. */
 const blurredFrame = gray(4, 4, Array<number>(16).fill(128));

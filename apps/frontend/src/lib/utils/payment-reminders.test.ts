@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Invoice, PaymentStatus } from '@selbstbehalt/shared';
 import { describe, expect, it } from 'vitest';
+import { invoice } from '@selbstbehalt/shared/testing';
 
 import { classifyInvoiceDue, upcomingReminderDate } from './payment-reminders';
 
 const ASOF = '2026-06-10';
 const OPTIONS = { leadDays: 7, termDays: 30, asOf: ASOF };
 
-function invoice(overrides: {
+function billed(overrides: {
   id?: string;
   invoice_date?: string;
   payment_due_date?: string | null;
@@ -16,7 +17,7 @@ function invoice(overrides: {
   paid_on?: string | null;
   provider_name?: string;
 }): Invoice {
-  return {
+  return invoice({
     id: overrides.id ?? '11111111-1111-4111-8111-111111111111',
     created_at: '2026-06-01T10:00:00Z',
     insured_person_id: '22222222-2222-4222-8222-222222222222',
@@ -30,32 +31,29 @@ function invoice(overrides: {
     self_paid_amount: 85,
     status: {
       review: 'geprüft',
-      clarification: 'keine_rückfrage',
       payment: overrides.payment ?? 'offen',
-      submission: 'nicht_eingereicht',
-      asked_on: null,
       paid_on: overrides.paid_on ?? null,
     },
     file_path: null,
     ocr_raw: null,
     notes: null,
-  };
+  });
 }
 
 describe('upcomingReminderDate', () => {
-  const dueLater = invoice({ payment_due_date: '2026-06-30' });
+  const dueLater = billed({ payment_due_date: '2026-06-30' });
 
   it('is the lead time before the Zahlungsziel', () => {
     expect(upcomingReminderDate(dueLater, OPTIONS)).toBe('2026-06-23');
   });
 
   it('is null once the invoice is already flagged', () => {
-    const dueSoon = invoice({ payment_due_date: '2026-06-17' });
+    const dueSoon = billed({ payment_due_date: '2026-06-17' });
     expect(upcomingReminderDate(dueSoon, OPTIONS)).toBeNull();
   });
 
   it('is null for a paid invoice and with Fälligkeits-Hinweise switched off', () => {
-    const paid = invoice({ payment_due_date: '2026-06-30', payment: 'bezahlt' });
+    const paid = billed({ payment_due_date: '2026-06-30', payment: 'bezahlt' });
     expect(upcomingReminderDate(paid, OPTIONS)).toBeNull();
     expect(upcomingReminderDate(dueLater, { ...OPTIONS, leadDays: null })).toBeNull();
   });
@@ -63,20 +61,20 @@ describe('upcomingReminderDate', () => {
 
 describe('classifyInvoiceDue', () => {
   it('uses the stored Zahlungsziel', () => {
-    const due = classifyInvoiceDue(invoice({ payment_due_date: '2026-06-12' }), OPTIONS);
+    const due = classifyInvoiceDue(billed({ payment_due_date: '2026-06-12' }), OPTIONS);
     expect(due.dueDate).toBe('2026-06-12');
     expect(due.days).toBe(2);
     expect(due.state).toBe('faellig_bald');
   });
 
   it('derives the Zahlungsziel from the invoice date and term when none is stored', () => {
-    const due = classifyInvoiceDue(invoice({ invoice_date: '2026-06-01' }), OPTIONS);
+    const due = classifyInvoiceDue(billed({ invoice_date: '2026-06-01' }), OPTIONS);
     expect(due.dueDate).toBe('2026-07-01');
     expect(due.state).toBe('offen');
   });
 
   it('honours a changed default term for invoices without a stored Zahlungsziel', () => {
-    const due = classifyInvoiceDue(invoice({ invoice_date: '2026-06-01' }), {
+    const due = classifyInvoiceDue(billed({ invoice_date: '2026-06-01' }), {
       ...OPTIONS,
       termDays: 14,
     });
@@ -85,14 +83,14 @@ describe('classifyInvoiceDue', () => {
   });
 
   it('marks a passed Zahlungsziel as überfällig', () => {
-    const due = classifyInvoiceDue(invoice({ payment_due_date: '2026-06-05' }), OPTIONS);
+    const due = classifyInvoiceDue(billed({ payment_due_date: '2026-06-05' }), OPTIONS);
     expect(due.state).toBe('ueberfaellig');
     expect(due.days).toBe(-5);
   });
 
   it('treats a Terminüberweisung (bezahlt, paid_on in the future) as terminiert', () => {
     const due = classifyInvoiceDue(
-      invoice({ payment_due_date: '2026-06-20', payment: 'bezahlt', paid_on: '2026-06-15' }),
+      billed({ payment_due_date: '2026-06-20', payment: 'bezahlt', paid_on: '2026-06-15' }),
       OPTIONS,
     );
     expect(due.state).toBe('terminiert');
@@ -100,7 +98,7 @@ describe('classifyInvoiceDue', () => {
 
   it('never reports a scheduled payment as überfällig, even past the Zahlungsziel', () => {
     const due = classifyInvoiceDue(
-      invoice({ payment_due_date: '2026-06-05', payment: 'bezahlt', paid_on: '2026-06-14' }),
+      billed({ payment_due_date: '2026-06-05', payment: 'bezahlt', paid_on: '2026-06-14' }),
       OPTIONS,
     );
     expect(due.state).toBe('terminiert_spaet');
@@ -108,7 +106,7 @@ describe('classifyInvoiceDue', () => {
 
   it('flags a Terminüberweisung scheduled after the Zahlungsziel', () => {
     const due = classifyInvoiceDue(
-      invoice({ payment_due_date: '2026-06-12', payment: 'bezahlt', paid_on: '2026-06-20' }),
+      billed({ payment_due_date: '2026-06-12', payment: 'bezahlt', paid_on: '2026-06-20' }),
       OPTIONS,
     );
     expect(due.state).toBe('terminiert_spaet');
@@ -116,7 +114,7 @@ describe('classifyInvoiceDue', () => {
 
   it('treats an executed payment as bezahlt', () => {
     const due = classifyInvoiceDue(
-      invoice({ payment_due_date: '2026-06-12', payment: 'bezahlt', paid_on: '2026-06-08' }),
+      billed({ payment_due_date: '2026-06-12', payment: 'bezahlt', paid_on: '2026-06-08' }),
       OPTIONS,
     );
     expect(due.state).toBe('bezahlt');
@@ -124,15 +122,11 @@ describe('classifyInvoiceDue', () => {
 
   it('suppresses every attention state when Fälligkeits-Hinweise are off', () => {
     const off = { ...OPTIONS, leadDays: null };
-    expect(classifyInvoiceDue(invoice({ payment_due_date: '2026-06-05' }), off).state).toBe(
-      'offen',
-    );
-    expect(classifyInvoiceDue(invoice({ payment_due_date: '2026-06-12' }), off).state).toBe(
-      'offen',
-    );
+    expect(classifyInvoiceDue(billed({ payment_due_date: '2026-06-05' }), off).state).toBe('offen');
+    expect(classifyInvoiceDue(billed({ payment_due_date: '2026-06-12' }), off).state).toBe('offen');
     expect(
       classifyInvoiceDue(
-        invoice({ payment_due_date: '2026-06-12', payment: 'bezahlt', paid_on: '2026-06-20' }),
+        billed({ payment_due_date: '2026-06-12', payment: 'bezahlt', paid_on: '2026-06-20' }),
         off,
       ).state,
     ).toBe('terminiert');

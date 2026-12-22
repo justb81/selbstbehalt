@@ -13,7 +13,20 @@
 // it (`today`), so the data-driven specs assert against one hand-written
 // expectation per scenario instead of recomputing them from the app's own code.
 
-import type { InsuredPersonCreate, InvoicePositionInput } from '@selbstbehalt/shared';
+import type { InvoicePositionInput } from '@selbstbehalt/shared';
+import {
+  breLadder,
+  fullCover,
+  MUSTERMANN_BERATUNG,
+  MUSTERMANN_ERIKA,
+  MUSTERMANN_ERIKA_COVER,
+  MUSTERMANN_INSURER,
+  MUSTERMANN_JONAS,
+  MUSTERMANN_LENA,
+  MUSTERMANN_LENA_COVER,
+  MUSTERMANN_MAX,
+  STEIGERUNG_FLAG_REASON,
+} from '@selbstbehalt/shared/testing';
 
 import type { SeedApi } from './backend';
 
@@ -53,28 +66,6 @@ export interface TodayFacts {
   outlooks: { person: string; text: string | RegExp }[];
 }
 
-/** A three-tier BRE ladder: one, two or three claim-free years pay one premium each. */
-function breLadder(streakStart: string): NonNullable<InsuredPersonCreate['bre_structure']> {
-  return {
-    type: 'staffel',
-    levels: [
-      { claim_free_years: 1, bre_years: 1, pct_of_premium: 100 },
-      { claim_free_years: 2, bre_years: 2, pct_of_premium: 100 },
-      { claim_free_years: 3, bre_years: 3, pct_of_premium: 100 },
-    ],
-    current_streak_start: streakStart,
-  };
-}
-
-/** Tariff reimbursing the given benefit categories in full. */
-function fullCover(
-  ...categories: ('ambulant' | 'stationaer' | 'zahnbehandlung')[]
-): NonNullable<InsuredPersonCreate['included_benefits']> {
-  return {
-    benefits: categories.map((category) => ({ category, tiers: [{ up_to: null, pct: 100 }] })),
-  };
-}
-
 /** A rule-compliant GOÄ line (Steigerungsfaktor within the §5 limit). */
 function goaePosition(over: {
   goae_number: string;
@@ -99,10 +90,10 @@ function goaePosition(over: {
  * sum stays far below the Selbstbehalt, so submitting is inconsequential.
  */
 async function seedBaseline(api: SeedApi) {
-  const person = await api.createPerson({ name: 'Max Mustermann', birth_date: '1985-06-15' });
+  const person = await api.createPerson(MUSTERMANN_MAX);
   const contract = await api.createContract({
     policyholder_id: person.id,
-    insurer_name: 'DKV',
+    insurer_name: MUSTERMANN_INSURER,
     contract_number: 'KV-1001',
     type: 'vollversicherung',
     start_date: `${CURRENT_YEAR - 3}-01-01`,
@@ -128,10 +119,8 @@ async function seedBaseline(api: SeedApi) {
     total_amount: 27.03,
     positions: [
       goaePosition({
-        goae_number: '0001',
+        ...MUSTERMANN_BERATUNG,
         description: 'Beratung',
-        base_amount: 4.66,
-        charged_amount: 10.72,
         treatment_date: thisYear('01-15'),
       }),
       {
@@ -146,7 +135,7 @@ async function seedBaseline(api: SeedApi) {
         // Over the §5 GOÄ limit for personal services — nothing reimbursable.
         eligible_amount: null,
         is_valid: false,
-        flag_reason: 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).',
+        flag_reason: STEIGERUNG_FLAG_REASON,
       },
     ],
   });
@@ -170,13 +159,13 @@ async function seedBaseline(api: SeedApi) {
  * to the top of the start page's person list (issue #261).
  */
 async function seedFamilieZweiVertraege(api: SeedApi) {
-  const erika = await api.createPerson({ name: 'Erika Mustermann', birth_date: '1985-03-12' });
-  const lena = await api.createPerson({ name: 'Lena Mustermann', birth_date: '2015-09-04' });
-  const jonas = await api.createPerson({ name: 'Jonas Mustermann', birth_date: '1982-11-30' });
+  const erika = await api.createPerson(MUSTERMANN_ERIKA);
+  const lena = await api.createPerson(MUSTERMANN_LENA);
+  const jonas = await api.createPerson(MUSTERMANN_JONAS);
 
   const familienvertrag = await api.createContract({
     policyholder_id: erika.id,
-    insurer_name: 'DKV',
+    insurer_name: MUSTERMANN_INSURER,
     contract_number: 'KV-2001',
     type: 'vollversicherung',
     start_date: `${CURRENT_YEAR - 4}-01-01`,
@@ -193,16 +182,14 @@ async function seedFamilieZweiVertraege(api: SeedApi) {
     person_id: erika.id,
     kvnr: 'A200000001',
     tariff_name: 'FamilieKomfort',
-    monthly_premium: 452.3,
-    self_retention: 600,
+    ...MUSTERMANN_ERIKA_COVER,
     bre_structure: breLadder(`${CURRENT_YEAR - 1}-01-01`),
     included_benefits: fullCover('ambulant', 'stationaer', 'zahnbehandlung'),
   });
   const insuredLena = await api.createInsured(familienvertrag.id, {
     person_id: lena.id,
     kvnr: 'A200000002',
-    tariff_name: 'KinderSelect',
-    monthly_premium: 168.5,
+    ...MUSTERMANN_LENA_COVER,
     self_retention: 200,
     bre_structure: breLadder(`${CURRENT_YEAR - 1}-01-01`),
     included_benefits: fullCover('ambulant'),

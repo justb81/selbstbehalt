@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
+import { invoiceStatus } from '@selbstbehalt/shared/testing';
 
 import { isNonReimbursable, type ReimbursabilityInvoice } from './reimbursability';
 
@@ -9,14 +10,7 @@ const invoice = (
   submission: ReimbursabilityInvoice['status']['submission'],
 ): ReimbursabilityInvoice => ({
   eligible_amount,
-  status: {
-    review: 'geprüft',
-    clarification: 'keine_rückfrage',
-    payment: 'offen',
-    submission,
-    asked_on: null,
-    paid_on: null,
-  },
+  status: invoiceStatus({ review: 'geprüft', submission }),
 });
 
 describe('isNonReimbursable', () => {
@@ -41,14 +35,7 @@ describe('isNonReimbursable', () => {
   it('is independent of the review and payment tracks', () => {
     const neuAndPaid: ReimbursabilityInvoice = {
       eligible_amount: 0,
-      status: {
-        review: 'neu',
-        clarification: 'keine_rückfrage',
-        payment: 'bezahlt',
-        submission: 'nicht_eingereicht',
-        asked_on: null,
-        paid_on: '2026-03-01',
-      },
+      status: invoiceStatus({ payment: 'bezahlt', paid_on: '2026-03-01' }),
     };
     expect(isNonReimbursable(neuAndPaid)).toBe(true);
   });

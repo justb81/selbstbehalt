@@ -10,46 +10,17 @@ import {
   preprocess,
   toGrayscale,
 } from './preprocess';
-
-/** Builds an ImageData-like value from RGBA bytes. */
-function img(width: number, height: number, bytes: number[]): ImageData {
-  return {
-    data: new Uint8ClampedArray(bytes),
-    width,
-    height,
-    colorSpace: 'srgb',
-  } as unknown as ImageData;
-}
-
-/**
- * Builds an opaque grayscale image from per-pixel luma values. Rec. 601's
- * weights sum to exactly 1, so a neutral pixel's luma is the value itself —
- * which keeps the expectations below readable.
- */
-function gray(width: number, height: number, lumas: number[]): ImageData {
-  const bytes: number[] = [];
-  for (const value of lumas) bytes.push(value, value, value, 255);
-  return img(width, height, bytes);
-}
-
-/** A 4×4 checkerboard — the sharpest pattern that fits an interior. */
-function checkerboard(dark: number, light: number): ImageData {
-  const lumas: number[] = [];
-  for (let y = 0; y < 4; y++) {
-    for (let x = 0; x < 4; x++) lumas.push((x + y) % 2 === 0 ? dark : light);
-  }
-  return gray(4, 4, lumas);
-}
+import { checkerboard, gray, imageData } from '../test-utils/images';
 
 describe('toGrayscale', () => {
   it('applies Rec. 601 luma and preserves alpha', () => {
-    const out = toGrayscale(img(1, 1, [255, 0, 0, 200]));
+    const out = toGrayscale(imageData(1, 1, [255, 0, 0, 200]));
     // 0.299 * 255 = 76.245 -> 76
     expect([...out.data]).toEqual([76, 76, 76, 200]);
   });
 
   it('does not mutate the input', () => {
-    const input = img(1, 1, [255, 0, 0, 255]);
+    const input = imageData(1, 1, [255, 0, 0, 255]);
     toGrayscale(input);
     expect([...input.data]).toEqual([255, 0, 0, 255]);
   });
@@ -57,12 +28,12 @@ describe('toGrayscale', () => {
 
 describe('enhanceContrast', () => {
   it('factor 1 is identity', () => {
-    const out = enhanceContrast(img(1, 1, [100, 150, 200, 255]), 1);
+    const out = enhanceContrast(imageData(1, 1, [100, 150, 200, 255]), 1);
     expect([...out.data]).toEqual([100, 150, 200, 255]);
   });
 
   it('stretches around mid-gray and clamps, keeping alpha', () => {
-    const out = enhanceContrast(img(1, 1, [100, 200, 10, 128]), 2);
+    const out = enhanceContrast(imageData(1, 1, [100, 200, 10, 128]), 2);
     // (100-128)*2+128=72 ; (200-128)*2+128=272->255 ; (10-128)*2+128=-108->0
     expect([...out.data]).toEqual([72, 255, 0, 128]);
   });
@@ -70,12 +41,15 @@ describe('enhanceContrast', () => {
 
 describe('preprocess', () => {
   it('defaults to grayscale only', () => {
-    const out = preprocess(img(1, 1, [255, 0, 0, 255]));
+    const out = preprocess(imageData(1, 1, [255, 0, 0, 255]));
     expect([...out.data]).toEqual([76, 76, 76, 255]);
   });
 
   it('skips grayscale when disabled and applies contrast', () => {
-    const out = preprocess(img(1, 1, [100, 150, 200, 255]), { grayscale: false, contrast: 2 });
+    const out = preprocess(imageData(1, 1, [100, 150, 200, 255]), {
+      grayscale: false,
+      contrast: 2,
+    });
     // (100-128)*2+128=72 ; (150-128)*2+128=172 ; (200-128)*2+128=272->255
     expect([...out.data]).toEqual([72, 172, 255, 255]);
   });
@@ -112,7 +86,7 @@ describe('downscale', () => {
 
 describe('lumaPlane', () => {
   it('flattens RGBA to one Rec. 601 luma byte per pixel', () => {
-    const plane = lumaPlane(img(2, 1, [255, 0, 0, 255, 0, 0, 255, 255]));
+    const plane = lumaPlane(imageData(2, 1, [255, 0, 0, 255, 0, 0, 255, 255]));
     // 0.299 * 255 = 76.245 -> 76 ; 0.114 * 255 = 29.07 -> 29
     expect([...plane]).toEqual([76, 29]);
   });

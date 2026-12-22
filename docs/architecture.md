@@ -608,6 +608,11 @@ Domänen-Helfer, die Frontend und Backend gleich benutzen müssen — BRE-Staffe
 (`utils/bre.ts`), Leistungsbereich (`utils/benefit-category.ts`), Zahlungsziel
 (`utils/payment-due.ts`).
 
+Der Subpath `@selbstbehalt/shared/testing` (`src/testing/fixtures.ts`) hält die
+Test- und Seed-Daten der Pakete: Fabriken für Rechnung, Position, BRE-Staffel und
+Tarif sowie den Musterhaushalt. Der Haupteinstieg exportiert ihn nicht, er
+gelangt also in kein Anwendungs-Bundle.
+
 #### Entitäts-Übersicht
 
 ```mermaid

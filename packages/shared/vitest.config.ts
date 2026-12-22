@@ -6,5 +6,5 @@ import { nodeBase } from '../../vitest.shared.ts';
 
 export default mergeConfig(
   nodeBase,
-  defineConfig({ test: { coverage: { exclude: ['src/index.ts'] } } }),
+  defineConfig({ test: { coverage: { exclude: ['src/index.ts', 'src/testing/**'] } } }),
 );

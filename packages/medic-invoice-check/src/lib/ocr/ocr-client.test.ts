@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { OcrClient, OcrClientError, type OcrWorkerLike } from './ocr-client';
 import type { OcrProgress, OcrWorkerRequest, OcrWorkerResponse } from './types';
+import { imageData } from '../test-utils/images';
 
 class FakeWorker implements OcrWorkerLike {
   posted: Array<{ message: OcrWorkerRequest; transfer?: Transferable[] }> = [];
@@ -29,10 +30,6 @@ class FakeWorker implements OcrWorkerLike {
   }
 }
 
-function imageData(): ImageData {
-  return { data: new Uint8ClampedArray(4), width: 1, height: 1 } as unknown as ImageData;
-}
-
 function makeClient() {
   const worker = new FakeWorker();
   const client = new OcrClient({ createWorker: () => worker });
@@ -54,7 +51,7 @@ describe('OcrClient', () => {
 
   it('recognize transfers the image buffer and resolves with results', async () => {
     const { worker, client } = makeClient();
-    const image = imageData();
+    const image = imageData(1, 1);
     const promise = client.recognize(image);
     const sent = worker.posted[0]!;
     expect(sent.message.type).toBe('recognize');
@@ -70,7 +67,7 @@ describe('OcrClient', () => {
   it('forwards progress to the handler of its request', async () => {
     const perCall = vi.fn();
     const { worker, client } = makeClient();
-    const promise = client.recognize(imageData(), perCall);
+    const promise = client.recognize(imageData(1, 1), perCall);
     const progress: OcrProgress = { phase: 'recognize', ratio: 0.5 };
     worker.emit({ type: 'progress', id: 1, progress });
     worker.emit({ type: 'result', id: 1, results: [] });
@@ -88,8 +85,8 @@ describe('OcrClient', () => {
 
   it('correlates concurrent requests by id', async () => {
     const { worker, client } = makeClient();
-    const a = client.recognize(imageData());
-    const b = client.recognize(imageData());
+    const a = client.recognize(imageData(1, 1));
+    const b = client.recognize(imageData(1, 1));
     // Resolve them out of order.
     worker.emit({
       type: 'result',
@@ -114,7 +111,7 @@ describe('OcrClient', () => {
 
   it('terminate stops the worker and rejects pending requests', async () => {
     const { worker, client } = makeClient();
-    const promise = client.recognize(imageData());
+    const promise = client.recognize(imageData(1, 1));
     client.terminate();
     expect(worker.terminated).toBe(true);
     await expect(promise).rejects.toThrow(/terminated/);

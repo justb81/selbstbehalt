@@ -12,6 +12,11 @@
       "types": "./src/index.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./src/testing/fixtures.ts",
+      "import": "./dist/testing/fixtures.js",
+      "default": "./dist/testing/fixtures.js"
     }
   },
   "files": [

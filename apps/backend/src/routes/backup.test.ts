@@ -16,7 +16,8 @@ import { createApp } from '../app.js';
 import { loadConfig } from '../config.js';
 import { createDb, type DbHandle } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
-import { contracts, insuredPersons, invoiceStatusEvents, invoices, persons } from '../db/schema.js';
+import { invoiceStatusEvents, invoices } from '../db/schema.js';
+import { seedInsured } from '../test/setup.js';
 
 let tmp: string;
 const handles: DbHandle[] = [];
@@ -52,26 +53,10 @@ function makeApp(name: string) {
  */
 function seedChain(handle: DbHandle, insurer: string): string {
   const db = handle.db;
-  const personId = db
-    .insert(persons)
-    .values({ name: `Inhaber ${insurer}` })
-    .returning()
-    .get().id;
-  const contractId = db
-    .insert(contracts)
-    .values({
-      policyholder_id: personId,
-      insurer_name: insurer,
-      type: 'vollversicherung',
-      start_date: '2024-01-01',
-    })
-    .returning()
-    .get().id;
-  const insuredPersonId = db
-    .insert(insuredPersons)
-    .values({ contract_id: contractId, person_id: personId, monthly_premium: 200 })
-    .returning()
-    .get().id;
+  const { contractId, insuredPersonId } = seedInsured(db, {
+    person: { name: `Inhaber ${insurer}` },
+    contract: { insurer_name: insurer },
+  });
   const invoiceId = db
     .insert(invoices)
     .values({

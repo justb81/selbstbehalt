@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BREStructure } from '@selbstbehalt/shared';
 import { describe, expect, it } from 'vitest';
+import { fixedLadder } from '@selbstbehalt/shared/testing';
 
 import { calculateBRELadderNPV } from './guenstiger-pruefung.js';
 import {
@@ -22,15 +23,7 @@ import {
  * the worked-example ≈750.21 € and the submit threshold is S + 750.21.
  */
 function ladder525(currentStreakStart: string | null): BREStructure {
-  return {
-    type: 'staffel',
-    levels: [
-      { claim_free_years: 1, fixed_amount_eur: 200 },
-      { claim_free_years: 2, fixed_amount_eur: 350 },
-      { claim_free_years: 3, fixed_amount_eur: 500 },
-    ],
-    current_streak_start: currentStreakStart,
-  };
+  return fixedLadder(currentStreakStart, 200, 350, 500);
 }
 
 function radarInput(overrides: Partial<SBRadarInput> = {}): SBRadarInput {

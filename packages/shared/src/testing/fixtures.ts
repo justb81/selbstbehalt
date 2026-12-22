@@ -1,0 +1,124 @@
+// SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
+// SPDX-License-Identifier: Apache-2.0
+//
+// Test and seed data shared across the packages, published as
+// `@selbstbehalt/shared/testing`. The package's main entry does not re-export it,
+// so it never reaches an application bundle.
+//
+// The factories fill the required fields only. An optional field is absent unless
+// a caller sets it, because "not stated" and `null` are meaningful inputs.
+
+import type { IncludedBenefits } from '../schemas/included-benefits.js';
+import type { BRELevel, BREStructure } from '../schemas/insured-person.js';
+import type { Invoice, InvoiceStatus } from '../schemas/invoice.js';
+import type { InvoicePosition } from '../schemas/invoice-position.js';
+
+/** A BRE ladder with the given levels. */
+export function staffel(levels: BRELevel[], currentStreakStart: string | null): BREStructure {
+  return { type: 'staffel', levels, current_streak_start: currentStreakStart };
+}
+
+/** The standard ladder: `n` claim-free years pay `n` monthly premiums in full. */
+export function breLadder(currentStreakStart: string | null, levels = 3): BREStructure {
+  return staffel(
+    Array.from({ length: levels }, (_, i) => ({
+      claim_free_years: i + 1,
+      bre_years: i + 1,
+      pct_of_premium: 100,
+    })),
+    currentStreakStart,
+  );
+}
+
+/** A ladder of fixed refunds: `amounts[n - 1]` Euro after `n` claim-free years. */
+export function fixedLadder(currentStreakStart: string | null, ...amounts: number[]): BREStructure {
+  return staffel(
+    amounts.map((amount, i) => ({ claim_free_years: i + 1, fixed_amount_eur: amount })),
+    currentStreakStart,
+  );
+}
+
+/** A tariff reimbursing the given benefit categories in full. */
+export function fullCover(
+  ...categories: IncludedBenefits['benefits'][number]['category'][]
+): IncludedBenefits {
+  return {
+    benefits: categories.map((category) => ({ category, tiers: [{ up_to: null, pct: 100 }] })),
+  };
+}
+
+/** The derived status tracks; by default every track in its ground state. */
+export function invoiceStatus(overrides: Partial<InvoiceStatus> = {}): InvoiceStatus {
+  return {
+    review: 'neu',
+    clarification: 'keine_rückfrage',
+    payment: 'offen',
+    submission: 'nicht_eingereicht',
+    asked_on: null,
+    paid_on: null,
+    ...overrides,
+  };
+}
+
+/** A persisted invoice. `status` is merged over the ground state. */
+export function invoice(
+  overrides: Partial<Omit<Invoice, 'status'>> & { status?: Partial<InvoiceStatus> } = {},
+): Invoice {
+  const { status, ...fields } = overrides;
+  return {
+    id: 'inv-1',
+    insured_person_id: 'ip-1',
+    invoice_date: '2026-03-15',
+    provider_name: 'Dr. Mustermann',
+    total_amount: 100,
+    self_paid_amount: 0,
+    created_at: '2026-03-15T10:00:00Z',
+    ...fields,
+    status: invoiceStatus(status),
+  };
+}
+
+/** A persisted invoice line: by default GOÄ 0001 at the Regelhöchstsatz. */
+export function position(overrides: Partial<InvoicePosition> = {}): InvoicePosition {
+  return {
+    id: 'pos-1',
+    invoice_id: 'inv-1',
+    goae_number: '0001',
+    goae_category: 'GOÄ',
+    treatment_date: '2026-03-15',
+    multiplier: 2.3,
+    base_amount: 4.66,
+    charged_amount: 10.72,
+    ...overrides,
+  };
+}
+
+// ── The Mustermann household ───────────────────────────────────────────────
+
+export const MUSTERMANN_ERIKA = { name: 'Erika Mustermann', birth_date: '1985-03-12' } as const;
+export const MUSTERMANN_LENA = { name: 'Lena Mustermann', birth_date: '2015-09-04' } as const;
+export const MUSTERMANN_JONAS = { name: 'Jonas Mustermann', birth_date: '1982-11-30' } as const;
+export const MUSTERMANN_MAX = { name: 'Max Mustermann', birth_date: '1985-06-15' } as const;
+
+/** The insurer of the household's Vertrag. */
+export const MUSTERMANN_INSURER = 'DKV';
+/** Erika's cover. */
+export const MUSTERMANN_ERIKA_COVER = { monthly_premium: 452.3, self_retention: 600 } as const;
+/** Lena's cover; her Selbstbehalt differs between the fixtures. */
+export const MUSTERMANN_LENA_COVER = {
+  tariff_name: 'KinderSelect',
+  monthly_premium: 168.5,
+} as const;
+
+/** A rule-compliant GOÄ consultation: 4,66 € × 2,3. */
+export const MUSTERMANN_BERATUNG = {
+  goae_number: '0001',
+  goae_category: 'GOÄ',
+  multiplier: 2.3,
+  base_amount: 4.66,
+  charged_amount: 10.72,
+} as const;
+
+/** The finding on a personal service billed at factor 3,5. */
+export const STEIGERUNG_FLAG_REASON =
+  'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).';
