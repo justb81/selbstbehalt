@@ -20,6 +20,7 @@ import {
   extractInvoiceFields,
   extractPaymentDueDate,
   extractPositions,
+  extractPrintedTotal,
   isAuslagenersatzDescription,
   isBelegSectionMarker,
   lookupPosition,
@@ -1125,6 +1126,101 @@ describe('lookupPosition — fixedFactor entries', () => {
   });
 });
 
+describe('lookupPosition — charged amount against Basis × Faktor × Anzahl', () => {
+  const table = makeTable([
+    entry('1'),
+    entry('5298', { baseAmount: 0 }),
+    entry('70', { constraints: [{ type: 'fixedFactor', factor: 1, sourceText: 'fest' }] }),
+  ]);
+  const raw = { ziffer: '1', quantity: 1, multiplier: 2.3, chargedAmount: 13.41, raw: '' };
+  const codes = (p: ParsedPosition) => p.flags.map((f) => f.code);
+
+  it('accepts the calculated amount', () => {
+    expect(look(raw, table).isValid).toBe(true);
+  });
+
+  it('flags a deviating amount and explains the calculation', () => {
+    const p = look({ ...raw, chargedAmount: 18.41 }, table);
+    expect(p.isValid).toBe(false);
+    expect(codes(p)).toEqual(['amount_mismatch']);
+    expect(p.flags[0]?.reason).toContain('passt nicht zur Ziffer');
+  });
+
+  it('also checks positions with a fixed factor', () => {
+    const p = look({ ...raw, ziffer: '70', multiplier: 1, chargedAmount: 8.53 }, table);
+    expect(codes(p)).toEqual(['amount_mismatch']);
+  });
+
+  it('skips Ziffern without a fee of their own and unknown Ziffern', () => {
+    expect(look({ ...raw, ziffer: '5298', multiplier: 1 }, table).isValid).toBe(true);
+    expect(codes(look({ ...raw, ziffer: '9999' }, table))).toEqual(['unknown_ziffer']);
+  });
+});
+
+describe('extractPrintedTotal', () => {
+  it.each([
+    ['Rechnungsbetrag: 80,83 EUR', 80.83],
+    ['Rechnungsbetrag in EUR    1.234,56', 1234.56],
+    ['Endbetrag € 107.40', 107.4],
+    ['Gesamtsumme 107,40 €', 107.4],
+    ['Bitte überweisen Sie den Gesamtbetrag von 107,40 € bis zum 15.08.2026.', 107.4],
+    ['Zu zahlender Betrag: 107,40 €', 107.4],
+    ['Überweisungsbetrag 107,40', 107.4],
+    ['Summe: 21,44', 21.44],
+    ['Gesamt EUR 21,44', 21.44],
+  ])('reads "%s"', (line, expected) => {
+    expect(extractPrintedTotal(`Praxis Dr. med. Test\n${line}\nIBAN DE02 1203`)).toBe(expected);
+  });
+
+  it('reads an amount OCR put on the line below its label', () => {
+    expect(extractPrintedTotal('Rechnungsbetrag\n107,40 €')).toBe(107.4);
+  });
+
+  it.each([
+    'Zwischensumme 95,47',
+    'Übertrag 95,47',
+    'Summe Seite 1: 95,47',
+    'Summe GOÄ 95,47',
+    'Rechnungsbetrag zahlbar bis 14.08.2026',
+    'Rechnungsbetrag fällig am 14.08.26',
+    'Rechnungsbetrag zzgl. 19,00 % MwSt.',
+    'Bei Verzug des Rechnungsbetrages fallen 5,00 € Mahngebühr an',
+    'Rechnungsbetrag 0,00',
+    '1  Beratung  2,3  10,72',
+  ])('does not read "%s" as the total', (line) => {
+    expect(extractPrintedTotal(line)).toBeNull();
+  });
+
+  it('prefers the most specific label, wherever it is printed', () => {
+    expect(
+      extractPrintedTotal(
+        ['Rechnungsbetrag 500,00', 'Gesamtbetrag Labor 80,00', 'Zahlbetrag 400,00'].join('\n'),
+      ),
+    ).toBe(500);
+  });
+
+  it('takes the last total of a multi-page invoice', () => {
+    expect(extractPrintedTotal('Summe 95,47\nSeite 2\nSumme 107,40')).toBe(107.4);
+  });
+
+  it('ignores an attached Eigenlabor-/Materialbeleg', () => {
+    expect(
+      extractPrintedTotal(
+        ['Rechnungsbetrag 900,00', 'Eigenlaborbeleg', 'Rechnungsbetrag 104,50'].join('\n'),
+      ),
+    ).toBe(900);
+  });
+
+  it('stays fast on adversarial input', () => {
+    const start = Date.now();
+    extractPrintedTotal(`Rechnungsbetrag${' '.repeat(50_000)}x`);
+    extractPrintedTotal('Rechnungsbetrag '.repeat(5_000));
+    extractPrintedTotal(`Summe ${'9'.repeat(50_000)}`);
+    extractPrintedTotal(`zu ${'zu '.repeat(20_000)}`);
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+});
+
 describe('isAuslagenersatzDescription — §10 GOÄ Auslagenersatz', () => {
   it('detects Porto/Versandkosten keywords', () => {
     expect(isAuslagenersatzDescription('Portopauschale')).toBe(true);
@@ -1556,6 +1652,13 @@ describe('parseInvoice — end to end on a synthetic table', () => {
     expect(invoice.totalAmount).toBe(109.72);
   });
 
+  it('reads the printed total independently of the positions', () => {
+    expect(invoice.printedTotal).toBeNull();
+    const withTotal = parseInvoice(`${text}\nRechnungsbetrag: 121,65 EUR`, table);
+    expect(withTotal.printedTotal).toBe(121.65);
+    expect(withTotal.totalAmount).toBe(109.72);
+  });
+
   it('flags the §5 overrun on the second line', () => {
     expect(invoice.positions[1]?.isValid).toBe(false);
     expect(invoice.positions[1]?.flags[0]?.code).toBe('multiplier_exceeds_limit');
@@ -1660,6 +1763,10 @@ describe('integration with the generated GOÄ table', () => {
     expect(invoice.invoiceDate).toBe('2026-06-27');
     expect(invoice.positions.map((p) => p.ziffer)).toEqual(['1', '3', '9999']);
     expect(invoice.positions[2]?.known).toBe(false);
+    // A correct invoice raises neither of the two amount checks.
+    expect(invoice.positions[0]?.isValid).toBe(true);
+    expect(invoice.positions[1]?.flags.some((f) => f.code === 'amount_mismatch')).toBe(false);
+    expect(invoice.printedTotal).toBe(invoice.totalAmount);
   });
 });
 

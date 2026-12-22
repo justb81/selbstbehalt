@@ -83,6 +83,10 @@ RUN node scripts/generate-frontend-security-headers.mjs \
 
 # ---- Stage 2: runtime (nginx serving the static SPA, non-root) ----
 FROM nginx:1.31-alpine AS runtime
+# Pull the Alpine security fixes published since the base image was built
+# (busybox, zlib, …). release.yml rebuilds this stage without cache so a cached
+# layer cannot pin old packages.
+RUN apk upgrade --no-cache
 COPY apps/frontend/nginx.conf /etc/nginx/nginx.conf
 # security-headers.conf is `include`d by nginx.conf — nginx resolves a
 # relative `include` against the directory of the file that references it, so

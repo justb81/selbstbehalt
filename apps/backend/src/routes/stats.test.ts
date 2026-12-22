@@ -692,6 +692,11 @@ describe('GET /api/stats/validations', () => {
         chargedAmount: 25,
       },
       {
+        goaeNumber: '1256',
+        flagReason: 'Betrag 18,41 € passt nicht zur Ziffer: 5,83 € × 2,3 ergeben 13,41 €.',
+        chargedAmount: 18.41,
+      },
+      {
         goaeNumber: '12',
         flagReason: 'Ziffer 12 ist in der GOÄ-Tabelle nicht bekannt.',
         chargedAmount: 15,
@@ -806,6 +811,7 @@ describe('GET /api/stats/validations', () => {
     expect(byCategory.frequenz).toEqual({ category: 'frequenz', count: 1, charged_amount: 40 });
     expect(byCategory.dauer).toEqual({ category: 'dauer', count: 1, charged_amount: 30 });
     expect(byCategory.alter).toEqual({ category: 'alter', count: 1, charged_amount: 25 });
+    expect(byCategory.betrag).toEqual({ category: 'betrag', count: 1, charged_amount: 18.41 });
     expect(byCategory.unbekannte_ziffer).toEqual({
       category: 'unbekannte_ziffer',
       count: 2,

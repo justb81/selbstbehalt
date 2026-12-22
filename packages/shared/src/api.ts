@@ -173,6 +173,7 @@ export const validationFlagCategoryValues = [
   'frequenz',
   'dauer',
   'alter',
+  'betrag',
   'unbekannte_ziffer',
   'sonstiges',
 ] as const;

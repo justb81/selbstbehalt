@@ -13,7 +13,7 @@
  *     (`../data/{goae,goz,got}.json`), normalising the Ziffer first,
  *  3. validates each position against the §5 multiplier limits **read from the
  *     table data** (`maxMultiplier` per entry, `multiplierLimits` per category)
- *     — never hard-coded, and
+ *     — never hard-coded — and its amount against Basis × Faktor × Anzahl, and
  *  4. validates the whole invoice against the cross-number dependency model
  *     (`constraints` per entry, `constraintGroups` spanning numbers).
  *
@@ -42,6 +42,10 @@
  * the Faktor slot holds a whole integer and the preceding value is a decimal).
  * An explicit quantity marker (`2x` / `2×`) overrides both heuristics.
  * Provide a single total amount per line (no separate Einzel-/Gesamtbetrag columns).
+ *
+ * The total printed on the invoice ({@link extractPrintedTotal}) is read separately
+ * from the sum of the positions, so the review can spot a line that is missing or
+ * misread.
  */
 
 import {
@@ -60,6 +64,7 @@ import type {
   FeeScheduleId,
   FeeScheduleTable,
 } from './data/fee-schedule.js';
+import { amountMatchesFee, amountMismatchReason } from './charged-amount.js';
 
 /** Floating-point tolerance for factor / amount comparisons. */
 const EPS = 1e-6;
@@ -119,6 +124,7 @@ export type PositionFlagCode =
   | 'ziffer_not_detected'
   | 'multiplier_exceeds_limit'
   | 'fixed_factor_mismatch'
+  | 'amount_mismatch'
   | 'constraint_violation';
 
 /** A per-position flag with a human-readable German reason. */
@@ -158,7 +164,7 @@ export interface ParsedPosition {
   known: boolean;
   /** True iff the position carries no flags. */
   isValid: boolean;
-  /** Per-position flags (unknown Ziffer, §5 limit, fixed-factor mismatch). */
+  /** Per-position flags (unknown Ziffer, §5 limit, fixed factor, amount mismatch). */
   flags: PositionFlag[];
   /**
    * Service duration in minutes, if known. Not extracted from OCR text (it is
@@ -240,6 +246,12 @@ export interface ParsedInvoice {
   violations: ConstraintViolation[];
   /** Sum of all line amounts, EUR. */
   totalAmount: number;
+  /**
+   * Total printed on the invoice, EUR, or null when none was found. Differs from
+   * {@link totalAmount} when a line is missing or misread, or when the invoice
+   * deducts something below the positions. See {@link extractPrintedTotal}.
+   */
+  printedTotal: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -536,6 +548,53 @@ export function detectProviderType(text: string): ProviderType {
   if (DENTIST_RE.test(text)) return 'zahnarzt';
   if (HOSPITAL_RE.test(text)) return 'krankenhaus';
   return 'arzt';
+}
+
+// ---------------------------------------------------------------------------
+// Printed invoice total
+// ---------------------------------------------------------------------------
+
+/**
+ * A EUR amount with decimals ("107,40", "1.234,56", OCR's "107.40"). The lookahead
+ * rejects the head of a date ("14.08.2026") and a percentage ("19,00 %").
+ */
+const TOTAL_AMOUNT_SRC = String.raw`((?:\d{1,3}(?:\.\d{3}){1,2}|\d{1,6})[.,]\d{2})(?!\d|[.,]\d|\s?%)`;
+
+/**
+ * Labels of the invoice total, most specific first. "Gesamtbetrag" ranks below
+ * "Rechnungsbetrag" because dental invoices also use it for the Honorar and the
+ * Material-/Laborkosten block; the amount to pay ranks below both because it may
+ * already be reduced by an advance payment. "Summe" and "Gesamt" only count at the
+ * start of a line and directly before the amount, which leaves out
+ * "Zwischensumme", "Summe Seite 1" and "Summe GOÄ". Every gap is bounded, so the
+ * scan stays linear (CodeQL js/polynomial-redos).
+ */
+const PRINTED_TOTAL_RES = [
+  String.raw`(?<!\p{L})(?:Rechnungs-?(?:end)?betrag|Rechnungssumme|Endbetrag|Endsumme)\b[^\d\n]{0,40}`,
+  String.raw`(?<!\p{L})(?:Gesamtbetrag|Gesamtsumme)\b[^\d\n]{0,40}`,
+  String.raw`(?<!\p{L})(?:Zahlbetrag|Zahlungsbetrag|Überweisungsbetrag|Forderungsbetrag|Gesamtforderung|zu (?:zahlen|überweisen)(?:der Betrag)?)\b[^\d\n]{0,40}`,
+  String.raw`^(?:Summe|Gesamt|Insgesamt|Total)\b[\s:=€EUR]{0,20}`,
+].map((label) => new RegExp(label + TOTAL_AMOUNT_SRC, 'giu'));
+
+/**
+ * Extracts the total the invoice prints, or null when no labelled amount is found
+ * — never the sum of the positions, which is what it is compared against. Among
+ * the matches of the most specific label the **last** one wins: page totals and
+ * partial sums come before the invoice total.
+ */
+export function extractPrintedTotal(text: string): number | null {
+  const lines = joinContinuationLines(linesBeforeBeleg(text)).map((l) => l.trim());
+  for (const re of PRINTED_TOTAL_RES) {
+    let total: number | null = null;
+    for (const line of lines) {
+      for (const match of line.matchAll(re)) {
+        const amount = parseGermanNumber(match[1]!);
+        if (amount > 0) total = amount;
+      }
+    }
+    if (total !== null) return total;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -976,6 +1035,31 @@ export function matchMaterialLaborSummary(
 }
 
 /**
+ * The raw lines of the invoice itself, truncated at the first Eigenlabor-/
+ * Materialbeleg marker (but never at the §9 summary line, which also mentions
+ * "Praxislaborbeleg"). Works on the raw lines so the marker isn't first merged
+ * into a preceding position by the continuation joiner and thereby hidden from
+ * this check.
+ *
+ * Deliberate v1 tradeoff (#259): truncation always runs to end of document —
+ * there is no switch-back detection, because Beleg lines are line-locally
+ * indistinguishable from Honorar lines (BEB/BEL numbers collide with the GOZ
+ * Nummernraum, an Einzelpreis reads like a Faktor), so any resumption heuristic
+ * would risk re-importing BEB/BEL pseudo-positions, which is worse than
+ * over-cutting. Known failure mode: a generic marker such as "nur zur Information"
+ * in a mid-invoice footer/hint text silently drops every following Honorar
+ * position. Acceptable for single-invoice scans; revisit (switch-back detection or
+ * a "n Zeilen verworfen" parser hint) if multi-document scans land.
+ */
+function linesBeforeBeleg(text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  const cutAt = lines.findIndex(
+    (l) => isBelegSectionMarker(l) && matchMaterialLaborSummary(l) === null,
+  );
+  return cutAt === -1 ? lines : lines.slice(0, cutAt);
+}
+
+/**
  * Extracts every position line from invoice text. A standalone date line
  * (see {@link BARE_DATE_RE} — a Sammelrechnung's Leistungsdatum printed once
  * before the block of positions it covers) is itself never a position, but
@@ -995,28 +1079,7 @@ export function matchMaterialLaborSummary(
 export function extractPositions(text: string, isKnownZiffer?: ZifferKnownCheck): RawPosition[] {
   const positions: RawPosition[] = [];
 
-  // Truncate at the first Eigenlabor-/Materialbeleg marker (but never at the §9
-  // summary line, which also mentions "Praxislaborbeleg"). Done on the raw lines
-  // so the marker isn't first merged into a preceding position by the
-  // continuation joiner and thereby hidden from this check.
-  //
-  // Deliberate v1 tradeoff (#259): truncation always runs to end of document —
-  // there is no switch-back detection, because Beleg lines are line-locally
-  // indistinguishable from Honorar lines (BEB/BEL numbers collide with the GOZ
-  // Nummernraum, an Einzelpreis reads like a Faktor), so any resumption
-  // heuristic would risk re-importing BEB/BEL pseudo-positions, which is worse
-  // than over-cutting. Known failure mode: a generic marker such as "nur zur
-  // Information" in a mid-invoice footer/hint text silently drops every
-  // following Honorar position. Acceptable for single-invoice scans; revisit
-  // (switch-back detection or a "n Zeilen verworfen" parser hint) if
-  // multi-document scans land.
-  const rawLines = text.split(/\r?\n/);
-  const cutAt = rawLines.findIndex(
-    (l) => isBelegSectionMarker(l) && matchMaterialLaborSummary(l) === null,
-  );
-  const kept = cutAt === -1 ? rawLines : rawLines.slice(0, cutAt);
-
-  const lines = joinDescriptionContinuations(joinContinuationLines(kept));
+  const lines = joinDescriptionContinuations(joinContinuationLines(linesBeforeBeleg(text)));
   let currentDate: string | null = null;
   for (const line of lines) {
     const trimmed = line.trim();
@@ -1062,7 +1125,7 @@ export function extractPositions(text: string, isKnownZiffer?: ZifferKnownCheck)
 }
 
 // ---------------------------------------------------------------------------
-// Lookup + §5 per-position validation
+// Lookup + per-position validation
 // ---------------------------------------------------------------------------
 
 /**
@@ -1083,6 +1146,7 @@ export function buildIndex(table: FeeScheduleTable): Map<string, FeeEntry> {
  * checks. The flagging threshold comes from the entry's `maxMultiplier` (or, as
  * a fallback, the category's `regelhoechstsatz`) — never hard-coded. Entries
  * with a `fixedFactor` constraint are checked against that fixed factor instead.
+ * The charged amount is checked against Basis × Faktor × Anzahl.
  *
  * `index` is required (build it once with {@link buildIndex} and reuse it across
  * every position) so the per-position lookup pass stays O(positions) rather than
@@ -1200,6 +1264,16 @@ export function lookupPosition(
         reason: `Steigerungsfaktor ${raw.multiplier} überschreitet den Regelhöchstsatz ${limit} (${lawRef(table.feeSchedule)}).`,
       });
     }
+  }
+
+  const figures = {
+    baseAmount: entry.baseAmount,
+    multiplier: raw.multiplier,
+    quantity: raw.quantity,
+    chargedAmount: raw.chargedAmount,
+  };
+  if (!amountMatchesFee(figures)) {
+    flags.push({ code: 'amount_mismatch', reason: amountMismatchReason(figures) });
   }
 
   return {
@@ -1615,5 +1689,6 @@ export function parseInvoice(
     positions,
     violations,
     totalAmount,
+    printedTotal: extractPrintedTotal(text),
   };
 }

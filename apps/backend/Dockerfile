@@ -66,6 +66,12 @@ ENV NODE_ENV=production
 # Defaults mirror docs/architecture.md §7.2; the DB path points at the mounted volume.
 ENV DATABASE_PATH=/app/db/pkv.sqlite
 ENV PORT=8080
+# The server only needs `node`. Drop the package managers the base image ships:
+# npm's bundled dependencies (tar, glob, minimatch, …) carry their own advisories
+# and are only patched when Node cuts a new image.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-* \
+  && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    /usr/local/bin/yarn /usr/local/bin/yarnpkg
 WORKDIR /app
 
 COPY --from=build /app ./
