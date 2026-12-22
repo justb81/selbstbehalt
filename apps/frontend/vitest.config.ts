@@ -31,7 +31,7 @@ export default mergeConfig(
           // global branch floor is modest. Pure-TS domain code is gated strictly
           // below.
           branches: 50,
-          // The domain-critical helpers (GOÄ parser, Günstigerprüfung; see
+          // The domain-critical helpers (Erstattung, Günstigerprüfung; see
           // docs/architecture.md §8.4/§8.5) live under lib/utils and must stay well covered.
           'src/lib/utils/**': {
             statements: 90,

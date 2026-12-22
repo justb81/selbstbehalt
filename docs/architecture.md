@@ -134,10 +134,8 @@ willkommen, müssen aber vom Maintainer reviewt und gemerged werden.
 
 ### 2.3 Organisatorische Randbedingungen und Konventionen
 
-- **Lizenz:** Apache-2.0. Jede erstklassige Datei trägt zwei SPDX-Zeilen
-  (Copyright + Lizenz); `pnpm headers:check` und
-  `.github/workflows/headers.yml` erzwingen das bei **jeder** Änderung — auch bei
-  reinen Doku-Änderungen, für die `ci.yml` bewusst nicht läuft.
+- **Lizenz:** Apache-2.0; die SPDX-Kopfzeilen jeder erstklassigen Datei werden in
+  CI bei jeder Änderung geprüft ([`CONTRIBUTING.md`](../CONTRIBUTING.md#license-headers)).
 - **Sprache:** Domänen- und Feldnamen bleiben deutsch, wo dieses Dokument sie
   deutsch nennt (`selbstbehalt`, `bre_structure`, `eligible_amount`); die
   Oberfläche ist durchgehend `de-DE`. Quellcode-Kommentare sind englisch.

@@ -48,4 +48,4 @@ Afterwards rewrite the generated `$lib/…` imports to relative paths
 can place files.
 
 The components stay under shadcn-svelte's upstream licence and carry no SPDX
-header of ours (`scripts/check-spdx-headers.mjs` excludes `**/components/ui/**`).
+header of ours ([License headers](../../CONTRIBUTING.md#license-headers)).

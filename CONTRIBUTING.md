@@ -27,31 +27,10 @@ code, data, docs, or bug reports — are welcome.
 
 ## Development setup
 
-Prerequisites: **Node.js 24 LTS** (see [`.nvmrc`](.nvmrc)) and **pnpm 10+**.
-With [Corepack](https://nodejs.org/api/corepack.html) enabled
-(`corepack enable`), the pinned pnpm version is used automatically.
-
-```bash
-pnpm install        # install all workspace dependencies
-pnpm dev            # run frontend + backend dev servers (parallel)
-pnpm build          # build every workspace package
-pnpm lint           # lint every workspace package
-pnpm test           # test every workspace package
-pnpm typecheck      # type-check every workspace package
-```
-
-Copy [`.env.example`](.env.example) to `.env` and adjust it for your setup.
-
-This is a [pnpm workspace](https://pnpm.io/workspaces) monorepo with seven
-packages — [`apps/frontend/`](apps/frontend/) (SvelteKit PWA),
-[`apps/backend/`](apps/backend/) (Hono REST API + SQLite),
-[`apps/goae-waechter/`](apps/goae-waechter/) (the standalone GOÄ-Wächter demo),
-[`packages/medic-invoice-check/`](packages/medic-invoice-check/) (on-device OCR +
-GOÄ/GOZ/GOT check engine), [`packages/fee-rules/`](packages/fee-rules/) (fee tables
-and rule validation), [`packages/ui/`](packages/ui/) (the shared
-shadcn-svelte primitives) and [`packages/shared/`](packages/shared/) (Zod schemas,
-types, domain helpers). See [`README.md`](README.md) and
-[`docs/architecture.md`](docs/architecture.md) for the architecture.
+Prerequisites: **Node.js 24 LTS** (see [`.nvmrc`](.nvmrc)) and **pnpm 11**
+(pinned via `packageManager`, picked up by `corepack enable`). Commands, the
+workspace layout and the E2E profiles: see
+[README → Getting started](README.md#getting-started-development).
 
 ## Where documentation goes
 
@@ -63,7 +42,7 @@ cross-cutting concept in chapter 8, a decision with its reasoning in chapter 9 �
 rather than appending it wherever it fits. A term the domain relies on goes in the
 glossary (chapter 12).
 
-Two rules keep it from drifting apart again:
+These rules keep it from drifting apart again:
 
 - **One content, one place.** If something is already documented, link to it
   instead of restating it. Duplicated prose diverges.
@@ -100,49 +79,53 @@ always name the file when citing them.
 
 ## Quality bar
 
-Before opening a PR, make sure the following pass locally — CI runs the same
-checks and a PR will not be merged while they are red:
-
-```bash
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm build
-```
+Before opening a PR, `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build`
+must pass locally — CI runs the same checks and a PR will not be merged while
+they are red.
 
 - **Tests** — add or update tests for any behavior change. The two
   domain-critical algorithms (the GOÄ parser and the Günstigerprüfung) must
   stay well-covered.
 - **Docs** — update affected docs in the same change. Don't leave stale
   references behind (see the change policy in [`CLAUDE.md`](CLAUDE.md)).
-- **License headers** — source files name both their copyright holder and their
-  license, as two adjacent SPDX lines at the top (use the comment syntax of the
-  respective language):
+- **License headers** — see below.
 
-  ```ts
-  // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
-  // SPDX-License-Identifier: Apache-2.0
-  ```
+### License headers
 
-  `pnpm headers:check` verifies this (and `--fix` inserts what is missing); CI
-  runs it on every change. Vendored, generated and comment-less files are
-  excluded with a documented reason in
-  [`scripts/check-spdx-headers.mjs`](scripts/check-spdx-headers.mjs) — notably
-  the shadcn-svelte components under `src/lib/components/ui/` (in `packages/ui/`
-  and `apps/frontend/`), which stay under their own upstream license. Contributing does not require adding your own
-  copyright line: `and contributors` covers it.
+Apache-2.0 keeps the copyright notice _out_ of the license text: § 4(c) obliges
+redistributors to preserve the notices found in the original, and the appendix of
+[`LICENSE`](LICENSE) is only a template for file headers. Every first-party file
+therefore states both halves itself, as two adjacent SPDX lines at the top:
+
+```ts
+// SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
+// SPDX-License-Identifier: Apache-2.0
+```
+
+Use the comment syntax of the respective language (`#` for YAML/shell,
+`<!-- -->` for HTML/Svelte markup, `/* */` for CSS). Where a file must open with
+something else (a shebang, a `# syntax=` directive, a doctype, a
+`/// <reference>` block), the header follows directly below it.
+
+`pnpm headers:check` verifies this (`--fix` inserts what is missing) and
+[`headers.yml`](.github/workflows/headers.yml) runs it on every change. Vendored
+code (the shadcn-svelte components under `src/lib/components/ui/`, which stay
+under their upstream license) and generated artifacts (Drizzle migrations,
+`CHANGELOG.md`, the lockfile) are excluded, each with a reason in
+[`scripts/check-spdx-headers.mjs`](scripts/check-spdx-headers.mjs). File types
+the script does not map are not checked at all: the official fee-schedule XML
+under [`data/input/`](data/input/) (amtliche Werke, § 5 UrhG) and formats that
+cannot carry a comment (JSON, including the generated fee tables, and images).
+Claiming copyright over any of those would be a false assertion, so full
+[REUSE](https://reuse.software/) conformance, which would need a `REUSE.toml`
+for them, is not a goal. Contributing does not require adding your own copyright
+line: `and contributors` covers it.
 
 ## Privacy constraints (non-negotiable)
 
-This project follows Privacy by Design (see §2.2 and §8.1 of
-[`docs/architecture.md`](docs/architecture.md)). PRs that violate these will not be merged:
-
-- **Invoice images never leave the client.** OCR runs in the browser; only
-  structured JSON metadata (no images) is sent to the backend.
-- **No server-side AI/LLM.** All inference is client-side.
-- **No third-party runtime dependencies** — no analytics, no external CDN
-  loading. Health data falls under Art. 9 DSGVO; treat invoice content and
-  diagnoses as maximally sensitive.
+PRs that violate the Privacy-by-Design constraints in
+[`docs/architecture.md` §2.2](docs/architecture.md#22-fachliche-und-regulatorische-randbedingungen)
+(images stay on the device, no server-side AI, no third-party runtime dependencies) will not be merged.
 
 ## Fee-schedule data (GOÄ/GOZ/GOT)
 
