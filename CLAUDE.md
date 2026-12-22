@@ -42,7 +42,7 @@ Keep both algorithms well-tested.
 ## Conventions
 
 - **UI-Standard: shadcn-svelte + Tailwind CSS v4 (verbindlich, §8.7).** Ausschließlich shadcn-svelte-Komponenten und Tailwind-Utilities: kein Custom-CSS, keine `<style>`-Blöcke in `.svelte`-Dateien, keine eigenen CSS-Klassen für Layout, Karten, Tabellen, Buttons, Badges, Formulare oder Modals. Von mehr als einem Paket genutzte Primitiven liegen **einmal** in `packages/ui` (Pflege: `packages/ui/README.md`), nur Frontend-eigene unter `apps/frontend/src/lib/components/ui/`.
-- **Verlinkbarer Zustand gehört in die URL** (§8.7), nur über `#lib/utils/url-state.ts`; die Parameter je Route sind ein öffentlicher Vertrag (§5.2). Navigation sind echte `<a href>`, nie `onclick={() => goto(...)}`.
+- **Verlinkbarer Zustand gehört in die URL** (§8.7), nur über `#lib/utils/url-state.ts`; die Parameter je Route sind ein öffentlicher Vertrag (§5.2). Freier Suchtext gehört **nicht** hinein (er nennt Praxen): dafür `export const snapshot`. Navigation sind echte `<a href>`, nie `onclick={() => goto(...)}`.
 - Validate API payloads and forms with Zod; date and BRE-streak math uses `date-fns` (§4.2).
 - **Determinism (§8.8):** domain utils take an injectable `asOf`, no hidden `Date.now()`.
 - **Coverage (§8.8):** `src/lib/utils/**` and `packages/fee-rules` stay ≥ 90 %; every new util gets a `.test.ts` (`pnpm --filter @selbstbehalt/frontend test:coverage`).
@@ -58,7 +58,7 @@ Keep both algorithms well-tested.
 - **`goae_category` ≠ `benefit_category`** (§8.4): fee schedule vs. tariff area; only the latter sets the reimbursement %.
 - **Zahlungsziel ≠ Zahlungsdatum** (§5.5): use `resolvePaymentDueDate`; a future `paid_on` is a Terminüberweisung, never overdue.
 - **Naming (§5.4):** insured persons only via `insuredPersonLabel(...)`, never `tariff_name ?? kvnr`.
-- **„Heute“ (§5.2):** new states or tracks go into its rule table, not into another list or tile.
+- **„Heute“ (§5.2):** new states or tracks go into its rule table, not into another list or tile. The invoice list (`utils/invoice-groups.ts`) reuses its tasks and always gets **all** invoices plus a filter, never a pre-filtered list.
 - **No fan-outs** (§5.4): `insured.listAll()` and `invoices.listWithPositions()`, not one request per row.
 - **`CORS_ORIGINS` is also the CSRF write allow-list** (§7.3); `*` does not count.
 

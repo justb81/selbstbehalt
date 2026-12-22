@@ -1,339 +1,166 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  Shared invoice list (docs/architecture.md §5.2, issue #22). Used by both the
-  Rechnungsarchiv (`/invoices`) and the versicherte-Person detail page so the
-  two stay visually and functionally identical.
-
-  Filters:
-  - Person — rendered as tabs when ≥2 insured persons exist (needs `persons`
-    + `insuredPersons` to map an invoice's insured_person_id to a person). Every
-    insured person is offered, including ones without invoices yet. Omit those
-    props (e.g. on a page already scoped to one insured person) and the person
-    filter disappears.
-  - Art des Leistungserbringers (provider type) — a select, shown when ≥2
-    distinct types are present. The type is also a table column.
-  - Bezahlung, Einreichung and free-text search (Leistungserbringer / Rechnungsnummer).
-  - Klärung (question to the practice) — a select, shown once any invoice has one.
-
-  The whole table row is a link to the invoice detail (stretched-link: a real
-  anchor whose ::after overlay covers the positioned row).
+  Shared invoice list (docs/architecture.md §5.2) for `/invoices` and the versicherte-Person
+  page: one section per state of affairs, one link per invoice. The rules live in
+  `#lib/utils/invoice-groups.ts`. The component only shows: whoever embeds it owns the
+  filter and says which part of the invoices to list.
 -->
 <script lang="ts">
-  import { resolve } from '$app/paths';
   import { SvelteSet } from 'svelte/reactivity';
+  import { resolve } from '$app/paths';
   import {
-    clarificationStatusValues,
     formatDate,
     formatEur,
-    paymentStatusValues,
-    PROVIDER_TYPE_LABELS,
-    providerTypeValues,
-    submissionStatusValues,
-    type ClarificationStatus,
     type InsuredPerson,
-    type Invoice,
-    type PaymentStatus,
-    type Person,
-    type ProviderType,
-    type SubmissionStatus,
+    type InvoiceWithPositions,
   } from '@selbstbehalt/shared';
-  import { isNonReimbursable } from '#lib/utils/reimbursability.js';
-  import InvoiceBadge, {
-    INVOICE_BADGE_LABELS,
-    type InvoiceBadgeStatus,
-  } from '#lib/components/InvoiceBadge.svelte';
-  import PaymentDueBadge from '#lib/components/PaymentDueBadge.svelte';
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '@selbstbehalt/ui/button';
-  import { Input } from '@selbstbehalt/ui/input';
-  import { Label } from '@selbstbehalt/ui/label';
-  import OptionSelect from '#lib/components/OptionSelect.svelte';
-  import { Tabs, TabsList, TabsTrigger } from '#lib/components/ui/tabs/index.js';
+  import { Card } from '@selbstbehalt/ui/card';
+  import { cn } from '@selbstbehalt/ui/utils';
+  import { resolvePaymentReminderLeadDays, settings } from '#lib/stores/settings.js';
   import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-  } from '#lib/components/ui/table/index.js';
+    groupInvoices,
+    INVOICE_GROUP_LABELS,
+    invoiceMatcher,
+    isFiltered,
+    listPersons,
+    NO_FILTER,
+    type InvoiceFilter,
+    type InvoiceGroupKey,
+  } from '#lib/utils/invoice-groups.js';
+  import { createRadarLookup } from '#lib/utils/today-tasks.js';
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import { REASON_CLASS } from './today-reason.js';
+
+  /** A section longer than this starts folded, so the ones below stay in reach. */
+  const FOLD_AFTER = 10;
 
   let {
     invoices,
-    persons = [],
-    insuredPersons = [],
+    insuredPersons,
+    filter = NO_FILTER,
     newInvoiceHref,
-    initialClarification = undefined,
-    initialPayment = undefined,
-    initialSubmission = undefined,
+    headingLevel = 2,
   }: {
-    invoices: Invoice[];
-    /** All persons — enables the Person filter tabs when the list spans ≥2 of them. */
-    persons?: Person[];
-    /** All insured persons — maps an invoice's insured_person_id to its person. */
-    insuredPersons?: InsuredPerson[];
-    /** When set, the empty state offers a button to create the first invoice. */
-    newInvoiceHref?: string;
-    /** Preselects the Klärung filter (e.g. from a `?clarification=` deep link). */
-    initialClarification?: ClarificationStatus;
-    /** Preselects the Zahlung filter (e.g. from a `?payment=` deep link). */
-    initialPayment?: PaymentStatus;
-    /** Preselects the Einreichung filter (e.g. from a `?submission=` deep link, issue #261). */
-    initialSubmission?: SubmissionStatus;
+    /** All invoices of the given persons — the filter narrows what is shown, not this. */
+    invoices: InvoiceWithPositions[];
+    insuredPersons: InsuredPerson[];
+    filter?: InvoiceFilter;
+    /** Target of the button in the empty state. */
+    newInvoiceHref: string;
+    /** Level of the section headings, one below the heading the list stands under. */
+    headingLevel?: 2 | 3;
   } = $props();
 
-  /**
-   * The Einreichung filter splits the `nicht_eingereicht` state in two, because the
-   * two mean different things to the user: invoices still to be submitted, and ones
-   * the tariff reimburses nothing for, where submitting is pointless. Filtering by
-   * "Nicht eingereicht" therefore shows only the genuinely pending ones.
-   */
-  type SubmissionFilterValue = SubmissionStatus | 'nicht_erstattungsfaehig';
-  const submissionFilterValues: SubmissionFilterValue[] = [
-    ...submissionStatusValues,
-    'nicht_erstattungsfaehig',
-  ];
+  const uid = $props.id();
+  const unfolded = new SvelteSet<InvoiceGroupKey>();
 
-  /** What the Einreichung column shows for an invoice — see {@link isNonReimbursable}. */
-  const submissionDisplay = (inv: Invoice): InvoiceBadgeStatus =>
-    isNonReimbursable(inv) ? 'nicht_erstattungsfaehig' : inv.status.submission;
+  const groups = $derived(
+    groupInvoices(
+      invoices,
+      {
+        leadDays: resolvePaymentReminderLeadDays($settings),
+        termDays: $settings.defaultPaymentTermDays,
+      },
+      createRadarLookup(insuredPersons, invoices, {
+        discountRate: $settings.discountRate,
+        claimFreeProbability: $settings.claimFreeProbability,
+      }),
+      invoiceMatcher(filter, insuredPersons),
+    ),
+  );
+  const count = $derived(groups.reduce((n, group) => n + group.entries.length, 0));
+  const filtered = $derived(isFiltered(filter));
 
-  const ALL = 'all';
-
-  let personFilter = $state<string>(ALL);
-  // Deliberately one-time seeds, not live bindings — the initial* props are deep-link
-  // defaults; the selects below own the filters once the user touches them.
-  // svelte-ignore state_referenced_locally
-  let clarificationFilter = $state<ClarificationStatus | typeof ALL>(initialClarification ?? ALL);
-  // svelte-ignore state_referenced_locally
-  let paymentFilter = $state<PaymentStatus | typeof ALL>(initialPayment ?? ALL);
-  // svelte-ignore state_referenced_locally
-  let submissionFilter = $state<SubmissionFilterValue | typeof ALL>(initialSubmission ?? ALL);
-  let providerTypeFilter = $state<ProviderType | typeof ALL>(ALL);
-  let searchQuery = $state('');
-
-  // insured_person_id -> person_id, so an invoice can be traced to its person.
-  const personIdByInsured = $derived(new Map(insuredPersons.map((ip) => [ip.id, ip.person_id])));
-
-  // The persons who are insured somewhere (i.e. can own invoices), sorted by
-  // name — the filter offers every such person, not only those who happen to
-  // have an invoice already, so a person with none yet is still selectable.
-  const personOptions = $derived.by(() => {
-    const ids = new SvelteSet<string>();
-    for (const ip of insuredPersons) ids.add(ip.person_id);
-    return persons.filter((p) => ids.has(p.id)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
-  });
-  const showPersonFilter = $derived(personOptions.length >= 2);
-
-  // Provider types present in this list — the Art filter appears only when it
-  // can distinguish between at least two.
-  const providerTypeOptions = $derived.by(() => {
-    const present = new SvelteSet<ProviderType>();
-    for (const inv of invoices) if (inv.provider_type) present.add(inv.provider_type);
-    return providerTypeValues.filter((t) => present.has(t));
-  });
-  const showProviderTypeFilter = $derived(providerTypeOptions.length >= 2);
-
-  // Most invoices never raise a question, so the filter waits for the first one —
-  // unless a deep link has already set it.
-  const showClarificationFilter = $derived(
-    clarificationFilter !== ALL ||
-      invoices.some((inv) => inv.status.clarification !== 'keine_rückfrage'),
+  // Whose invoice it is only matters in a household with more than one insured person.
+  const persons = $derived(listPersons(insuredPersons));
+  const personByInsured = $derived(
+    new Map(insuredPersons.map((ip) => [ip.id, persons.find((p) => p.id === ip.person_id)])),
   );
 
-  const clarificationItems = $derived([
-    { value: ALL, label: 'Alle' },
-    ...clarificationStatusValues.map((s) => ({ value: s, label: INVOICE_BADGE_LABELS[s] })),
-  ]);
-  const paymentItems = $derived([
-    { value: ALL, label: 'Alle' },
-    ...paymentStatusValues.map((s) => ({ value: s, label: INVOICE_BADGE_LABELS[s] })),
-  ]);
-  const submissionItems = $derived([
-    { value: ALL, label: 'Alle' },
-    ...submissionFilterValues.map((s) => ({ value: s, label: INVOICE_BADGE_LABELS[s] })),
-  ]);
-  const providerTypeItems = $derived([
-    { value: ALL, label: 'Alle' },
-    ...providerTypeOptions.map((t) => ({ value: t, label: PROVIDER_TYPE_LABELS[t] })),
-  ]);
+  const invoiceCount = (n: number) => `${n} ${n === 1 ? 'Rechnung' : 'Rechnungen'}`;
 
-  const filtered = $derived.by(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return invoices
-      .filter((inv) => {
-        if (showPersonFilter && personFilter !== ALL) {
-          if (personIdByInsured.get(inv.insured_person_id) !== personFilter) return false;
-        }
-        if (clarificationFilter !== ALL && inv.status.clarification !== clarificationFilter)
-          return false;
-        if (paymentFilter !== ALL && inv.status.payment !== paymentFilter) return false;
-        if (submissionFilter !== ALL && submissionDisplay(inv) !== submissionFilter) return false;
-        if (providerTypeFilter !== ALL && inv.provider_type !== providerTypeFilter) return false;
-        if (q) {
-          return (
-            inv.provider_name.toLowerCase().includes(q) ||
-            (inv.invoice_number?.toLowerCase().includes(q) ?? false)
-          );
-        }
-        return true;
-      })
-      .sort((a, b) => (b.invoice_date ?? '').localeCompare(a.invoice_date ?? ''));
-  });
-
-  const total = $derived(filtered.reduce((sum, inv) => sum + inv.total_amount, 0));
+  const rowClass =
+    'flex items-center gap-3 px-4 py-3 text-foreground no-underline hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset';
 </script>
 
 {#if invoices.length === 0}
   <EmptyState compact message="Noch keine Rechnungen vorhanden.">
     {#snippet action()}
-      {#if newInvoiceHref}
-        <Button href={newInvoiceHref}>Erste Rechnung erfassen</Button>
-      {/if}
+      <Button href={newInvoiceHref}>Erste Rechnung erfassen</Button>
     {/snippet}
   </EmptyState>
 {:else}
-  <div class="space-y-4">
-    {#if showPersonFilter}
-      <Tabs bind:value={personFilter}>
-        <TabsList class="h-auto max-w-full flex-wrap justify-start">
-          <TabsTrigger value={ALL}>Alle</TabsTrigger>
-          {#each personOptions as person (person.id)}
-            <TabsTrigger value={person.id}>{person.name}</TabsTrigger>
-          {/each}
-        </TabsList>
-      </Tabs>
-    {/if}
-
-    <div class="flex flex-wrap items-end gap-3">
-      <div class="flex flex-col gap-1.5">
-        <Label for="invoice-payment-filter">Bezahlung</Label>
-        <OptionSelect
-          id="invoice-payment-filter"
-          triggerClass="w-40"
-          value={paymentFilter}
-          onValueChange={(v) => (paymentFilter = (v as PaymentStatus | typeof ALL) || ALL)}
-          items={paymentItems}
-          placeholder="Alle"
-        />
-      </div>
-
-      <div class="flex flex-col gap-1.5">
-        <Label for="invoice-submission-filter">Einreichung</Label>
-        <OptionSelect
-          id="invoice-submission-filter"
-          triggerClass="w-44"
-          value={submissionFilter}
-          onValueChange={(v) => (submissionFilter = (v as SubmissionStatus | typeof ALL) || ALL)}
-          items={submissionItems}
-          placeholder="Alle"
-        />
-      </div>
-
-      {#if showClarificationFilter}
-        <div class="flex flex-col gap-1.5">
-          <Label for="invoice-clarification-filter">Klärung</Label>
-          <OptionSelect
-            id="invoice-clarification-filter"
-            triggerClass="w-40"
-            value={clarificationFilter}
-            onValueChange={(v) =>
-              (clarificationFilter = (v as ClarificationStatus | typeof ALL) || ALL)}
-            items={clarificationItems}
-            placeholder="Alle"
-          />
+  <p class="sr-only" role="status">{invoiceCount(count)}</p>
+  {#if groups.length === 0}
+    <EmptyState compact message="Keine Rechnungen entsprechen dem Filter." />
+  {/if}
+  <div class="space-y-6">
+    {#each groups as { key, entries, total } (key)}
+      <!-- A filter is a search for something: folding would hide the result again. -->
+      {@const shown = filtered || unfolded.has(key) ? entries : entries.slice(0, FOLD_AFTER)}
+      <section class="space-y-2" aria-labelledby={`${uid}-${key}`}>
+        <div class="flex items-baseline justify-between gap-3">
+          <svelte:element
+            this={`h${headingLevel}`}
+            id={`${uid}-${key}`}
+            class="text-base font-semibold"
+          >
+            {INVOICE_GROUP_LABELS[key]}
+          </svelte:element>
+          <p class="text-sm text-muted-foreground tabular-nums">
+            <span aria-hidden="true">{entries.length}</span>
+            <span class="sr-only">{invoiceCount(entries.length)}</span>
+            · {formatEur(total)}
+          </p>
         </div>
-      {/if}
-
-      {#if showProviderTypeFilter}
-        <div class="flex flex-col gap-1.5">
-          <Label for="invoice-type-filter">Art</Label>
-          <OptionSelect
-            id="invoice-type-filter"
-            triggerClass="w-48"
-            value={providerTypeFilter}
-            onValueChange={(v) => (providerTypeFilter = (v as ProviderType | typeof ALL) || ALL)}
-            items={providerTypeItems}
-            placeholder="Alle"
-          />
-        </div>
-      {/if}
-
-      <div class="flex flex-col gap-1.5 flex-1 min-w-56">
-        <Label for="invoice-search">Suche</Label>
-        <Input
-          id="invoice-search"
-          type="search"
-          bind:value={searchQuery}
-          placeholder="Leistungserbringer, Rechnungsnummer …"
-        />
-      </div>
-    </div>
-
-    {#if filtered.length === 0}
-      <EmptyState compact message="Keine Rechnungen entsprechen dem Filter." />
-    {:else}
-      <div class="rounded-md border border-border shadow-sm overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Datum</TableHead>
-              <TableHead>Leistungserbringer</TableHead>
-              <TableHead>Art</TableHead>
-              <TableHead class="text-right">Betrag</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {#each filtered as invoice (invoice.id)}
-              <TableRow class="relative cursor-pointer">
-                <TableCell class="text-muted-foreground text-sm">
-                  {formatDate(invoice.invoice_date)}
-                </TableCell>
-                <TableCell class="font-medium">
-                  <a
-                    href={resolve('/invoices/[id]', { id: invoice.id })}
-                    class="text-foreground no-underline after:absolute after:inset-0 hover:text-primary focus-visible:underline focus-visible:outline-none"
-                  >
-                    {invoice.provider_name}
-                  </a>
-                  {#if invoice.invoice_number}
-                    <span class="block text-xs font-normal text-muted-foreground">
-                      Nr. {invoice.invoice_number}
+        <Card class="gap-0 py-0">
+          <ul>
+            {#each shown as { invoice, note } (invoice.id)}
+              {@const person = personByInsured.get(invoice.insured_person_id)}
+              <li class="border-b border-border last:border-b-0">
+                <a href={resolve('/invoices/[id]', { id: invoice.id })} class={rowClass}>
+                  {#if persons.length > 1 && person}
+                    <span
+                      class="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold sm:hidden"
+                      aria-hidden="true"
+                    >
+                      {person.initials}
+                    </span>
+                    <span
+                      class="sr-only text-sm text-muted-foreground sm:not-sr-only sm:w-28 sm:shrink-0 sm:truncate"
+                    >
+                      {person.shortName}
                     </span>
                   {/if}
-                </TableCell>
-                <TableCell>
-                  {#if invoice.provider_type}
-                    <Badge variant="outline">{PROVIDER_TYPE_LABELS[invoice.provider_type]}</Badge>
-                  {:else}
-                    <span class="text-muted-foreground">—</span>
-                  {/if}
-                </TableCell>
-                <TableCell class="text-right font-medium tabular-nums">
-                  {formatEur(invoice.total_amount)}
-                </TableCell>
-                <TableCell>
-                  <div class="flex flex-wrap gap-1">
-                    {#if invoice.status.clarification === 'in_klärung'}
-                      <InvoiceBadge status={invoice.status.clarification} />
+                  <span class="min-w-0 flex-1 space-y-0.5">
+                    <span class="line-clamp-2 text-base font-semibold break-words">
+                      {invoice.provider_name}
+                    </span>
+                    {#if note}
+                      <span class={cn('block text-sm', REASON_CLASS[note.tone])}>{note.text}</span>
                     {/if}
-                    <InvoiceBadge status={invoice.status.payment} />
-                    <InvoiceBadge status={submissionDisplay(invoice)} />
-                    <PaymentDueBadge {invoice} />
-                  </div>
-                </TableCell>
-              </TableRow>
+                  </span>
+                  <span class="shrink-0 space-y-0.5 text-right tabular-nums">
+                    <span class="block text-base font-semibold">
+                      {formatEur(invoice.total_amount)}
+                    </span>
+                    <span class="block text-sm text-muted-foreground">
+                      {formatDate(invoice.invoice_date)}
+                    </span>
+                  </span>
+                </a>
+              </li>
             {/each}
-          </TableBody>
-        </Table>
-      </div>
-
-      <p class="text-sm text-muted-foreground text-right">
-        {filtered.length} Rechnung{filtered.length === 1 ? '' : 'en'} · Gesamt: {formatEur(total)}
-      </p>
-    {/if}
+          </ul>
+          {#if shown.length < entries.length}
+            <Button variant="ghost" class="h-11 w-full" onclick={() => unfolded.add(key)}>
+              {entries.length - shown.length} weitere anzeigen
+            </Button>
+          {/if}
+        </Card>
+      </section>
+    {/each}
   </div>
 {/if}

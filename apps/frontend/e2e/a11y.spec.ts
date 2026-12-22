@@ -135,7 +135,11 @@ const ROUTES: RouteState[] = [
     populated: false,
     ready: (page) => [page.getByText('Noch keine Rechnungen vorhanden.')],
   },
-  { path: '/invoices', populated: true, ready: (page) => [page.getByRole('table')] },
+  {
+    path: '/invoices',
+    populated: true,
+    ready: (page) => [page.getByRole('region', { name: 'Zu tun' })],
+  },
   // The OCR scanner panel is always visible (no toggle), so it is covered here.
   {
     path: '/invoices/new',
@@ -280,6 +284,14 @@ test.describe('axe: core flows', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(pay).toBeFocused();
+  });
+
+  test('invoices list — with the search field open', async ({ page }) => {
+    await mockBackend(page, { populated: true });
+    await page.goto('/invoices');
+    await page.getByRole('button', { name: 'Suchen' }).click();
+    await expect(page.getByLabel('Rechnungen durchsuchen')).toBeFocused();
+    await expectNoViolations(page);
   });
 
   test('invoice detail — including the delete confirmation dialog', async ({ page }) => {

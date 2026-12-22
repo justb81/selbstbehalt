@@ -301,8 +301,7 @@
       <Separator />
     {/if}
 
-    <!-- Invoice list — the same component the Rechnungsarchiv uses, scoped to
-         this insured person (no Person filter since it is a single person). -->
+    <!-- The same component as on /invoices, with the invoices of this person only. -->
     <section class="space-y-4">
       <div class="flex items-center justify-between gap-3 flex-wrap">
         <h2 class="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
@@ -311,7 +310,12 @@
         <Button size="sm" href={resolve('/invoices/new')}>+ Neue Rechnung</Button>
       </div>
 
-      <InvoiceList {invoices} newInvoiceHref={resolve('/invoices/new')} />
+      <InvoiceList
+        {invoices}
+        insuredPersons={[insuredPerson]}
+        newInvoiceHref={resolve('/invoices/new')}
+        headingLevel={3}
+      />
     </section>
   {/if}
 </div>

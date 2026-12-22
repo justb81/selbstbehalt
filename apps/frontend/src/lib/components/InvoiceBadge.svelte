@@ -13,9 +13,9 @@
   import { INVOICE_STATUS_LABELS, type InvoiceStatusEventValue } from '@selbstbehalt/shared';
 
   /** A real event value, or the derived display-only "nothing to submit" state. */
-  export type InvoiceBadgeStatus = InvoiceStatusEventValue | 'nicht_erstattungsfaehig';
+  type InvoiceBadgeStatus = InvoiceStatusEventValue | 'nicht_erstattungsfaehig';
 
-  export const INVOICE_BADGE_LABELS: Record<InvoiceBadgeStatus, string> = {
+  const INVOICE_BADGE_LABELS: Record<InvoiceBadgeStatus, string> = {
     ...INVOICE_STATUS_LABELS,
     nicht_erstattungsfaehig: 'Nicht erstattungsfähig',
   };
