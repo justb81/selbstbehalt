@@ -351,3 +351,92 @@ describe('migration 0005 — non-fee-schedule base_amount backfill', () => {
     expect(readBase(consistent)).toBe(3);
   });
 });
+
+describe('migration 0010 — bre_structure level keys', () => {
+  // Same approach as for 0005: the chain already ran in beforeEach, so the statement
+  // is re-applied to rows written afterwards.
+  const tag = '0010_bre_structure_level_keys';
+  const renameSql = readFileSync(
+    fileURLToPath(new URL(`./migrations/${tag}.sql`, import.meta.url)),
+    'utf8',
+  );
+
+  /** Store `bre_structure` as raw text, bypassing the typed column. */
+  function insertStructure(breStructure: string | null): string {
+    const { db } = handle;
+    const person = db.insert(persons).values({ name: 'Legacy' }).returning().get();
+    const contract = db
+      .insert(contracts)
+      .values({
+        policyholder_id: person.id,
+        insurer_name: 'X',
+        type: 'vollversicherung',
+        start_date: '2013-01-01',
+      })
+      .returning()
+      .get();
+    const { id } = db
+      .insert(insuredPersons)
+      .values({ contract_id: contract.id, person_id: person.id, monthly_premium: 100 })
+      .returning()
+      .get();
+    handle.sqlite
+      .prepare('UPDATE insured_persons SET bre_structure = ? WHERE id = ?')
+      .run(breStructure, id);
+    return id;
+  }
+
+  const readRaw = (id: string) =>
+    handle.sqlite
+      .prepare('SELECT bre_structure FROM insured_persons WHERE id = ?')
+      .pluck()
+      .get(id) as string | null;
+
+  const staffel = (levels: object[]) =>
+    JSON.stringify({ type: 'staffel', levels, current_streak_start: '2013-01-01' });
+
+  it('is registered in the migration journal', () => {
+    const journal = readFileSync(
+      fileURLToPath(new URL('./migrations/meta/_journal.json', import.meta.url)),
+      'utf8',
+    );
+    expect(journal).toContain(`"tag": "${tag}"`);
+  });
+
+  it('renames the legacy keys, converting months to years and keeping the level order', () => {
+    const id = insertStructure(
+      staffel([
+        { leistungsfrei_months: 12, bre_months: 1, pct_of_premium: 100 },
+        { leistungsfrei_months: 30, bre_months: 2.5, pct_of_premium: 90 },
+        { leistungsfrei_months: 36, fixed_amount_eur: 300 },
+      ]),
+    );
+    handle.sqlite.exec(renameSql);
+    expect(JSON.parse(readRaw(id)!)).toEqual({
+      type: 'staffel',
+      current_streak_start: '2013-01-01',
+      levels: [
+        { claim_free_years: 1, bre_years: 1, pct_of_premium: 100 },
+        { claim_free_years: 3, bre_years: 2.5, pct_of_premium: 90 },
+        { claim_free_years: 3, fixed_amount_eur: 300 },
+      ],
+    });
+
+    const once = readRaw(id);
+    handle.sqlite.exec(renameSql);
+    expect(readRaw(id)).toBe(once);
+  });
+
+  it.each([
+    ['already uses the new keys', staffel([{ claim_free_years: 1, bre_years: 1 }])],
+    ['has both keys', staffel([{ leistungsfrei_months: 24, claim_free_years: 99 }])],
+    ['has empty levels', staffel([])],
+    ['has no levels', '{ "type": "staffel" }'],
+    ['is not valid JSON', 'kaputt'],
+    ['is NULL', null],
+  ])('leaves a structure that %s byte for byte', (_case, stored) => {
+    const id = insertStructure(stored);
+    handle.sqlite.exec(renameSql);
+    expect(readRaw(id)).toBe(stored);
+  });
+});

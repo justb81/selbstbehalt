@@ -71,6 +71,13 @@
       "when": 1782960000000,
       "tag": "0009_drop_self_paid_amount",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1782970000000,
+      "tag": "0010_bre_structure_level_keys",
+      "breakpoints": true
     }
   ]
 }

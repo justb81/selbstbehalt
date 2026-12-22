@@ -11,7 +11,6 @@ describe('loadConfig', () => {
     expect(config.databasePath).toBe('data/db/pkv.sqlite');
     expect(config.apiKey).toBeUndefined();
     expect(config.corsOrigins).toBe('*');
-    expect(config.nodeEnv).toBe('development');
   });
 
   it('parses and coerces overrides', () => {
@@ -20,13 +19,11 @@ describe('loadConfig', () => {
       DATABASE_PATH: ':memory:',
       API_KEY: 'secret',
       CORS_ORIGINS: 'http://a.test, http://b.test',
-      NODE_ENV: 'production',
     });
     expect(config.port).toBe(9090);
     expect(config.databasePath).toBe(':memory:');
     expect(config.apiKey).toBe('secret');
     expect(config.corsOrigins).toEqual(['http://a.test', 'http://b.test']);
-    expect(config.nodeEnv).toBe('production');
   });
 
   it('treats a blank API_KEY as disabled', () => {
@@ -37,7 +34,7 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ PORT: 'not-a-number' })).toThrow(/Invalid backend configuration/);
   });
 
-  it('throws on an unknown NODE_ENV', () => {
-    expect(() => loadConfig({ NODE_ENV: 'staging' })).toThrow(/Invalid backend configuration/);
+  it('accepts any NODE_ENV', () => {
+    expect(() => loadConfig({ NODE_ENV: 'staging' })).not.toThrow();
   });
 });
