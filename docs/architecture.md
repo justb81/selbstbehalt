@@ -558,7 +558,7 @@ zustandslos: keine Session, keine offen bleibenden Streams. Code unter
 |---|---|
 | `route.ts` | Route, Schlüsselprüfung, Server-Instanz je Anfrage |
 | `tools.ts` | Werkzeuge: die REST-Endpunkte außer Backup-Export/-Import, die Stats gebündelt in `get_stats`; lesende und zerstörende sind als solche annotiert |
-| `check-invoice.ts` | `check_invoice`: Regelprüfung aus `packages/fee-rules`, dazu Beträge, Summe und Pflichtfelder; nimmt Positionen oder eine `invoice_id`, schreibt nichts |
+| `check-invoice.ts` | `check_invoice`: Regel- und Betragsprüfung aus `packages/fee-rules`, dazu Summe, Pflichtfelder und Anzahl × Einzelpreis bei Positionen ohne Gebührenordnung; nimmt Positionen oder eine `invoice_id`, schreibt nichts |
 
 Jedes Datenwerkzeug ist ein Aufruf der REST-Route im selben Prozess — Validierung,
 Bearbeitungssperre und Statusableitung gibt es damit nur einmal.

@@ -3,7 +3,7 @@
 //
 // The deterministic invoice check behind the MCP tool `check_invoice` (ADR-0020):
 // the same fee-schedule rules the client applies (`@selbstbehalt/fee-rules`),
-// plus amount, total and required-field plausibility. Pure read — nothing is
+// plus total, expense-amount and required-field plausibility. Pure read — nothing is
 // persisted, and no reimbursement is calculated.
 
 import {
@@ -140,18 +140,6 @@ export async function checkInvoice(input: CheckInvoiceInput, request: ApiRequest
     );
     if (p.duration_minutes) position.durationMinutes = p.duration_minutes;
     parsed[i] = position;
-
-    if (position.baseAmount != null) {
-      const expected = cents(position.baseAmount * p.multiplier) * quantity;
-      // The table's 1.0× amount is itself rounded, so allow the error to scale with the factor.
-      const tolerance = quantity * 0.005 * (p.multiplier + 1) + 0.001;
-      if (Math.abs(expected - p.charged_amount) > tolerance) {
-        warnings.push(
-          `Position ${i}: berechnet ${p.charged_amount} EUR, nach Tabelle ${cents(expected)} EUR ` +
-            '(Abweichung kann z. B. aus der Minderung nach §6a GOÄ stammen).',
-        );
-      }
-    }
   });
 
   const dates = positions.flatMap((p) => (p.treatment_date ? [p.treatment_date] : [])).sort();

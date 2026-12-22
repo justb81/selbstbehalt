@@ -162,7 +162,9 @@ describe('/api/mcp', () => {
     });
     expect(body.valid).toBe(false);
     expect(body.positions[0].flags.join()).toContain('Regelhöchstsatz');
-    expect(body.warnings).toHaveLength(2);
+    expect(body.positions[0].flags.join()).toContain('passt nicht zur Ziffer');
+    // Only the total: a wrong amount is a position flag, not a second warning.
+    expect(body.warnings).toHaveLength(1);
     expect(body.missing_fields).toContain('provider_name');
   });
 
