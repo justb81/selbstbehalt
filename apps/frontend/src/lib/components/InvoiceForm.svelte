@@ -36,12 +36,7 @@
   import { settings } from '#lib/stores/settings.js';
   import { computeErstattung, type ErstattungPosition } from '#lib/utils/erstattungs-engine.js';
   import { resolveInvoiceBenefitCategories } from '#lib/utils/benefit-category.js';
-  import {
-    aggregatePriorClaims,
-    patientAgeAt,
-    referenceLeistungsjahr,
-    type PriorClaimsInvoice,
-  } from '#lib/utils/prior-claims.js';
+  import { aggregatePriorClaims, type PriorClaimsInvoice } from '#lib/utils/prior-claims.js';
   import { Button } from '@selbstbehalt/ui/button';
   import { Label } from '@selbstbehalt/ui/label';
   import { Textarea } from '@selbstbehalt/ui/textarea';
@@ -280,16 +275,9 @@
         // In edit mode the invoice is part of the loaded history: it must not consume
         // its own cap.
         excludeInvoiceId: initialData?.id ?? null,
-        year: referenceLeistungsjahr(
-          positions.map((p) => ({
-            treatment_date: p.treatment_date,
-            charged_amount: p.charged_amount,
-          })),
-          invoiceDate,
-        ),
         coverageStart: selectedInsuredPerson.start_date,
       }),
-      patientAge: patientAgeAt(selectedOption?.birthDate, invoiceDate),
+      birthDate: selectedOption?.birthDate,
     });
   });
 

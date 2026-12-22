@@ -39,6 +39,7 @@ import { addMonths, differenceInYears, isBefore } from 'date-fns';
 import {
   BENEFIT_CATEGORY_LABELS,
   BENEFIT_LIMIT_SCOPE_LABELS,
+  leistungsjahrOf,
   roundCents,
   toCalendarDate,
   type AnnualStaffelEntry,
@@ -62,35 +63,29 @@ export interface ErstattungPosition {
   /** Amount billed for this position in EUR (`ParsedPosition.chargedAmount`). */
   chargedAmount: number;
   /**
-   * Leistungsdatum (ISO YYYY-MM-DD) for this position. When set, it is used
-   * for the waiting-period check in place of `ErstattungInput.invoiceDate`,
-   * enabling correct per-position treatment across different Leistungsjahre
-   * (§7.1, Issue #139).
+   * Leistungsdatum (ISO YYYY-MM-DD) of this position. It decides every
+   * date-bound rule: waiting period, patient age, Leistungsjahr and policy year.
+   * Missing ⇒ `ErstattungInput.invoiceDate` stands in.
    */
   treatmentDate?: DateInput;
 }
 
-/**
- * The window a cap is measured over — the counterpart of a `limits` scope that
- * reaches beyond a single invoice, plus the Aufbaujahres-Staffel:
- *
- * - `jahr` — the invoice's Leistungsjahr (the `jahr` limit scope),
- * - `lebenslang` — the person's whole invoice history (the `lebenslang` scope),
- * - `annual_staffel` — everything since the coverage start, the window the
- *   Zahnstaffel's cumulative cap runs over.
- *
- * `behandlung`-scoped limits need no window: they only ever see this invoice.
- */
-export type PriorClaimWindow = 'jahr' | 'lebenslang' | 'annual_staffel';
+/** EUR per benefit area; a missing category counts as 0. */
+export type CategoryAmounts = Partial<Record<BenefitCategory, number>>;
 
 /**
- * Already-used volume in EUR per {@link PriorClaimWindow} and category, aggregated
- * from the insured person's other invoices (`utils/prior-claims.ts`). A missing
- * window or category counts as 0.
+ * Volume already used up by the insured person's other invoices
+ * (`utils/prior-claims.ts`), per window a cap is measured over. A missing entry
+ * counts as 0. `behandlung`-scoped limits need no window: they only see this invoice.
  */
-export type PriorClaims = Partial<
-  Record<PriorClaimWindow, Partial<Record<BenefitCategory, number>>>
->;
+export interface PriorClaims {
+  /** The `jahr` limit scope, keyed by Leistungsjahr: one invoice can fall into two. */
+  jahr?: Partial<Record<number, CategoryAmounts>>;
+  /** The `lebenslang` limit scope: the person's whole invoice history. */
+  lebenslang?: CategoryAmounts;
+  /** Everything since the coverage start, the window of the Zahnstaffel's cumulative cap. */
+  annual_staffel?: CategoryAmounts;
+}
 
 /** Inputs for {@link computeErstattung}. Mirrors `ErstattungInput` in architecture §8.4. */
 export interface ErstattungInput {
@@ -98,16 +93,16 @@ export interface ErstattungInput {
   positions: ErstattungPosition[];
   /** The insured person's tariff rules (`insured_persons.included_benefits`). */
   benefits: IncludedBenefits;
-  /** Invoice date — drives the waiting-period and policy-year checks. */
+  /** Invoice date — only the fallback for positions without a `treatmentDate`. */
   invoiceDate: DateInput;
   /** Start of the person's cover (`insured_persons.start_date`). */
   coverageStart: DateInput;
   /**
-   * Patient age in years at the invoice date, for age-bound `limits`. When
-   * absent, age-bound limits cannot be evaluated and are skipped (a note records
-   * it); limits without age bounds always apply.
+   * The patient's birth date, for age-bound `limits`: the age is taken at each
+   * position's treatment date. When unknown, age-bound limits cannot be evaluated
+   * and are skipped (a note records it); limits without age bounds always apply.
    */
-  patientAge?: number;
+  birthDate?: DateInput | null;
   /**
    * Volume the person's *other* invoices already used up, per category and per
    * window — a cap that spans invoices is otherwise measured against this one
@@ -148,7 +143,8 @@ export interface ErstattungResult {
   eligibleAmount: number;
   byCategory: ErstattungByCategory[];
   /**
-   * Per-position eligible amounts, proportionally distributed from `byCategory`.
+   * Per-position eligible amounts: the category amount distributed proportionally,
+   * with each cap charged only to the positions it covers.
    * Positions blocked by a waiting period receive `eligible_amount = 0`, as do all
    * positions of a category the tariff does not cover.
    * Has the same length and order as {@link ErstattungInput.positions}.
@@ -180,6 +176,31 @@ function scopeInNote(scope: BenefitLimit['scope']): string {
   return label.charAt(0).toLowerCase() + label.slice(1);
 }
 
+/** A position inside {@link computeCategory}, with the date its rules are measured at. */
+interface CategoryPosition {
+  chargedAmount: number;
+  treatmentDate: Date;
+}
+
+/** Completed years at `at`; `undefined` for an unknown (or later) birth date. */
+function ageAt(birthDate: DateInput | null | undefined, at: Date): number | undefined {
+  if (!birthDate) return undefined;
+  const age = differenceInYears(at, toCalendarDate(birthDate));
+  return age >= 0 ? age : undefined;
+}
+
+/** Indices grouped by a numeric key, in ascending key order. */
+function groupIndices(indices: number[], keyOf: (index: number) => number): [number, number[]][] {
+  const groups = new Map<number, number[]>();
+  for (const i of indices) {
+    const key = keyOf(i);
+    const group = groups.get(key);
+    if (group) group.push(i);
+    else groups.set(key, [i]);
+  }
+  return [...groups].sort(([a], [b]) => a - b);
+}
+
 /** Whether an age-bound `limit` applies to the given patient age. */
 function limitAppliesToAge(limit: BenefitLimit, patientAge: number | undefined): boolean {
   if (limit.age_min === undefined && limit.age_max === undefined) return true;
@@ -205,13 +226,19 @@ function annualCap(staffel: AnnualStaffelEntry[], policyYear: number): number | 
 /**
  * Apply the full §8.4 pipeline to one category group. The waiting-period check
  * is handled per-position by {@link computeErstattung} before this is called.
+ *
+ * Tiers and Beihilfe work on the group's total; each cap then binds only the
+ * positions it covers — by age, Leistungsjahr or policy year at their treatment
+ * date — and reduces those proportionally. `shares` is what remains per position
+ * (unrounded), i.e. the weights for distributing the amount in cents.
  */
 function computeCategory(
   category: BenefitCategory,
   chargedAmount: number,
+  positions: CategoryPosition[],
   benefit: IncludedBenefit | undefined,
   input: ErstattungInput,
-): ErstattungByCategory {
+): { result: ErstattungByCategory; shares: number[] } {
   const base = (eligible: number, cappedBy: CappedBy, note?: string): ErstattungByCategory => {
     const eligibleAmount = roundCents(Math.max(0, eligible));
     return {
@@ -238,7 +265,10 @@ function computeCategory(
   // Hilfsmittel-Baustein) yields 0 € and thus stays out of `R_Y`, the Selbstbehalt
   // and the Günstigerprüfung, while the invoice's cost is still recorded in full.
   if (!benefit) {
-    return base(0, null, `keine Tarifregel für „${BENEFIT_CATEGORY_LABELS[category]}"`);
+    return {
+      result: base(0, null, `keine Tarifregel für „${BENEFIT_CATEGORY_LABELS[category]}"`),
+      shares: positions.map(() => 0),
+    };
   }
 
   // 1. Schwellen-Staffel (no tiers ⇒ 100 % base).
@@ -255,59 +285,88 @@ function computeCategory(
     notes.push(`Beihilfe-Restquote ${100 - benefit.beihilfe_satz} %`);
   }
 
+  const all = positions.map((_, i) => i);
+  const shares = positions.map((p) =>
+    chargedAmount > 0 ? (eligible * p.chargedAmount) / chargedAmount : 0,
+  );
+  const sumOf = (indices: number[]) => indices.reduce((sum, i) => sum + shares[i]!, 0);
+
+  /** Cut the shares of `indices` down to `available`; `false` when they already fit. */
+  const cap = (indices: number[], available: number, by: CappedBy): boolean => {
+    const used = sumOf(indices);
+    // Compare in cents: summed shares carry float noise that must not count as a cut.
+    if (roundCents(used) <= available) return false;
+    const factor = available / used;
+    for (const i of indices) shares[i]! *= factor;
+    eligible -= used - available;
+    cappedBy = by;
+    return true;
+  };
+
   // 4. Summengrenzen.
-  if (benefit.limits) {
-    for (const limit of benefit.limits) {
-      if (limit.max_amount === null) continue; // unlimited carve-out
-      if (!limitAppliesToAge(limit, input.patientAge)) {
-        const ageBound = limit.age_min !== undefined || limit.age_max !== undefined;
-        if (ageBound && input.patientAge === undefined) {
-          notes.push('altersabhängige Grenze übersprungen (Alter unbekannt)');
-        }
-        continue;
-      }
-      // behandlung = per case, so this invoice is the only claimant. The jahr and
-      // lebenslang caps are shared with the person's other invoices: subtract what
-      // those already used up in the matching window (issue #370).
+  for (const limit of benefit.limits ?? []) {
+    if (limit.max_amount === null) continue; // unlimited carve-out
+    const ages = positions.map((p) => ageAt(input.birthDate, p.treatmentDate));
+    const covered = all.filter((i) => limitAppliesToAge(limit, ages[i]));
+    const ageBound = limit.age_min !== undefined || limit.age_max !== undefined;
+    if (ageBound && ages.includes(undefined)) {
+      notes.push('altersabhängige Grenze übersprungen (Alter unbekannt)');
+    }
+
+    // A `jahr` cap exists once per Leistungsjahr, the other scopes once per invoice.
+    // behandlung = per case, so this invoice is the only claimant; jahr and lebenslang
+    // are shared with the person's other invoices (issue #370).
+    const perYear = limit.scope === 'jahr';
+    const groups = groupIndices(covered, (i) =>
+      perYear ? leistungsjahrOf(positions[i]!.treatmentDate) : 0,
+    );
+    for (const [year, indices] of groups) {
       const prior =
-        limit.scope === 'behandlung' ? 0 : (input.priorClaims?.[limit.scope]?.[category] ?? 0);
-      const available = limit.max_amount - prior;
-      if (eligible > available) {
-        eligible = available;
-        cappedBy = 'limit';
-        notes.push(
-          prior > 0
-            ? `gedeckelt auf ${roundCents(available)} € (${limit.max_amount} € ${scopeInNote(limit.scope)}, davon ${roundCents(prior)} € bereits verbraucht)`
-            : `gedeckelt auf ${available} € (${scopeInNote(limit.scope)})`,
-        );
-      }
+        (limit.scope === 'jahr'
+          ? input.priorClaims?.jahr?.[year]?.[category]
+          : limit.scope === 'lebenslang'
+            ? input.priorClaims?.lebenslang?.[category]
+            : 0) ?? 0;
+      const available = roundCents(Math.max(0, limit.max_amount - prior));
+      if (!cap(indices, available, 'limit')) continue;
+      const scope = scopeInNote(limit.scope) + (perYear && groups.length > 1 ? ` ${year}` : '');
+      notes.push(
+        prior > 0
+          ? `gedeckelt auf ${available} € (${limit.max_amount} € ${scope}, davon ${roundCents(prior)} € bereits verbraucht)`
+          : `gedeckelt auf ${available} € (${scope})`,
+      );
     }
   }
 
-  // 5. Aufbaujahres-Staffel.
-  if (benefit.annual_staffel && benefit.annual_staffel.length) {
-    // Policy years run from the coverage anniversary, not the calendar year, so
-    // count completed anniversary years (differenceInYears), not year boundaries
-    // crossed (differenceInCalendarYears, which would jump on every 1 January).
-    const policyYear =
-      differenceInYears(toCalendarDate(input.invoiceDate), toCalendarDate(input.coverageStart)) + 1;
-    const cap = annualCap(benefit.annual_staffel, policyYear);
-    if (cap !== null) {
-      const prior = input.priorClaims?.annual_staffel?.[category] ?? 0;
-      const available = cap - prior;
-      if (eligible > available) {
-        eligible = available;
-        cappedBy = 'annual_staffel';
+  // 5. Aufbaujahres-Staffel. Policy years run from the coverage anniversary, not the
+  // calendar year, so count completed anniversary years (differenceInYears), not year
+  // boundaries crossed (differenceInCalendarYears, which would jump on every 1 January).
+  if (benefit.annual_staffel?.length) {
+    const start = toCalendarDate(input.coverageStart);
+    // The cap is cumulative: what this invoice claims in an earlier policy year is used up too.
+    let used = input.priorClaims?.annual_staffel?.[category] ?? 0;
+    for (const [policyYear, indices] of groupIndices(
+      all,
+      (i) => differenceInYears(positions[i]!.treatmentDate, start) + 1,
+    )) {
+      const cumulative = annualCap(benefit.annual_staffel, policyYear);
+      if (
+        cumulative !== null &&
+        cap(indices, roundCents(Math.max(0, cumulative - used)), 'annual_staffel')
+      ) {
         notes.push(
-          prior > 0
-            ? `Aufbaujahr ${policyYear}: kumuliertes Limit ${cap} €, davon ${roundCents(prior)} € bereits verbraucht`
-            : `Aufbaujahr ${policyYear}: kumuliertes Limit ${cap} €`,
+          `Aufbaujahr ${policyYear}: kumuliertes Limit ${cumulative} €` +
+            (used > 0 ? `, davon ${roundCents(used)} € bereits verbraucht` : ''),
         );
       }
+      used += sumOf(indices);
     }
   }
 
-  return base(eligible, cappedBy, notes.length ? notes.join('; ') : undefined);
+  return {
+    result: base(eligible, cappedBy, notes.length ? notes.join('; ') : undefined),
+    shares,
+  };
 }
 
 /**
@@ -315,15 +374,15 @@ function computeCategory(
  * checked invoice positions (architecture §8.4). Positions are grouped by
  * {@link BenefitCategory}; each group runs the five-step pipeline.
  *
- * Per-position waiting-period check: each position's `treatmentDate` (or the
- * fallback `invoiceDate`) is tested against the coverage start. Positions within
+ * Every date-bound rule is measured at the position's `treatmentDate` (or the
+ * fallback `invoiceDate`), never at the invoice date itself. Positions within
  * a waiting period are excluded from their category group before the tier/limit
  * calculation, then receive `eligible_amount = 0` in the `byPosition` result.
  *
  * The returned `eligibleAmount` is the input to the Günstigerprüfung.
  */
 export function computeErstattung(input: ErstattungInput): ErstattungResult {
-  type PositionEntry = { idx: number; chargedAmount: number; waitingBlocked: boolean };
+  type PositionEntry = CategoryPosition & { idx: number; waitingBlocked: boolean };
   const benefitMap = new Map(input.benefits.benefits.map((b) => [b.category, b]));
 
   const byPosition: ErstattungByPosition[] = input.positions.map((_, i) => ({
@@ -336,15 +395,15 @@ export function computeErstattung(input: ErstattungInput): ErstattungResult {
   for (let idx = 0; idx < input.positions.length; idx++) {
     const pos = input.positions[idx]!;
     const benefit = benefitMap.get(pos.category);
-    const checkDate = pos.treatmentDate ?? input.invoiceDate;
+    const treatmentDate = toCalendarDate(pos.treatmentDate ?? input.invoiceDate);
     const waiting = benefit?.waiting_period_months ?? 0;
     let waitingBlocked = false;
     if (waiting > 0) {
       const waitingEnds = addMonths(toCalendarDate(input.coverageStart), waiting);
-      waitingBlocked = isBefore(toCalendarDate(checkDate), waitingEnds);
+      waitingBlocked = isBefore(treatmentDate, waitingEnds);
     }
     const group = categoryGroups.get(pos.category) ?? [];
-    group.push({ idx, chargedAmount: pos.chargedAmount, waitingBlocked });
+    group.push({ idx, chargedAmount: pos.chargedAmount, treatmentDate, waitingBlocked });
     categoryGroups.set(pos.category, group);
   }
 
@@ -368,16 +427,19 @@ export function computeErstattung(input: ErstattungInput): ErstattungResult {
       });
     } else {
       // Run the pipeline on non-blocked positions (waiting period already handled).
-      const catResult = computeCategory(category, eligibleCharged, benefit, input);
+      const { result: catResult, shares } = computeCategory(
+        category,
+        eligibleCharged,
+        eligibleGroup,
+        benefit,
+        input,
+      );
       byCategory.push({ ...catResult, chargedAmount: totalCharged });
 
-      // Distribute eligible amount proportionally to non-blocked positions. The cent
+      // Distribute the eligible amount over the non-blocked positions. The cent
       // residual is corrected so Σ positions === the category amount shown in the UI.
       if (eligibleCharged > 0 && catResult.eligibleAmount > 0) {
-        const parts = distributeCentsProportionally(
-          catResult.eligibleAmount,
-          eligibleGroup.map((entry) => entry.chargedAmount),
-        );
+        const parts = distributeCentsProportionally(catResult.eligibleAmount, shares);
         eligibleGroup.forEach((entry, i) => {
           byPosition[entry.idx]!.eligible_amount = parts[i]!;
         });

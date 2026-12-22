@@ -1791,21 +1791,25 @@ siehe `included_benefits` in §5.5) in den konkret erstattungsfähigen Betrag.
 interface ErstattungPosition {
   category: BenefitCategory;        // benefitCategory aus dem GOÄ-Parser (+ ggf. Kontext-Override)
   chargedAmount: number;            // in Rechnung gestellter Betrag der Position
-  treatmentDate?: Date | string;    // Leistungsdatum; ersetzt invoiceDate in der Wartezeit-Prüfung
+  treatmentDate?: Date | string;    // Leistungsdatum; maßgeblich für alle datumsabhängigen Regeln
 }
 
 interface ErstattungInput {
   positions: ErstattungPosition[];  // aus dem GOÄ-Parser (charged_amount, benefitCategory)
   benefits: IncludedBenefits;       // included_benefits der versicherten Person
-  invoiceDate: Date | string;       // für Wartezeit-/Aufbaujahres-Prüfung (injizierbar)
+  invoiceDate: Date | string;       // nur Ersatz für Positionen ohne treatmentDate
   coverageStart: Date | string;     // Beginn des Versicherungsschutzes der Person (insured_persons.start_date)
-  patientAge?: number;              // Alter am Rechnungsdatum, für altersabhängige limits
+  birthDate?: Date | string | null; // Geburtsdatum, für altersabhängige limits (Alter am Leistungsdatum)
   priorClaims?: PriorClaims;        // je Fenster bereits ausgeschöpfte Volumina der übrigen Rechnungen
 }
 
-// Fenster, über das eine rechnungsübergreifende Grenze gemessen wird
-type PriorClaimWindow = 'jahr' | 'lebenslang' | 'annual_staffel';
-type PriorClaims = Partial<Record<PriorClaimWindow, Partial<Record<BenefitCategory, number>>>>;
+// Verbrauch der übrigen Rechnungen je Fenster, über das eine Grenze gemessen wird
+type CategoryAmounts = Partial<Record<BenefitCategory, number>>;
+interface PriorClaims {
+  jahr?: Partial<Record<number, CategoryAmounts>>; // je Leistungsjahr
+  lebenslang?: CategoryAmounts;
+  annual_staffel?: CategoryAmounts;
+}
 
 interface ErstattungResult {
   eligibleAmount: number;           // R — Summe der erstattungsfähigen Beträge
@@ -1851,9 +1855,16 @@ Erklärung auf der Rechnung, `priorClaims`). Ein gesetzter Wert hat Vorrang; feh
 3. **Beihilfe berücksichtigen** — bei `beihilfe_satz > 0` deckt der Tarif nur die Restquote
    (`100 % − beihilfe_satz`); die Beihilfe trägt den Rest separat.
 4. **Summengrenzen (`limits`) kappen** — pro `behandlung`/`jahr`/`lebenslang` und ggf. Alter;
-   `jahr`/`lebenslang` abzüglich des jeweiligen Fensters aus `priorClaims`.
-5. **Aufbaujahres-Staffel (`annual_staffel`) kappen** — kumuliertes Limit des relevanten
-   Policenjahres abzüglich `priorClaims.annual_staffel`.
+   `jahr`/`lebenslang` abzüglich des jeweiligen Fensters aus `priorClaims`. Ein `jahr`-Limit
+   gilt je Leistungsjahr einzeln, ein altersabhängiges nur für Positionen im Altersbereich.
+5. **Aufbaujahres-Staffel (`annual_staffel`) kappen** — je Policenjahr das kumulierte Limit
+   abzüglich `priorClaims.annual_staffel` und dessen, was dieselbe Rechnung in früheren
+   Policenjahren beansprucht.
+
+**Maßgeblich ist immer das Leistungsdatum** (`treatment_date`) der Position: für Wartezeit,
+Alter, Leistungsjahr und Policenjahr. Das Rechnungsdatum springt nur ein, wenn es fehlt.
+Schwellen-Staffel, Beihilfe und `behandlung`-Limits laufen dagegen über die ganze Rechnung,
+auch über einen Jahreswechsel.
 
 **Rechnungsübergreifende Grenzen (`priorClaims`).** `jahr`-/`lebenslang`-Limits und die
 Aufbaujahres-Staffel laufen über mehrere Rechnungen; ohne Vorbelastung würde jede Rechnung so
@@ -1868,23 +1879,22 @@ Geburtsdatum:
 
 | Fenster | gezählte Positionen | Regel |
 |---|---|---|
-| `jahr` | `treatment_date` im Leistungsjahr der Rechnung | Scope `jahr` |
+| `jahr` | je Leistungsjahr des `treatment_date` | Scope `jahr` |
 | `lebenslang` | gesamte Historie | Scope `lebenslang` |
 | `annual_staffel` | `treatment_date` ab `coverageStart` | kumuliertes Staffel-Limit |
 
 Je Position zählt der realisierte `refund_amount`, sobald der Versicherer erstattet hat
 (`submission = erstattet`), sonst die Schätzung `eligible_amount` — dieselbe Regel wie in
-`aggregateByYear` (§8.5.1). Ungeprüfte Rechnungen (`review = neu`) bleiben außen vor. Das
-`patientAge` altersabhängiger `limits` wird aus `persons.birth_date` zum Rechnungsdatum
-abgeleitet (`patientAgeAt`); ist kein Geburtsdatum hinterlegt, überspringt die Engine diese Grenzen weiterhin
-mit einem Hinweis.
+`aggregateByYear` (§8.5.1). Ungeprüfte Rechnungen (`review = neu`) bleiben außen vor. Ist
+in `persons.birth_date` kein Geburtsdatum hinterlegt, überspringt die Engine altersabhängige
+`limits` mit einem Hinweis.
 
 **Attribution je Position:** Die Engine kappt zwar je Kategorie-Gruppe, muss die erstattungsfähige
 Summe aber **auf die einzelnen Positionen zurückverteilen** (→ `invoice_positions.eligible_amount`),
 weil die Günstigerprüfung pro **Leistungsjahr** aggregiert (§8.5) und Positionen derselben Kategorie
 in unterschiedliche Leistungsjahre fallen können. Verteilungsregel: **anteilig nach
-`charged_amount`** innerhalb der Kategorie. Altersabhängige `limits` werden gegen das Alter
-am **Rechnungsdatum** geprüft, nicht je Position.
+`charged_amount`** innerhalb der Kategorie; eine Grenze aus Schritt 4 oder 5 kürzt nur die
+Positionen, für die sie gilt.
 
 Das Ergebnis (`eligibleAmount` gesamt bzw. je Position) fließt als `erstattungsBetrag` (= $$R$$) in
 die Günstigerprüfung (§8.5/§8.5.6) ein — dort aggregiert pro versicherter Person und Leistungsjahr.
@@ -2396,7 +2406,6 @@ Qualität
 
 | Thema | Stand | Anmerkung |
 |---|---|---|
-| Rechnungsübergreifende Grenzen bei jahresübergreifenden Rechnungen | ⚠️ eingeschränkt | `priorClaims.jahr` wird gegen **ein** Referenz-Leistungsjahr je Rechnung gemessen (das Jahr mit dem größten Betragsanteil); eine Rechnung, deren Positionen über einen Jahreswechsel verteilt sind, verbraucht das Jahreslimit daher nur eines der beiden Jahre (Issue #391) |
 | E2E-Abdeckung | ⚠️ eingeschränkt | nur Chromium (Issue #353); die Baseline arbeitet gegen Mocks, nur das Integrationsprofil (`e2e/integration/**`, #378) gegen ein echtes Backend mit Seed-Szenarien |
 | Barrierefreiheit ohne Screenreader-Test | ⚠️ manuell | `axe` und die Tastatur-Tests laufen in CI; Ansagereihenfolge und Live-Regionen sind nur per NVDA/VoiceOver prüfbar (8.7) |
 | Doku-Prüfung in CI | ⚠️ teilweise | `ci.yml` überspringt Doku-Änderungen bewusst (`paths-ignore`); geprüft werden SPDX-Kopfzeilen und die §-Verweise auf dieses Dokument (`pnpm docs:check`) — Rechtschreibung und externe Links nicht |

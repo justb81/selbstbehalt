@@ -33,11 +33,7 @@
   import { resolveInvoiceBenefitCategories } from '#lib/utils/benefit-category.js';
   import { computeErstattung } from '#lib/utils/erstattungs-engine.js';
   import { refundStatus } from '#lib/utils/position-refund.js';
-  import {
-    aggregatePriorClaims,
-    patientAgeAt,
-    referenceLeistungsjahr,
-  } from '#lib/utils/prior-claims.js';
+  import { aggregatePriorClaims } from '#lib/utils/prior-claims.js';
   import { isNonReimbursable } from '#lib/utils/reimbursability.js';
   import { creditedToDeductible } from '#lib/utils/self-paid.js';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
@@ -137,10 +133,9 @@
       priorClaims: aggregatePriorClaims({
         invoices: allPersonInvoices,
         excludeInvoiceId: inv.id,
-        year: referenceLeistungsjahr(inv.positions, inv.invoice_date),
         coverageStart: insuredPerson.start_date,
       }),
-      patientAge: patientAgeAt(person?.birth_date, inv.invoice_date),
+      birthDate: person?.birth_date,
     });
   });
 

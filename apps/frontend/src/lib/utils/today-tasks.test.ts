@@ -14,6 +14,7 @@ import {
   buildTodayOverview,
   createRadarLookup,
   leadsToSubmission,
+  referenceLeistungsjahr,
   submissionOutlook,
   taskReasons,
   taskTitle,
@@ -391,5 +392,36 @@ describe('submissionOutlook', () => {
       positions: [position({ refund_amount: 500 })],
     });
     expect(outlook([settled])).toBe('ja, Selbstbehalt aufgebraucht');
+  });
+});
+
+describe('referenceLeistungsjahr', () => {
+  it('takes the year carrying the largest share of the billed amount', () => {
+    const year = referenceLeistungsjahr(
+      [
+        { treatment_date: '2025-12-28', charged_amount: 100 },
+        { treatment_date: '2026-01-04', charged_amount: 400 },
+      ],
+      '2026-01-31',
+    );
+    expect(year).toBe(2026);
+  });
+
+  it('prefers the earlier year on a tie', () => {
+    const year = referenceLeistungsjahr(
+      [
+        { treatment_date: '2026-01-04', charged_amount: 100 },
+        { treatment_date: '2025-12-28', charged_amount: 100 },
+      ],
+      '2026-01-31',
+    );
+    expect(year).toBe(2025);
+  });
+
+  it('falls back to the invoice date when no position is dated', () => {
+    expect(
+      referenceLeistungsjahr([{ treatment_date: '', charged_amount: 100 }], '2026-01-31'),
+    ).toBe(2026);
+    expect(referenceLeistungsjahr([], '2024-07-01')).toBe(2024);
   });
 });

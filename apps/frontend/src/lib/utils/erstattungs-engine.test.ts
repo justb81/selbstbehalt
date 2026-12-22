@@ -47,7 +47,7 @@ describe('computeErstattung — Schwellen-Staffel (tiers)', () => {
         positions: [{ category: 'kieferorthopaedie', chargedAmount: 2000 }],
         benefits: KFO_BENEFITS,
         invoiceDate: '2030-06-01',
-        patientAge: 10,
+        birthDate: '2020-01-01',
       }),
     );
     // 500 × 100 % + 1500 × 70 % = 1550
@@ -81,7 +81,7 @@ describe('computeErstattung — Summengrenzen (limits)', () => {
         positions: [{ category: 'kieferorthopaedie', chargedAmount: 5000 }],
         benefits: KFO_BENEFITS,
         invoiceDate: '2030-06-01',
-        patientAge: 10,
+        birthDate: '2020-01-01',
       }),
     );
     // tiers: 500 + 4500 × 70 % = 3650, then capped to the behandlung limit 3000.
@@ -97,7 +97,7 @@ describe('computeErstattung — Summengrenzen (limits)', () => {
       input({
         positions: [{ category: 'heilmittel', chargedAmount: 500 }],
         benefits,
-        priorClaims: { jahr: { heilmittel: 400 } },
+        priorClaims: { jahr: { 2030: { heilmittel: 400 } } },
       }),
     );
     // 600 annual limit − 400 already used = 200 left.
@@ -123,7 +123,7 @@ describe('computeErstattung — Summengrenzen (limits)', () => {
       input({
         positions: [{ category: 'heilmittel', chargedAmount: 500 }],
         benefits,
-        priorClaims: { jahr: { heilmittel: 100 }, lebenslang: { heilmittel: 4900 } },
+        priorClaims: { jahr: { 2030: { heilmittel: 100 } }, lebenslang: { heilmittel: 4900 } },
       }),
     );
     // The lifelong window is the binding one: 5000 − 4900 = 100.
@@ -139,7 +139,7 @@ describe('computeErstattung — Summengrenzen (limits)', () => {
       input({
         positions: [{ category: 'heilmittel', chargedAmount: 900 }],
         benefits,
-        priorClaims: { jahr: { heilmittel: 400 }, lebenslang: { heilmittel: 400 } },
+        priorClaims: { jahr: { 2030: { heilmittel: 400 } }, lebenslang: { heilmittel: 400 } },
       }),
     );
     // A behandlung cap applies per case — earlier invoices do not consume it.
@@ -155,7 +155,7 @@ describe('computeErstattung — Summengrenzen (limits)', () => {
       input({
         positions: [{ category: 'hilfsmittel', chargedAmount: 250 }],
         benefits,
-        priorClaims: { jahr: { hilfsmittel: 400 } },
+        priorClaims: { jahr: { 2030: { hilfsmittel: 400 } } },
       }),
     );
     expect(result.eligibleAmount).toBe(0);
@@ -176,7 +176,7 @@ describe('computeErstattung — Summengrenzen (limits)', () => {
       input({
         positions: [{ category: 'kieferorthopaedie', chargedAmount: 800 }],
         benefits,
-        patientAge: 10,
+        birthDate: '2020-01-01',
       }),
     );
     expect(within.eligibleAmount).toBe(500);
@@ -186,7 +186,7 @@ describe('computeErstattung — Summengrenzen (limits)', () => {
       input({
         positions: [{ category: 'kieferorthopaedie', chargedAmount: 800 }],
         benefits,
-        patientAge: 30,
+        birthDate: '2000-01-01',
       }),
     );
     // Patient out of the age range → the limit does not apply.
@@ -266,7 +266,7 @@ describe('computeErstattung — Aufbaujahres-Staffel (annual_staffel)', () => {
         invoiceDate: '2024-06-01',
         coverageStart: '2024-01-01',
         // The Zahnstaffel accumulates since the coverage start, not per Leistungsjahr.
-        priorClaims: { jahr: { zahnersatz: 800 }, annual_staffel: {} },
+        priorClaims: { jahr: { 2030: { zahnersatz: 800 } }, annual_staffel: {} },
       }),
     );
     expect(result.eligibleAmount).toBe(1000);
@@ -311,7 +311,7 @@ describe('computeErstattung — Wartezeit & Beihilfe', () => {
         benefits: KFO_BENEFITS,
         coverageStart: '2024-01-01',
         invoiceDate: '2024-06-01', // < 2024-01-01 + 8 months
-        patientAge: 10,
+        birthDate: '2020-01-01',
       }),
     );
     expect(result.eligibleAmount).toBe(0);
@@ -463,7 +463,7 @@ describe('computeErstattung — benefit areas the tariff does not cover', () => 
         positions: [{ category: 'kieferorthopaedie', chargedAmount: 1001.91 }],
         benefits: KFO_BENEFITS,
         invoiceDate: '2030-06-01',
-        patientAge: 10,
+        birthDate: '2020-01-01',
       }),
     );
     // 500 × 100 % + 501.91 × 70 % = 851.34 (nicht 1001.91 pauschal)
@@ -513,12 +513,167 @@ describe('computeErstattung — Cent-Verteilung auf Positionen (#409)', () => {
         benefits: KFO_BENEFITS,
         coverageStart: '2024-01-01',
         invoiceDate: '2030-06-01',
-        patientAge: 10,
+        birthDate: '2020-01-01',
       }),
     );
     // Third position inside the 8-month Wartezeit, so only 2000 € run through the tiers:
     // 500 × 100 % + 1500 × 70 % = 1550, split evenly, nothing leaking onto the blocked one.
     expect(result.byCategory[0]?.eligibleAmount).toBe(1550);
     expect(result.byPosition.map((p) => p.eligible_amount)).toEqual([775, 775, 0]);
+  });
+});
+
+describe('computeErstattung — das Behandlungsdatum entscheidet (#639, #391)', () => {
+  const kfo = (chargedAmount: number, treatmentDate: string) => ({
+    category: 'kieferorthopaedie' as const,
+    chargedAmount,
+    treatmentDate,
+  });
+  const amounts = (over: Partial<ErstattungInput>) => {
+    const result = computeErstattung(input(over));
+    return { ...result.byCategory[0]!, parts: result.byPosition.map((p) => p.eligible_amount) };
+  };
+  const underAge: IncludedBenefits = {
+    benefits: [
+      {
+        category: 'kieferorthopaedie',
+        limits: [{ scope: 'behandlung', max_amount: 500, age_max: 17 }],
+      },
+    ],
+  };
+
+  it('takes the age at treatment, not at invoicing', () => {
+    // 18th birthday 2026-03-10, between treatment and invoice.
+    const result = amounts({
+      positions: [kfo(800, '2026-03-05')],
+      benefits: underAge,
+      invoiceDate: '2026-03-20',
+      birthDate: '2008-03-10',
+    });
+    expect(result.eligibleAmount).toBe(500);
+    expect(result.cappedBy).toBe('limit');
+  });
+
+  it('caps only the positions inside the age range', () => {
+    const result = amounts({
+      positions: [kfo(800, '2026-03-05'), kfo(300, '2026-03-15')],
+      benefits: underAge,
+      invoiceDate: '2026-03-20',
+      birthDate: '2008-03-10',
+    });
+    expect(result.eligibleAmount).toBe(800);
+    expect(result.parts).toEqual([500, 300]);
+  });
+
+  it('falls back to the invoice date for an undated position', () => {
+    const result = amounts({
+      positions: [{ category: 'kieferorthopaedie', chargedAmount: 800 }],
+      benefits: underAge,
+      invoiceDate: '2026-03-20',
+      birthDate: '2008-03-10',
+    });
+    expect(result.eligibleAmount).toBe(800);
+  });
+
+  it('skips an age-bound limit for a birth date after the treatment', () => {
+    const result = amounts({
+      positions: [kfo(800, '2026-03-05')],
+      benefits: underAge,
+      birthDate: '2030-01-01',
+    });
+    expect(result.eligibleAmount).toBe(800);
+    expect(result.note).toContain('Alter unbekannt');
+  });
+
+  const yearly: IncludedBenefits = {
+    benefits: [{ category: 'kieferorthopaedie', limits: [{ scope: 'jahr', max_amount: 500 }] }],
+  };
+
+  it('measures each Leistungsjahr against its own yearly limit', () => {
+    const result = amounts({
+      positions: [kfo(400, '2025-12-28'), kfo(400, '2026-01-04')],
+      benefits: yearly,
+    });
+    expect(result.eligibleAmount).toBe(800);
+    expect(result.cappedBy).toBeNull();
+  });
+
+  it('uses up the prior claims of the matching year only and names the year', () => {
+    const result = amounts({
+      positions: [kfo(400, '2025-12-28'), kfo(400, '2026-01-04')],
+      benefits: yearly,
+      priorClaims: { jahr: { 2025: { kieferorthopaedie: 450 } } },
+    });
+    expect(result.eligibleAmount).toBe(450);
+    expect(result.parts).toEqual([50, 400]);
+    expect(result.note).toContain(
+      'gedeckelt auf 50 € (500 € pro Leistungsjahr 2025, davon 450 € bereits verbraucht)',
+    );
+  });
+
+  it('keeps tiers and case limits on the whole invoice across the year change', () => {
+    const result = amounts({
+      positions: [kfo(500, '2025-12-28'), kfo(500, '2026-01-04')],
+      benefits: {
+        benefits: [
+          {
+            category: 'kieferorthopaedie',
+            tiers: [
+              { up_to: 500, pct: 100 },
+              { up_to: null, pct: 60 },
+            ],
+            limits: [{ scope: 'behandlung', max_amount: 700 }],
+          },
+        ],
+      },
+    });
+    // 500 + 300 = 800, then one case limit for both years.
+    expect(result.eligibleAmount).toBe(700);
+    expect(result.parts).toEqual([350, 350]);
+  });
+
+  const staffel: IncludedBenefits = {
+    benefits: [
+      {
+        category: 'kieferorthopaedie',
+        annual_staffel: [
+          { policy_year: 1, cumulative_cap: 1000 },
+          { policy_year: 2, cumulative_cap: 2000 },
+        ],
+      },
+    ],
+  };
+
+  it('takes the policy year at treatment, not at invoicing', () => {
+    const result = amounts({
+      positions: [kfo(1500, '2025-06-20')],
+      benefits: staffel,
+      coverageStart: '2024-07-01',
+      invoiceDate: '2025-07-10',
+    });
+    expect(result.eligibleAmount).toBe(1000);
+    expect(result.note).toContain('Aufbaujahr 1');
+  });
+
+  it('counts an earlier policy year of the same invoice towards the cumulative cap', () => {
+    const result = amounts({
+      positions: [kfo(1500, '2025-07-05'), kfo(1500, '2025-06-20')],
+      benefits: staffel,
+      coverageStart: '2024-07-01',
+      invoiceDate: '2025-07-10',
+    });
+    // Year 1: 1000 of 1500. Year 2: 2000 cumulative − 1000 = 1000 of 1500.
+    expect(result.eligibleAmount).toBe(2000);
+    expect(result.parts).toEqual([1000, 1000]);
+  });
+
+  it('reimburses nothing once other invoices used up more than the limit', () => {
+    const result = amounts({
+      positions: [kfo(400, '2026-01-04')],
+      benefits: yearly,
+      priorClaims: { jahr: { 2026: { kieferorthopaedie: 600 } } },
+    });
+    expect(result.eligibleAmount).toBe(0);
+    expect(result.note).toContain('gedeckelt auf 0 €');
   });
 });
