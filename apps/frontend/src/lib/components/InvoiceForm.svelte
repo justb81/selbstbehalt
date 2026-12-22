@@ -24,7 +24,6 @@
     isNonScheduleCategory,
     roundCents,
     todayIso,
-    type BenefitCategory,
     type InvoicePositionInput,
     type InvoiceWithPositions,
     type ProviderType,
@@ -36,8 +35,7 @@
   } from '@selbstbehalt/medic-invoice-check';
   import { settings } from '#lib/stores/settings.js';
   import { computeErstattung, type ErstattungPosition } from '#lib/utils/erstattungs-engine.js';
-  import { type AuslagenDerivationPosition } from '#lib/utils/auslagen-benefit-category.js';
-  import { resolveBenefitCategory } from '#lib/utils/benefit-category.js';
+  import { resolveInvoiceBenefitCategories } from '#lib/utils/benefit-category.js';
   import {
     aggregatePriorClaims,
     patientAgeAt,
@@ -192,19 +190,11 @@
 
   /**
    * The tariff benefit category resolved and persisted for each position — via the
-   * shared {@link resolveBenefitCategory} helper (fee-table lookup, or Auslagen honorar
-   * dominance for the Sammelpositionen, issue #251). Also fed to the Erstattungs-Engine
-   * and stored on the position so the per-category refund entry can group without a
-   * fee-table re-lookup.
+   * shared {@link resolveInvoiceBenefitCategories} helper. Also fed to the
+   * Erstattungs-Engine and stored on the position so the per-category refund entry can
+   * group without a fee-table re-lookup.
    */
-  const benefitCategories = $derived.by((): BenefitCategory[] => {
-    const honorarPositions: AuslagenDerivationPosition[] = positions.map((p) => ({
-      goaeCategory: p.goae_category,
-      benefitCategory: p.benefit_category,
-      chargedAmount: p.charged_amount,
-    }));
-    return positions.map((p) => resolveBenefitCategory(p, honorarPositions, providerType));
-  });
+  const benefitCategories = $derived(resolveInvoiceBenefitCategories(positions, providerType));
 
   const selectedOption = $derived(insuredOptions.find((o) => o.id === insuredPersonId));
   const selectedInsuredPerson = $derived(selectedOption?.insuredPerson);

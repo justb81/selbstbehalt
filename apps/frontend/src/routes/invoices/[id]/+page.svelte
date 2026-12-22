@@ -29,8 +29,7 @@
     type Person,
   } from '@selbstbehalt/shared';
   import { aggregateByYear } from '#lib/utils/guenstiger-pruefung.js';
-  import { type AuslagenDerivationPosition } from '#lib/utils/auslagen-benefit-category.js';
-  import { resolveBenefitCategory } from '#lib/utils/benefit-category.js';
+  import { resolveInvoiceBenefitCategories } from '#lib/utils/benefit-category.js';
   import { computeErstattung } from '#lib/utils/erstattungs-engine.js';
   import { refundStatus } from '#lib/utils/position-refund.js';
   import {
@@ -120,18 +119,10 @@
   const erstattung = $derived.by(() => {
     if (!invoice || !insuredPerson?.included_benefits || !insuredPerson.start_date) return null;
     const inv = invoice;
-    // Resolve categories exactly as InvoiceForm did when it computed the stored
-    // amounts — including the Auslagen honorar dominance for legacy rows that have no
-    // persisted benefit_category — so the comparison below is apples to apples.
-    const providerType = inv.provider_type ?? 'sonstiges';
-    const honorarPositions: AuslagenDerivationPosition[] = inv.positions.map((pos) => ({
-      goaeCategory: pos.goae_category ?? null,
-      benefitCategory: pos.benefit_category ?? null,
-      chargedAmount: pos.charged_amount,
-    }));
+    const categories = resolveInvoiceBenefitCategories(inv.positions, inv.provider_type);
     return computeErstattung({
-      positions: inv.positions.map((pos) => ({
-        category: resolveBenefitCategory(pos, honorarPositions, providerType),
+      positions: inv.positions.map((pos, i) => ({
+        category: categories[i]!,
         chargedAmount: pos.charged_amount,
         treatmentDate: pos.treatment_date || inv.invoice_date,
       })),

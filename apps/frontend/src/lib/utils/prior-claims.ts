@@ -43,8 +43,7 @@ import {
   type ProviderType,
 } from '@selbstbehalt/shared';
 
-import { type AuslagenDerivationPosition } from './auslagen-benefit-category';
-import { resolveBenefitCategory } from './benefit-category';
+import { resolveInvoiceBenefitCategories } from './benefit-category';
 import type { PriorClaims, PriorClaimWindow } from './erstattungs-engine';
 
 /** What a stored position must expose to be counted towards a cap. */
@@ -61,7 +60,7 @@ export interface PriorClaimsPosition {
 /** What a stored invoice must expose to contribute prior claims. */
 export interface PriorClaimsInvoice {
   id: string;
-  /** Drives the whole-invoice fallback of {@link resolveBenefitCategory} for legacy rows. */
+  /** Drives the whole-invoice fallback of {@link resolveInvoiceBenefitCategories} for legacy rows. */
   provider_type?: ProviderType | null;
   /** Only the review and submission tracks matter here. */
   status: Pick<InvoiceStatus, 'review' | 'submission'>;
@@ -99,22 +98,12 @@ export function aggregatePriorClaims(input: PriorClaimsInput): PriorClaims {
     if (invoice.id === input.excludeInvoiceId) continue;
     if (invoice.status.review === 'neu') continue;
 
-    // Resolve categories exactly as InvoiceForm did when it computed the stored
-    // amounts — including the Auslagen honorar dominance for legacy rows without a
-    // persisted benefit_category — so prior volume lands in the same bucket the cap
-    // is measured in.
-    const providerType = invoice.provider_type ?? 'sonstiges';
-    const honorarPositions: AuslagenDerivationPosition[] = invoice.positions.map((pos) => ({
-      goaeCategory: pos.goae_category ?? null,
-      benefitCategory: pos.benefit_category ?? null,
-      chargedAmount: pos.charged_amount,
-    }));
-
+    const categories = resolveInvoiceBenefitCategories(invoice.positions, invoice.provider_type);
     const reimbursed = invoice.status.submission === 'erstattet';
-    for (const pos of invoice.positions) {
+    for (const [i, pos] of invoice.positions.entries()) {
       const amount = reimbursed ? (pos.refund_amount ?? 0) : (pos.eligible_amount ?? 0);
       if (amount === 0) continue;
-      const category = resolveBenefitCategory(pos, honorarPositions, providerType);
+      const category = categories[i]!;
       const treatment = toCalendarDate(pos.treatment_date);
 
       add(sums.lebenslang, category, amount);

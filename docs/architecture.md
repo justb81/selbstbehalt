@@ -1802,9 +1802,14 @@ sich der Leistungsbereich **pro Position manuell
 korrigieren** (`InvoiceReview` mit `showBenefitCategory`): z. B. eine beim Kieferorthopäden
 miterbrachte Zahnreinigung auf `zahnbehandlung`, während die übrigen Positionen
 `kieferorthopaedie` bleiben. Die gewählte `benefit_category` wird je Position persistiert
-(§5.5) und ist beim erneuten Bearbeiten angeheftet (nicht automatisch neu abgeleitet);
-`resolveBenefitCategory` bevorzugt daher stets einen gesetzten Wert. Berechnungsschritte
-je Kategorie-Gruppe:
+(§5.5) und ist beim erneuten Bearbeiten angeheftet (nicht automatisch neu abgeleitet).
+
+Welchen Leistungsbereich eine Position hat, beantwortet genau ein Helfer,
+`resolveInvoiceBenefitCategories` (`lib/utils/benefit-category.ts`): beim Speichern ebenso wie
+überall, wo gespeicherte Positionen gelesen werden (Erstattungs-Erfassung je Bereich,
+Erklärung auf der Rechnung, `priorClaims`). Ein gesetzter Wert hat Vorrang; fehlt er
+(Positionen aus Import oder API ohne `benefit_category`), folgt die Auslagen-Herleitung
+(unten) und zuletzt der `provider_type`-Default. Berechnungsschritte je Kategorie-Gruppe:
 
 1. **Wartezeit prüfen** — liegt `invoiceDate` vor `coverageStart + waiting_period_months`,
    ist der Betrag nicht erstattungsfähig (`appliedPct = 0`, `cappedBy = 'waiting_period'`).
@@ -1866,9 +1871,8 @@ ist deshalb im Review für **jede** Kategorie umstellbar.
 Materialkosten) und §9-GOZ-`Material-/Laborkosten` sind **kein** pauschaler Auslagenersatz —
 zahntechnische Leistungen erstatten PKV-Tarife quotal (Zahnersatz-/KFO-Quote, Staffeln, Limits).
 Sie durchlaufen daher die normale fünfstufige Pipeline. Da sie keine Ziffer und damit keinen
-Tabellen-Lookup haben, wird ihre `benefit_category` zur Berechnungszeit **deterministisch abgeleitet**
-(transient, nichts persistiert, keine Zusatzeingabe) — analog dazu, wie Ziffern-Positionen ihre
-Kategorie transient aus dem Lookup beziehen. Der reine Helfer `deriveAuslagenBenefitCategory(positions,
+Tabellen-Lookup haben, wird ihre `benefit_category` **deterministisch abgeleitet** (ohne
+Zusatzeingabe), solange die Position keine gespeicherte trägt. Der reine Helfer `deriveAuslagenBenefitCategory(positions,
 feeSchedule, providerType)`:
 
 1. **Betragsgewichtete Dominanz** der Honorar-Positionen derselben Gebührenordnung (§9-GOZ →
