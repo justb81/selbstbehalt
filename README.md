@@ -130,11 +130,11 @@ Tooling is shared from the repo root to stay DRY: a single [`tsconfig.base.json`
 - **pre-commit** — runs [lint-staged](https://github.com/lint-staged/lint-staged): ESLint `--fix` + Prettier on staged files.
 - **commit-msg** — runs [commitlint](https://commitlint.js.org/) against the [Conventional Commits](https://www.conventionalcommits.org/) convention (e.g. `feat:`, `fix:`, `chore:`).
 
-### Continuous integration & branch protection
+### Continuous integration
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push to `main` and every pull request (docs- and asset-only changes are skipped), with a per-ref concurrency group that cancels superseded runs. It executes lint → format check → typecheck → test (with coverage) → build (matrixed over the active Node LTS), plus a separate Playwright E2E job that uploads its report on failure.
 
-`main` should be protected so these checks are **required** before merge. In **Settings → Branches → Branch protection rules** for `main`, enable _Require status checks to pass before merging_ and select **`Lint · Typecheck · Test · Build`** and **`E2E (Playwright)`**.
+Merge a code change only when both jobs, **`Lint · Typecheck · Test · Build`** and **`E2E (Playwright)`**, are green. Docs-only changes need no CI run. Do not mark the two jobs as _required status checks_ on GitHub: they never start for a docs-only pull request, which would then wait for them forever.
 
 ### Dependency hygiene (supply-chain cooldown)
 
