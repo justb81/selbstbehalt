@@ -19,7 +19,7 @@ import {
   type InvoicePosition,
   type InvoiceWithPositions,
 } from '@selbstbehalt/shared';
-import { benefitCategoryForPosition } from './benefit-category';
+import { resolveInvoiceBenefitCategories } from './benefit-category';
 import { distributeRefundByCategory } from './refund-distribution';
 
 /** Which of the two entry modes the form is currently in. */
@@ -80,8 +80,9 @@ export function buildCategoryRows(
   // Plain object accumulator (not a Map) — SvelteMap would be reactive overkill for
   // this transient grouping, and a mutated built-in Map trips svelte/prefer-svelte-reactivity.
   const acc: Partial<Record<BenefitCategory, Acc>> = {};
-  for (const p of invoice.positions) {
-    const category = benefitCategoryForPosition(p, invoice.provider_type);
+  const categories = resolveInvoiceBenefitCategories(invoice.positions, invoice.provider_type);
+  for (const [i, p] of invoice.positions.entries()) {
+    const category = categories[i]!;
     let entry = acc[category];
     if (!entry) {
       entry = { charged: 0, eligible: 0, hasEligible: false, refund: 0 };
@@ -124,10 +125,11 @@ export function refundPositionsPayload(
   const amountByCategory = new Map<BenefitCategory, number>(
     categoryRows.map((r) => [r.category, Number(r.refund_amount) || 0]),
   );
+  const categories = resolveInvoiceBenefitCategories(invoice.positions, invoice.provider_type);
   const distributed = distributeRefundByCategory(
-    invoice.positions.map((p) => ({
+    invoice.positions.map((p, i) => ({
       id: p.id,
-      category: benefitCategoryForPosition(p, invoice.provider_type),
+      category: categories[i]!,
       eligible_amount: p.eligible_amount,
       charged_amount: p.charged_amount,
     })),

@@ -2,78 +2,65 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 
-import type { AuslagenDerivationPosition } from './auslagen-benefit-category';
-import { benefitCategoryForPosition, resolveBenefitCategory } from './benefit-category';
+import { resolveInvoiceBenefitCategories, type BenefitCategoryPosition } from './benefit-category';
 
-describe('resolveBenefitCategory (save time)', () => {
+const pos = (overrides: Partial<BenefitCategoryPosition> = {}): BenefitCategoryPosition => ({
+  goae_category: 'GOZ',
+  benefit_category: null,
+  charged_amount: 100,
+  ...overrides,
+});
+
+describe('resolveInvoiceBenefitCategories', () => {
   it('uses an explicit benefit_category for a fee-schedule position', () => {
     expect(
-      resolveBenefitCategory({ goae_category: 'GOÄ', benefit_category: 'ambulant' }, [], 'arzt'),
-    ).toBe('ambulant');
+      resolveInvoiceBenefitCategories(
+        [pos({ goae_category: 'GOÄ', benefit_category: 'ambulant' })],
+        'arzt',
+      ),
+    ).toEqual(['ambulant']);
   });
 
   it('an explicit benefit_category (manual override) wins over the Auslagen derivation', () => {
-    const honorar: AuslagenDerivationPosition[] = [
-      { goaeCategory: 'GOZ', benefitCategory: 'kieferorthopaedie', chargedAmount: 300 },
-    ];
     expect(
-      resolveBenefitCategory(
-        { goae_category: 'Material-/Laborkosten', benefit_category: 'zahnbehandlung' },
-        honorar,
+      resolveInvoiceBenefitCategories(
+        [
+          pos({ benefit_category: 'kieferorthopaedie', charged_amount: 300 }),
+          pos({ goae_category: 'Material-/Laborkosten', benefit_category: 'zahnbehandlung' }),
+        ],
         'kieferorthopaede',
       ),
-    ).toBe('zahnbehandlung');
+    ).toEqual(['kieferorthopaedie', 'zahnbehandlung']);
   });
 
   it('falls back to the provider default when a fee-schedule position has no category', () => {
-    expect(
-      resolveBenefitCategory({ goae_category: 'GOZ', benefit_category: null }, [], 'zahnarzt'),
-    ).toBe('zahnbehandlung');
-    expect(
-      resolveBenefitCategory({ goae_category: 'GOÄ', benefit_category: null }, [], 'sonstiges'),
-    ).toBe('sonstiges');
+    expect(resolveInvoiceBenefitCategories([pos()], 'zahnarzt')).toEqual(['zahnbehandlung']);
+    expect(resolveInvoiceBenefitCategories([pos()], 'kieferorthopaede')).toEqual([
+      'kieferorthopaedie',
+    ]);
+  });
+
+  it('falls back to sonstiges when no mapped provider type is known', () => {
+    expect(resolveInvoiceBenefitCategories([pos()], 'sonstiges')).toEqual(['sonstiges']);
+    expect(resolveInvoiceBenefitCategories([pos()], null)).toEqual(['sonstiges']);
   });
 
   it('derives Material-/Laborkosten from GOZ honorar dominance', () => {
-    const honorar: AuslagenDerivationPosition[] = [
-      { goaeCategory: 'GOZ', benefitCategory: 'kieferorthopaedie', chargedAmount: 300 },
-      { goaeCategory: 'GOZ', benefitCategory: 'zahnbehandlung', chargedAmount: 100 },
-    ];
     expect(
-      resolveBenefitCategory(
-        { goae_category: 'Material-/Laborkosten', benefit_category: null },
-        honorar,
-        'kieferorthopaede',
+      resolveInvoiceBenefitCategories(
+        [
+          pos({ benefit_category: 'kieferorthopaedie', charged_amount: 300 }),
+          pos({ benefit_category: 'zahnbehandlung', charged_amount: 100 }),
+          pos({ goae_category: 'Material-/Laborkosten' }),
+        ],
+        'zahnarzt',
       ),
-    ).toBe('kieferorthopaedie');
+    ).toEqual(['kieferorthopaedie', 'zahnbehandlung', 'kieferorthopaedie']);
   });
 
   it('derives Auslagenersatz from GOÄ honorar, falling back to provider type on no honorar', () => {
     expect(
-      resolveBenefitCategory(
-        { goae_category: 'Auslagenersatz', benefit_category: null },
-        [],
-        'arzt',
-      ),
-    ).toBe('ambulant');
-  });
-});
-
-describe('benefitCategoryForPosition (refund time)', () => {
-  it('uses the persisted benefit_category', () => {
-    expect(benefitCategoryForPosition({ benefit_category: 'zahnersatz' }, 'zahnarzt')).toBe(
-      'zahnersatz',
-    );
-  });
-
-  it('falls back to the provider-type mapping for legacy rows without a category', () => {
-    expect(benefitCategoryForPosition({ benefit_category: null }, 'kieferorthopaede')).toBe(
-      'kieferorthopaedie',
-    );
-  });
-
-  it('falls back to sonstiges when neither category nor a mapped provider type is known', () => {
-    expect(benefitCategoryForPosition({ benefit_category: null }, 'sonstiges')).toBe('sonstiges');
-    expect(benefitCategoryForPosition({ benefit_category: null }, null)).toBe('sonstiges');
+      resolveInvoiceBenefitCategories([pos({ goae_category: 'Auslagenersatz' })], 'arzt'),
+    ).toEqual(['ambulant']);
   });
 });

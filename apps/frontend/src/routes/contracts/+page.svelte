@@ -8,7 +8,7 @@
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import { api } from '#lib/api/index.js';
-  import type { Contract } from '#lib/api/resources.js';
+  import type { Contract } from '@selbstbehalt/shared';
   import ContractCard from '#lib/components/ContractCard.svelte';
   import LoadingState from '#lib/components/LoadingState.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';
@@ -64,7 +64,7 @@
   {#if loading}
     <LoadingState label="Verträge werden geladen …" />
   {:else if error}
-    <ErrorState title="Fehler beim Laden" message={error} onRetry={load} />
+    <ErrorState message={error} onRetry={load} />
   {:else if contracts.length === 0}
     <EmptyState message="Noch keine Verträge angelegt.">
       {#snippet action()}

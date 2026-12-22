@@ -26,7 +26,7 @@
   } = $props();
 
   const heading = $derived(
-    title ?? (variant === 'warning' ? 'Teilweise geladen' : 'Etwas ist schiefgelaufen'),
+    title ?? (variant === 'warning' ? 'Teilweise geladen' : 'Fehler beim Laden'),
   );
 </script>
 

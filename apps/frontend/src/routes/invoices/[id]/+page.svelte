@@ -6,6 +6,8 @@
   and the full status-workflow card (InvoiceStatusFlow).
 -->
 <script lang="ts">
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import { destructiveOutlineClass } from '#lib/utils/variant-classes.js';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -25,10 +27,10 @@
     type InsuredPerson,
     type InvoiceWithPositions,
     type Person,
+    leistungsjahrOf,
   } from '@selbstbehalt/shared';
-  import { aggregateByYear } from '#lib/utils/guenstiger-pruefung.js';
-  import { type AuslagenDerivationPosition } from '#lib/utils/auslagen-benefit-category.js';
-  import { resolveBenefitCategory } from '#lib/utils/benefit-category.js';
+  import { aggregateByYear, isStreakBroken } from '#lib/utils/guenstiger-pruefung.js';
+  import { resolveInvoiceBenefitCategories } from '#lib/utils/benefit-category.js';
   import { computeErstattung } from '#lib/utils/erstattungs-engine.js';
   import { refundStatus } from '#lib/utils/position-refund.js';
   import {
@@ -39,26 +41,18 @@
   import { isNonReimbursable } from '#lib/utils/reimbursability.js';
   import { creditedToDeductible } from '#lib/utils/self-paid.js';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
-  import { resolvePaymentReminderLeadDays, settings } from '#lib/stores/settings.js';
+  import { settings } from '#lib/stores/settings.js';
   import InvoiceBadge from '#lib/components/InvoiceBadge.svelte';
   import PaymentDueBadge from '#lib/components/PaymentDueBadge.svelte';
   import InvoiceStatusFlow from '#lib/components/InvoiceStatusFlow.svelte';
-  import GCPContributionCard from '#lib/components/GCPContributionCard.svelte';
+  import GCPContributionCard, {
+    type YearContribution,
+  } from '#lib/components/GCPContributionCard.svelte';
   import LoadingState from '#lib/components/LoadingState.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';
   import { Button } from '@selbstbehalt/ui/button';
   import { Card, CardContent, CardDescription, CardHeader } from '@selbstbehalt/ui/card';
-  import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
-  import {
-    AlertDialogRoot,
-    AlertDialogContent,
-    AlertDialogHeader,
-    AlertDialogFooter,
-    AlertDialogTitle,
-    AlertDialogDescription,
-    AlertDialogAction,
-    AlertDialogCancel,
-  } from '#lib/components/ui/alert-dialog/index.js';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import { Separator } from '@selbstbehalt/ui/separator';
   import {
     HoverCard,
@@ -105,6 +99,10 @@
     }
   }
 
+  // A constant, because the ASCII closing quote cannot sit inside an attribute value.
+  const UNREVIEWED_HINT =
+    'Rechnung im Status „neu" — Günstigerprüfung erst nach Prüfung der Positionen möglich.';
+
   onMount(load);
 
   // Feed the real provider name into the global breadcrumb once it has loaded.
@@ -124,18 +122,10 @@
   const erstattung = $derived.by(() => {
     if (!invoice || !insuredPerson?.included_benefits || !insuredPerson.start_date) return null;
     const inv = invoice;
-    // Resolve categories exactly as InvoiceForm did when it computed the stored
-    // amounts — including the Auslagen honorar dominance for legacy rows that have no
-    // persisted benefit_category — so the comparison below is apples to apples.
-    const providerType = inv.provider_type ?? 'sonstiges';
-    const honorarPositions: AuslagenDerivationPosition[] = inv.positions.map((pos) => ({
-      goaeCategory: pos.goae_category ?? null,
-      benefitCategory: pos.benefit_category ?? null,
-      chargedAmount: pos.charged_amount,
-    }));
+    const categories = resolveInvoiceBenefitCategories(inv.positions, inv.provider_type);
     return computeErstattung({
-      positions: inv.positions.map((pos) => ({
-        category: resolveBenefitCategory(pos, honorarPositions, providerType),
+      positions: inv.positions.map((pos, i) => ({
+        category: categories[i]!,
         chargedAmount: pos.charged_amount,
         treatmentDate: pos.treatment_date || inv.invoice_date,
       })),
@@ -178,29 +168,17 @@
   // Contribution of this invoice's positions per service year
   // ---------------------------------------------------------------------------
 
-  interface YearContribution {
-    year: number;
-    amount: number;
-    totalR_Y: number;
-    selbstbehalt: number;
-    alreadyBroken: boolean;
-  }
-
   const contributions = $derived.by((): YearContribution[] => {
     if (!invoice || !insuredPerson || invoice.status.review === 'neu') return [];
 
     // Aggregate R_Y over all invoices of this person.
-    const allAggregates = new Map(
-      aggregateByYear(
-        allPersonInvoices.map((inv) => ({ status: inv.status, positions: inv.positions })),
-      ).map((a) => [a.year, a]),
-    );
+    const allAggregates = new Map(aggregateByYear(allPersonInvoices).map((a) => [a.year, a]));
 
     // Aggregate this invoice's positions by service year.
     const byYear = new SvelteMap<number, number>();
     for (const pos of invoice.positions) {
       if (!pos.treatment_date) continue;
-      const year = parseInt(pos.treatment_date.substring(0, 4), 10);
+      const year = leistungsjahrOf(pos.treatment_date);
       const amount =
         invoice.status.submission === 'erstattet'
           ? (pos.refund_amount ?? 0)
@@ -219,8 +197,7 @@
           amount: roundCents(amount),
           totalR_Y: agg?.R_Y ?? roundCents(amount),
           selbstbehalt,
-          // Broken only once realised reimbursements exceed the deductible.
-          alreadyBroken: (agg?.alreadyReimbursed ?? 0) > selbstbehalt,
+          alreadyBroken: isStreakBroken(agg?.alreadyReimbursed ?? 0, selbstbehalt),
         };
       });
   });
@@ -257,7 +234,7 @@
   {#if loading}
     <LoadingState label="Rechnungsdaten werden geladen …" />
   {:else if loadError}
-    <ErrorState title="Fehler" message={loadError} onRetry={load} />
+    <ErrorState message={loadError} onRetry={load} />
   {:else if invoice}
     <!-- Header: date, number, badge and quick-access buttons -->
     <div class="flex items-start justify-between gap-4 flex-wrap">
@@ -278,11 +255,7 @@
             ? 'nicht_erstattungsfaehig'
             : invoice.status.submission}
         />
-        <PaymentDueBadge
-          {invoice}
-          leadDays={resolvePaymentReminderLeadDays($settings)}
-          termDays={$settings.defaultPaymentTermDays}
-        />
+        <PaymentDueBadge {invoice} />
       </div>
       <div class="flex gap-2 flex-wrap items-start">
         {#if invoice.status.payment === 'offen' && invoice.status.submission === 'nicht_eingereicht'}
@@ -297,7 +270,7 @@
         <Button
           variant="outline"
           size="sm"
-          class="border-destructive text-destructive hover:bg-destructive/10"
+          class={destructiveOutlineClass}
           onclick={() => {
             confirmDeleteInvoice = true;
           }}
@@ -308,36 +281,17 @@
     </div>
 
     <!-- Delete confirmation -->
-    <AlertDialogRoot
+    <ConfirmDialog
       bind:open={confirmDeleteInvoice}
-      onOpenChange={(open) => {
-        if (!open) deleteError = null;
-      }}
+      bind:error={deleteError}
+      title="Rechnung löschen?"
+      busy={deletingInvoice}
+      onConfirm={deleteInvoice}
     >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Rechnung löschen?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Rechnung von <strong>{invoice.provider_name}</strong> wirklich löschen?
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {#if deleteError}
-          <Alert variant="destructive">
-            <AlertDescription>{deleteError}</AlertDescription>
-          </Alert>
-        {/if}
-        <AlertDialogFooter>
-          <AlertDialogCancel>Abbrechen</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onclick={deleteInvoice}
-            disabled={deletingInvoice}
-          >
-            {deletingInvoice ? 'Wird gelöscht …' : 'Ja, löschen'}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialogRoot>
+      {#snippet description()}
+        Rechnung von <strong>{invoice?.provider_name}</strong> wirklich löschen?
+      {/snippet}
+    </ConfirmDialog>
 
     <!-- Summary cards -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -419,17 +373,12 @@
         insuredLabel={insuredPersonLabel(insuredPerson)}
       />
     {:else if invoice.status.review === 'neu'}
-      <div
-        class="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground"
-      >
-        Rechnung im Status „neu" — Günstigerprüfung erst nach Prüfung der Positionen möglich.
-      </div>
+      <EmptyState bordered message={UNREVIEWED_HINT} />
     {:else if invoice.positions.every((p) => !p.treatment_date)}
-      <div
-        class="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground"
-      >
-        Kein Leistungsdatum in den Positionen — Günstigerprüfung nicht möglich.
-      </div>
+      <EmptyState
+        bordered
+        message="Kein Leistungsdatum in den Positionen — Günstigerprüfung nicht möglich."
+      />
     {/if}
 
     <!-- Positions -->

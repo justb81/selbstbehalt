@@ -13,6 +13,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { breadcrumbEntity, type BreadcrumbEntity } from '#lib/stores/breadcrumb.js';
+  import { overflowItems, primaryItems } from '#lib/nav-items.js';
   import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 
   // Kit 3 dropped `base`; derive it from the resolved root ("/" → "", "/x/" → "/x").
@@ -26,13 +27,13 @@
   // `newLabel` is optional and only set for sections that actually have a
   // `/new` route — `insured` has none (versicherte Personen are created inside
   // `contracts/[id]`), so it carries no label to go stale (issue #461).
-  type SectionMeta = { label: string; entityFallback: string; newLabel?: string };
+  type SectionMeta = { entityFallback: string; newLabel?: string };
 
   const sectionMeta: Record<string, SectionMeta> = {
-    invoices: { label: 'Rechnungen', entityFallback: 'Rechnung', newLabel: 'Neue Rechnung' },
-    contracts: { label: 'Verträge', entityFallback: 'Vertrag', newLabel: 'Neuer Vertrag' },
-    persons: { label: 'Personen', entityFallback: 'Person', newLabel: 'Neue Person' },
-    insured: { label: 'Versicherte', entityFallback: 'Versicherte Person' },
+    invoices: { entityFallback: 'Rechnung', newLabel: 'Neue Rechnung' },
+    contracts: { entityFallback: 'Vertrag', newLabel: 'Neuer Vertrag' },
+    persons: { entityFallback: 'Person', newLabel: 'Neue Person' },
+    insured: { entityFallback: 'Versicherte Person' },
   };
 
   const actionLabels: Record<string, string> = {
@@ -49,9 +50,10 @@
     const action = parts[2]; // string | undefined
 
     const meta = sectionMeta[section];
-    if (!meta) return [];
+    const item = [...primaryItems, ...overflowItems].find((i) => i.href === `/${section}`);
+    if (!meta || !item) return [];
 
-    const crumbs: Crumb[] = [{ label: meta.label, href: `/${section}` }];
+    const crumbs: Crumb[] = [{ label: item.label, href: item.href }];
 
     if (id === 'new') {
       // Without a `newLabel` the section has no `/new` route: fall through and

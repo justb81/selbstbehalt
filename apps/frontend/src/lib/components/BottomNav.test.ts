@@ -47,7 +47,7 @@ describe('BottomNav', () => {
   });
 
   it('marks Rechnungen active for invoice sub-routes', () => {
-    nav.pathname = '/invoices/scan';
+    nav.pathname = '/invoices/new';
     render(BottomNav);
     expect(screen.getByRole('link', { name: 'Rechnungen' })).toHaveAttribute(
       'aria-current',

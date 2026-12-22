@@ -7,7 +7,7 @@ import { calculateBRELadderNPV } from './guenstiger-pruefung.js';
 import {
   ampelPriority,
   computeSelbstbehaltRadar,
-  currentLeistungsjahr,
+  radarForPerson,
   type SBRadarInput,
   type SBRadarState,
 } from './selbstbehalt-radar.js';
@@ -59,22 +59,6 @@ const FIXTURE_NPV = calculateBRELadderNPV({
   payoutMonth: 7,
   asOf: '2024-07-01',
 }).npv;
-
-// ---------------------------------------------------------------------------
-// currentLeistungsjahr
-// ---------------------------------------------------------------------------
-
-describe('currentLeistungsjahr', () => {
-  it('returns the calendar year of the injected asOf', () => {
-    expect(currentLeistungsjahr('2026-03-15')).toBe(2026);
-    expect(currentLeistungsjahr('2024-12-31')).toBe(2024);
-  });
-
-  it('parses YYYY-MM-DD as a calendar date (no UTC drift)', () => {
-    // 2025-01-01 must stay 2025 regardless of the runner timezone.
-    expect(currentLeistungsjahr('2025-01-01')).toBe(2025);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // The four Ampel states
@@ -238,5 +222,35 @@ describe('ampelPriority', () => {
     expect(sorted[0]).toBe('ueber_schwelle');
     expect(sorted[1]).toBe('sb_erreicht_unter_schwelle');
     expect(sorted.slice(2)).toEqual(expect.arrayContaining(['unter_sb', 'bereits_gebrochen']));
+  });
+});
+
+describe('radarForPerson', () => {
+  it('takes the tariff from the person and the forecast parameters from the settings', () => {
+    const base = radarInput({ discountRate: 0.05, claimFreeProbability: 0.5 });
+    const radar = radarForPerson(
+      {
+        self_retention: base.selbstbehalt,
+        bre_structure: base.breStructure ?? undefined,
+        monthly_premium: base.monthlyPremium,
+      },
+      { R_Y: base.R_Y, alreadyReimbursed: base.alreadyReimbursed },
+      base.year,
+      { discountRate: 0.05, claimFreeProbability: 0.5 },
+      base.asOf,
+    );
+    expect(radar).toEqual(computeSelbstbehaltRadar(base));
+  });
+
+  it('reports no engine verdict for a person without a BRE ladder', () => {
+    const radar = radarForPerson(
+      { self_retention: 500, bre_structure: undefined, monthly_premium: 400 },
+      { R_Y: 100, alreadyReimbursed: 0 },
+      2024,
+      {},
+      '2024-07-01',
+    );
+    expect(radar.gcp).toBeNull();
+    expect(radar.state).toBe('unter_sb');
   });
 });

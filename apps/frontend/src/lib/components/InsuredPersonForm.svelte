@@ -17,6 +17,8 @@
   import { onMount, tick } from 'svelte';
   import { api, ApiError } from '#lib/api/index.js';
   import {
+    BRE_UNIT_LABELS,
+    personLabel,
     type BRELevel,
     type BREStructure,
     type IncludedBenefits,
@@ -28,13 +30,7 @@
   import { Card, CardContent, CardHeader, CardTitle } from '@selbstbehalt/ui/card';
   import { Input } from '@selbstbehalt/ui/input';
   import { Label } from '@selbstbehalt/ui/label';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@selbstbehalt/ui/select';
+  import OptionSelect from '#lib/components/OptionSelect.svelte';
   import { Textarea } from '@selbstbehalt/ui/textarea';
   import { Checkbox } from '#lib/components/ui/checkbox/index.js';
   import IncludedBenefitsEditor from './IncludedBenefitsEditor.svelte';
@@ -112,7 +108,7 @@
     void tick().then(() => personTrigger?.focus());
   });
 
-  const personOptions = $derived(persons.map((p) => ({ value: p.id, label: p.name })));
+  const personOptions = $derived(persons.map((p) => ({ value: p.id, label: personLabel(p) })));
 
   const BRE_COLUMNS: RepeaterColumn[] = [
     { key: 'years', label: 'Leistungsfreie Jahre' },
@@ -120,10 +116,10 @@
     { key: 'refund', label: 'Rückerstattung' },
   ];
 
-  const BRE_UNIT_LABELS: Record<BreLevelForm['unit'], string> = {
-    pct: '% × Monate',
-    eur: 'Fixer €-Betrag',
-  };
+  const BRE_UNIT_ITEMS = (['pct', 'eur'] as const).map((unit) => ({
+    value: unit,
+    label: BRE_UNIT_LABELS[unit],
+  }));
 
   function addBreLevel() {
     const last = breLevels[breLevels.length - 1]?.claim_free_years ?? 0;
@@ -212,23 +208,16 @@
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div class="space-y-1">
           <Label for="ip-person">Person <span class="text-destructive">*</span></Label>
-          <Select
-            type="single"
+          <OptionSelect
+            id="ip-person"
             value={personId}
-            onValueChange={(v: string) => {
+            onValueChange={(v) => {
               if (v) personId = v;
             }}
             items={personOptions}
-          >
-            <SelectTrigger id="ip-person" class="w-full" bind:ref={personTrigger}>
-              <SelectValue placeholder="Bitte wählen …" />
-            </SelectTrigger>
-            <SelectContent>
-              {#each persons as person (person.id)}
-                <SelectItem value={person.id} label={person.name} />
-              {/each}
-            </SelectContent>
-          </Select>
+            placeholder="Bitte wählen …"
+            bind:ref={personTrigger}
+          />
         </div>
 
         <div class="space-y-1">
@@ -333,25 +322,14 @@
                     aria-labelledby={headerId}
                   />
                 {:else if column.key === 'unit'}
-                  <Select
-                    type="single"
+                  <OptionSelect
+                    aria-labelledby={headerId}
                     value={row.unit}
-                    onValueChange={(v: string) => {
+                    onValueChange={(v) => {
                       if (v) row.unit = v as BreLevelForm['unit'];
                     }}
-                    items={(['pct', 'eur'] as const).map((u) => ({
-                      value: u,
-                      label: BRE_UNIT_LABELS[u],
-                    }))}
-                  >
-                    <SelectTrigger class="w-full" aria-labelledby={headerId}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="pct" label={BRE_UNIT_LABELS.pct} />
-                      <SelectItem value="eur" label={BRE_UNIT_LABELS.eur} />
-                    </SelectContent>
-                  </Select>
+                    items={BRE_UNIT_ITEMS}
+                  />
                 {:else if row.unit === 'pct'}
                   <span class="flex min-w-0 items-center gap-1">
                     <Input

@@ -15,48 +15,27 @@ import {
   invoiceWithPositionsSchema,
   personSchema,
   positionYearRollupSchema,
-  reductionRollupSchema,
   submissionSchema,
-  validationRollupSchema,
   yearStatsSchema,
-  type BREHistory,
-  type Contract,
   type ContractCreate,
   type ContractUpdate,
-  type HealthBody,
-  type ImportResult,
-  type InsuredPerson,
   type InsuredPersonCreate,
   type InsuredPersonUpdate,
-  type Invoice,
   type InvoiceCreatePayload,
   type InvoiceClarificationChange,
   type InvoicePaymentChange,
   type InvoiceRefundPayload,
   type InvoiceReviewChange,
   type InvoiceRevert,
-  type InvoiceStatusEvent,
   type InvoiceUpdatePayload,
-  type InvoiceWithPositions,
-  type Person,
   type PersonCreate,
   type PersonUpdate,
-  type PositionYearRollup,
-  type ReductionGroupBy,
-  type ReductionRollup,
-  type Submission,
   type SubmissionInput,
   type SubmissionUpdate,
-  type ValidationRollup,
-  type YearStats,
 } from '@selbstbehalt/shared';
 import { z } from 'zod';
 
 import type { ApiRequester, QueryValue } from './client.js';
-
-/** Re-exported from `@selbstbehalt/shared` so callers keep a stable import. */
-export const healthSchema = healthBodySchema;
-export type Health = HealthBody;
 
 /** Create payload for the nested endpoint — the contract comes from the path. */
 export type InsuredPersonCreateBody = Omit<InsuredPersonCreate, 'contract_id'>;
@@ -71,7 +50,7 @@ const id = (value: string): string => encodeURIComponent(value);
 
 /** Build the resource-method namespaces bound to a requester. */
 export function createResources(request: ApiRequester) {
-  const health = () => request('/api/health', { schema: healthSchema });
+  const health = () => request('/api/health', { schema: healthBodySchema });
 
   const persons = {
     list: () => request('/api/persons', { schema: personListSchema }),
@@ -203,35 +182,7 @@ export function createResources(request: ApiRequester) {
       request(`/api/stats/bre/${id(insuredPersonId)}`, { schema: breHistorySchema }),
     positions: (insuredPersonId: string) =>
       request(`/api/stats/positions/${id(insuredPersonId)}`, { schema: positionYearRollupSchema }),
-    reductions: (groupBy: ReductionGroupBy) =>
-      request('/api/stats/reductions', {
-        query: { group_by: groupBy },
-        schema: reductionRollupSchema,
-      }),
-    validations: () => request('/api/stats/validations', { schema: validationRollupSchema }),
   };
 
   return { health, persons, contracts, insured, invoices, stats };
 }
-
-export type Resources = ReturnType<typeof createResources>;
-export type {
-  BREHistory,
-  Contract,
-  ImportResult,
-  InsuredPerson,
-  Invoice,
-  InvoiceClarificationChange,
-  InvoicePaymentChange,
-  InvoiceRefundPayload,
-  InvoiceReviewChange,
-  InvoiceStatusEvent,
-  InvoiceWithPositions,
-  Person,
-  PositionYearRollup,
-  ReductionGroupBy,
-  ReductionRollup,
-  Submission,
-  ValidationRollup,
-  YearStats,
-};

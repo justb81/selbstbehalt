@@ -6,6 +6,7 @@
   BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr und Rechnungsliste.
 -->
 <script lang="ts">
+  import EmptyState from '#lib/components/EmptyState.svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
@@ -18,15 +19,16 @@
     type InsuredPerson,
     type InvoiceWithPositions,
     type Person,
+    leistungsjahrOf,
   } from '@selbstbehalt/shared';
   import { settings } from '#lib/stores/settings.js';
   import {
     aggregateByYear,
     calculateGCP,
     type GCP_Result,
+    isStreakBroken,
   } from '#lib/utils/guenstiger-pruefung.js';
-  import { currentLeistungsjahr } from '#lib/utils/selbstbehalt-radar.js';
-  import { createRadarLookup } from '#lib/utils/today-tasks.js';
+  import { radarForPerson } from '#lib/utils/selbstbehalt-radar.js';
   import BRETracker from '#lib/components/BRETracker.svelte';
   import SelbstbehaltRadar from '#lib/components/SelbstbehaltRadar.svelte';
   import GCPCard from '#lib/components/GCPCard.svelte';
@@ -105,41 +107,42 @@
     gcp: GCP_Result | null;
   }
 
-  // Positions rolled up per Leistungsjahr (architecture §8.5.1).
-  const aggregates = $derived(
-    insuredPerson
-      ? aggregateByYear(invoices.map((inv) => ({ status: inv.status, positions: inv.positions })))
-      : [],
-  );
+  // Positions rolled up per Leistungsjahr (architecture §8.5.1) — the single source shared
+  // by the per-year verdicts and the current-year radar (no double aggregation).
+  const aggregates = $derived(insuredPerson ? aggregateByYear(invoices) : []);
 
   // Forward-looking Selbstbehalt/Einreich-Ampel for the current Leistungsjahr (#234).
-  const currentRadar = $derived(
-    insuredPerson
-      ? createRadarLookup([insuredPerson], invoices, {
-          discountRate: $settings.discountRate,
-          claimFreeProbability: $settings.claimFreeProbability,
-        })(insuredPerson.id, currentLeistungsjahr())
-      : null,
-  );
+  const asOf = new Date();
+  const currentRadar = $derived.by(() => {
+    if (!insuredPerson) return null;
+    const year = leistungsjahrOf(asOf);
+    const agg = aggregates.find((a) => a.year === year);
+    return radarForPerson(
+      insuredPerson,
+      { R_Y: agg?.R_Y ?? 0, alreadyReimbursed: agg?.alreadyReimbursed ?? 0 },
+      year,
+      $settings,
+      asOf,
+    );
+  });
 
   const yearVerdicts = $derived.by(() => {
     if (!insuredPerson || aggregates.length === 0) return [];
     const sorted = aggregates.toSorted((a, b) => b.year - a.year); // most recent first
 
-    // The streak is broken only once realised reimbursements exceed the deductible.
     const selbstbehalt = insuredPerson.self_retention;
 
     if (!insuredPerson.bre_structure) {
       return sorted.map(({ year, R_Y, alreadyReimbursed }): YearVerdict => ({
         year,
         R_Y,
-        alreadyBroken: alreadyReimbursed > selbstbehalt,
+        alreadyBroken: isStreakBroken(alreadyReimbursed, selbstbehalt),
         gcp: null,
       }));
     }
 
     return sorted.map(({ year, R_Y, alreadyReimbursed }): YearVerdict => {
-      const alreadyBroken = alreadyReimbursed > selbstbehalt;
+      const alreadyBroken = isStreakBroken(alreadyReimbursed, selbstbehalt);
       try {
         const gcp = calculateGCP({
           year,
@@ -169,7 +172,7 @@
   {#if loading}
     <LoadingState label="Daten werden geladen …" />
   {:else if loadError}
-    <ErrorState title="Fehler" message={loadError} onRetry={load} />
+    <ErrorState message={loadError} onRetry={load} />
   {:else if insuredPerson}
     <!-- Header -->
     <h1 class="text-2xl font-bold tracking-tight">{insuredPersonLabel(insuredPerson)}</h1>
@@ -270,27 +273,26 @@
             {#if verdict.gcp}
               <GCPCard result={verdict.gcp} />
             {:else if !insuredPerson.bre_structure}
-              <div
-                class="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground"
+              {@const contractId = insuredPerson.contract_id}
+              <EmptyState
+                bordered
+                message="Keine BRE-Staffel konfiguriert — Günstigerprüfung nicht möglich."
               >
-                Keine BRE-Staffel konfiguriert — Günstigerprüfung nicht möglich.
-                <a
-                  href={resolve('/contracts/[id]', { id: insuredPerson.contract_id })}
-                  class="ml-1 underline"
-                >
-                  Im Vertrag konfigurieren.
-                </a>
-              </div>
+                {#snippet action()}
+                  <a href={resolve('/contracts/[id]', { id: contractId })} class="ml-1 underline">
+                    Im Vertrag konfigurieren.
+                  </a>
+                {/snippet}
+              </EmptyState>
             {:else}
               <!-- Eine BRE-Staffel ist da, die Berechnung ist trotzdem
                    fehlgeschlagen (siehe den catch bei calculateGCP). Ohne
                    diesen Zweig fehlte der eigentliche Zweck der Seite
                    kommentarlos (issue #396). -->
-              <div
-                class="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground"
-              >
-                Günstigerprüfung konnte für dieses Jahr nicht berechnet werden.
-              </div>
+              <EmptyState
+                bordered
+                message="Günstigerprüfung konnte für dieses Jahr nicht berechnet werden."
+              />
             {/if}
           </div>
         {/each}

@@ -2,33 +2,22 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
   GCPCard — Günstigerprüfungs-Ergebniskarte (docs/architecture.md §8.5.6, issue #22).
-  Shows the decision (submit vs. self-pay), the full breakdown, an explanation
-  and action buttons. The parent page owns the API calls; this component only
-  renders the result and calls back.
+  Shows the decision (submit vs. self-pay), the full breakdown and an
+  explanation. Purely presentational: acting on the verdict happens on the
+  invoice itself.
 -->
 <script lang="ts">
   import { formatEur, formatPercent } from '@selbstbehalt/shared';
   import type { GCP_Result } from '#lib/utils/guenstiger-pruefung.js';
   import { cn } from '@selbstbehalt/ui/utils';
-  import { Card, CardHeader, CardContent, CardFooter } from '@selbstbehalt/ui/card';
-  import { Button } from '@selbstbehalt/ui/button';
+  import { Card, CardHeader, CardContent } from '@selbstbehalt/ui/card';
   import {
     Collapsible,
     CollapsibleTrigger,
     CollapsibleContent,
   } from '@selbstbehalt/ui/collapsible';
 
-  let {
-    result,
-    onSubmit,
-    onSelfPay,
-    loading = false,
-  }: {
-    result: GCP_Result;
-    onSubmit?: () => void;
-    onSelfPay?: () => void;
-    loading?: boolean;
-  } = $props();
+  let { result }: { result: GCP_Result } = $props();
 
   const isSubmit = $derived(result.recommendation === 'einreichen');
   // The year is still under the deductible: submitting neither reimburses nor
@@ -170,17 +159,4 @@
       </CollapsibleContent>
     </Collapsible>
   </CardContent>
-
-  {#if onSubmit || onSelfPay}
-    <CardFooter class="flex flex-wrap gap-2 pb-4">
-      {#if onSubmit}
-        <Button variant="default" onclick={onSubmit} disabled={loading}>
-          {isSubmit ? 'Einreichen' : 'Trotzdem einreichen'}
-        </Button>
-      {/if}
-      {#if onSelfPay}
-        <Button variant="outline" onclick={onSelfPay} disabled={loading}>Selbst zahlen</Button>
-      {/if}
-    </CardFooter>
-  {/if}
 </Card>

@@ -8,6 +8,7 @@ import {
   defaultPositionRefund,
   refundPositionsPayload,
 } from './refund-rows';
+import { aggregatePriorClaims } from './prior-claims';
 
 const BASE_POSITION: InvoicePosition = {
   id: 'pos-1',
@@ -139,6 +140,39 @@ describe('buildCategoryRows', () => {
   it('buckets a legacy position without a stored category by provider type', () => {
     const rows = buildCategoryRows(invoice([pos({ benefit_category: null })]), 'create');
     expect(rows[0]!.category).toBe('ambulant');
+  });
+
+  // Both sides of a tariff cap must agree on the Leistungsbereich of a stored position
+  // without a category, else prior volume is measured against another limit (#482).
+  it('buckets a position without a stored category like aggregatePriorClaims does', () => {
+    const stored = invoice([
+      pos({
+        id: 'honorar',
+        goae_category: 'GOZ',
+        benefit_category: 'kieferorthopaedie',
+        charged_amount: 300,
+        eligible_amount: 0,
+      }),
+      pos({
+        id: 'lab',
+        goae_category: 'Material-/Laborkosten',
+        benefit_category: null,
+        charged_amount: 80,
+        eligible_amount: 60,
+      }),
+    ]);
+    stored.provider_type = 'zahnarzt';
+    stored.status = { ...stored.status, review: 'geprüft' };
+
+    const prior = aggregatePriorClaims({
+      invoices: [stored],
+      year: 2026,
+      coverageStart: '2020-01-01',
+    });
+    const refundRows = buildCategoryRows(stored, 'create');
+
+    expect(Object.keys(prior.lebenslang ?? {})).toEqual(['kieferorthopaedie']);
+    expect(refundRows.map((r) => r.category)).toEqual(['kieferorthopaedie']);
   });
 
   it('returns no rows for an invoice without positions', () => {

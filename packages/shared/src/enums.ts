@@ -151,9 +151,7 @@ export type NonScheduleGoaeCategory = (typeof nonScheduleGoaeCategoryValues)[num
 export function isNonScheduleCategory(
   cat: GoaeCategory | null | undefined,
 ): cat is NonScheduleGoaeCategory {
-  return (
-    cat === 'Auslagenersatz' || cat === 'Arznei-/Hilfsmittel' || cat === 'Material-/Laborkosten'
-  );
+  return (nonScheduleGoaeCategoryValues as readonly unknown[]).includes(cat);
 }
 
 /** Channel an invoice was submitted through (`submissions.submitted_via`). */

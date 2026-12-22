@@ -20,6 +20,12 @@ import { differenceInYears } from 'date-fns';
 import type { BRELevel, BREStructure } from '../schemas/insured-person.js';
 import { roundCents } from './money.js';
 
+/** German display names for the two kinds of BRE ladder level (percentage or fixed amount). */
+export const BRE_UNIT_LABELS: Record<'pct' | 'eur', string> = {
+  pct: '% × Monate',
+  eur: 'Fixer €-Betrag',
+};
+
 /** A calendar day, accepted either as a `Date` or a `YYYY-MM-DD` string. */
 export type DateInput = Date | string;
 
@@ -40,6 +46,14 @@ export function toCalendarDate(value: DateInput): Date {
     return new Date(Number(year), Number(month) - 1, Number(day));
   }
   return new Date(value.getFullYear(), value.getMonth(), value.getDate());
+}
+
+/**
+ * The Leistungsjahr a date falls into: its calendar year, read through
+ * {@link toCalendarDate} so it does not depend on the time zone.
+ */
+export function leistungsjahrOf(date: DateInput): number {
+  return toCalendarDate(date).getFullYear();
 }
 
 /** Levels sorted by their `claim_free_years` threshold, ascending. */

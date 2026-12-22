@@ -16,13 +16,6 @@
   import type { InsuredPerson, InvoiceWithPositions } from '@selbstbehalt/shared';
   import { Button } from '@selbstbehalt/ui/button';
   import { Input } from '@selbstbehalt/ui/input';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@selbstbehalt/ui/select';
   import { cn } from '@selbstbehalt/ui/utils';
   import { api } from '#lib/api/index.js';
   import { invoiceYears, listPersons, type InvoiceFilter } from '#lib/utils/invoice-groups.js';
@@ -31,6 +24,7 @@
   import ErrorState from '#lib/components/ErrorState.svelte';
   import InvoiceList from '#lib/components/InvoiceList.svelte';
   import LoadingState from '#lib/components/LoadingState.svelte';
+  import OptionSelect from '#lib/components/OptionSelect.svelte';
 
   /** Select value for "no year" — bits-ui treats the empty string as "nothing chosen". */
   const ALL_YEARS = 'all';
@@ -125,21 +119,13 @@
     <h1 class="flex-1 text-2xl font-bold tracking-tight">Rechnungen</h1>
     {#if !loading && !hasError && invoices.length > 0}
       {#if years.length > 1}
-        <Select
-          type="single"
+        <OptionSelect
+          aria-label="Rechnungsjahr"
+          triggerClass="h-11! rounded-full px-4"
           value={filter.year === null ? ALL_YEARS : String(filter.year)}
-          onValueChange={(value: string) => setFilter('year', value === ALL_YEARS ? null : value)}
+          onValueChange={(value) => setFilter('year', value === ALL_YEARS ? null : value)}
           items={yearItems}
-        >
-          <SelectTrigger class="h-11! rounded-full px-4" aria-label="Rechnungsjahr">
-            <SelectValue placeholder="Alle Jahre" />
-          </SelectTrigger>
-          <SelectContent>
-            {#each yearItems as item (item.value)}
-              <SelectItem value={item.value} label={item.label} />
-            {/each}
-          </SelectContent>
-        </Select>
+        />
       {/if}
       <Button
         variant="ghost"
@@ -156,11 +142,7 @@
   {#if loading}
     <LoadingState label="Rechnungen werden geladen …" />
   {:else if hasError}
-    <ErrorState
-      title="Fehler beim Laden"
-      message="Rechnungen konnten nicht geladen werden."
-      onRetry={load}
-    />
+    <ErrorState message="Rechnungen konnten nicht geladen werden." onRetry={load} />
   {:else}
     {#if insuredPersons === null}
       <ErrorState

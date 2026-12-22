@@ -27,7 +27,7 @@ import {
 } from './payment-reminders.js';
 import { referenceLeistungsjahr } from './prior-claims.js';
 import { isNonReimbursable } from './reimbursability.js';
-import { computeSelbstbehaltRadar, type SBRadar } from './selbstbehalt-radar.js';
+import { radarForPerson, type SBRadar } from './selbstbehalt-radar.js';
 
 // ---------------------------------------------------------------------------
 // Radar per person × Leistungsjahr
@@ -70,17 +70,13 @@ export function createRadarLookup(
     if (!entry) return null;
     const { person, years } = entry;
     const row: GCP_YearAggregate | undefined = years.find((y) => y.year === year);
-    return computeSelbstbehaltRadar({
+    return radarForPerson(
+      person,
+      { R_Y: row?.R_Y ?? 0, alreadyReimbursed: row?.alreadyReimbursed ?? 0 },
       year,
-      R_Y: row?.R_Y ?? 0,
-      alreadyReimbursed: row?.alreadyReimbursed ?? 0,
-      selbstbehalt: person.self_retention,
-      breStructure: person.bre_structure ?? null,
-      monthlyPremium: person.monthly_premium,
-      discountRate,
-      claimFreeProbability,
+      { discountRate, claimFreeProbability },
       asOf,
-    });
+    );
   };
 }
 

@@ -7,7 +7,7 @@
   the events after each lifecycle action.
 -->
 <script lang="ts">
-  import { formatDate, type InvoiceStatusEvent, type StatusTrack } from '@selbstbehalt/shared';
+  import { STATUS_TRACK_LABELS, formatDate, type InvoiceStatusEvent } from '@selbstbehalt/shared';
   import InvoiceBadge from './InvoiceBadge.svelte';
 
   let {
@@ -19,13 +19,6 @@
     loading: boolean;
     error: string | null;
   } = $props();
-
-  const TRACK_LABELS: Record<StatusTrack, string> = {
-    review: 'Prüfung',
-    clarification: 'Klärung',
-    payment: 'Zahlung',
-    submission: 'Einreichung',
-  };
 
   function formatTimestamp(iso: string): string {
     const d = formatDate(iso);
@@ -49,7 +42,9 @@
           <span class="shrink-0 tabular-nums text-xs text-muted-foreground">
             {formatTimestamp(ev.changed_at)}
           </span>
-          <span class="shrink-0 text-xs text-muted-foreground">{TRACK_LABELS[ev.track]}</span>
+          <span class="shrink-0 text-xs text-muted-foreground">
+            {STATUS_TRACK_LABELS[ev.track]}
+          </span>
           <InvoiceBadge status={ev.status} />
           {#if ev.note}
             <span class="truncate text-xs text-muted-foreground">{ev.note}</span>
