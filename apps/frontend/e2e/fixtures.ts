@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
-// Shared read-only backend mocks for e2e specs that need a populated app without
-// a live backend (this e2e project only starts the frontend dev/preview servers).
+// The backend mocks of the e2e specs that run without a live backend (those
+// projects only start the frontend dev/preview servers), and the page helpers
+// more than one spec needs.
 import {
   invoice,
   MUSTERMANN_MAX,
   position,
   STEIGERUNG_FLAG_REASON,
 } from '@selbstbehalt/shared/testing';
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type { InvoiceStatus } from '@selbstbehalt/shared';
 
 export const NOW = '2026-01-01T00:00:00.000Z';
@@ -54,6 +55,11 @@ export const INSURED = {
   notes: null,
   created_at: NOW,
 };
+
+/** A versicherte Person as `GET /api/insured` returns it: {@link INSURED} with `overrides`. */
+export function insured(overrides: Partial<typeof INSURED> = {}) {
+  return { ...INSURED, ...overrides };
+}
 
 const POSITIONS = [
   position({
@@ -110,6 +116,11 @@ export const INVOICE_LIST_ITEM = invoice({
 
 export const INVOICE = { ...INVOICE_LIST_ITEM, positions: POSITIONS };
 
+/** An invoice as the list returns it: {@link INVOICE_LIST_ITEM} with `overrides`. */
+export function invoiceItem(overrides: Partial<typeof INVOICE_LIST_ITEM> = {}) {
+  return { ...INVOICE_LIST_ITEM, ...overrides };
+}
+
 // `GET /api/invoices/:id/submission` — only reached once the invoice is
 // `eingereicht`, where /invoices/:id/submit doubles as the correction form (#230).
 export const SUBMISSION = {
@@ -146,25 +157,41 @@ export async function abortApi(page: Page, prefix = '/api/'): Promise<void> {
   });
 }
 
-/**
- * Wires up read-only mocks for the backend the covered routes call.
- *
- * `invoiceStatus` patches the fixture invoice's derived status tracks, for
- * routes that only render past a given state — e.g. /invoices/:id/submit needs
- * `review: 'geprüft'` for its form and `submission: 'eingereicht'` for the
- * correction mode.
- */
-export async function mockBackend(
-  page: Page,
-  { populated, invoiceStatus }: { populated: boolean; invoiceStatus?: Partial<InvoiceStatus> },
-): Promise<void> {
-  const persons = populated ? [PERSON] : [];
+/** What {@link mockBackend} serves. */
+export interface MockBackendOptions {
+  /** One person, Vertrag, versicherte Person and invoice — or an empty household. */
+  populated: boolean;
+  /**
+   * Patches the fixture invoice's derived status tracks, for routes that only
+   * render past a given state — e.g. /invoices/:id/submit needs
+   * `review: 'geprüft'` for its form and `submission: 'eingereicht'` for the
+   * correction mode.
+   */
+  invoiceStatus?: Partial<InvoiceStatus>;
+  /** Replaces the list of persons. */
+  persons?: (typeof PERSON)[];
+  /** Replaces the list of versicherte Personen. */
+  insured?: (typeof INSURED)[];
+  /**
+   * Replaces the list of invoices. Their detail carries no positions, and the
+   * detail of any other id is not mocked.
+   */
+  invoices?: (typeof INVOICE_LIST_ITEM)[];
+  /** Answers `POST /api/invoices`: gets the request body, returns the response body. */
+  onInvoicePost?: (body: Record<string, unknown>) => object;
+}
+
+/** Wires up mocks for the backend the covered routes call. */
+export async function mockBackend(page: Page, options: MockBackendOptions): Promise<void> {
+  const { populated, onInvoicePost } = options;
+  const persons = options.persons ?? (populated ? [PERSON] : []);
   const contracts = populated ? [CONTRACT] : [];
-  const insured = populated ? [INSURED] : [];
-  const status = { ...INVOICE.status, ...invoiceStatus };
-  const invoiceListItem = { ...INVOICE_LIST_ITEM, status };
+  const insuredList = options.insured ?? (populated ? [INSURED] : []);
+  const status = { ...INVOICE.status, ...options.invoiceStatus };
   const invoice = { ...INVOICE, status };
-  const invoices = populated ? [invoiceListItem] : [];
+  const invoices = options.invoices ?? (populated ? [{ ...INVOICE_LIST_ITEM, status }] : []);
+  const details = options.invoices?.map((item) => ({ ...item, positions: [] }));
+  const listWithPositions = details ?? (populated ? [invoice] : []);
 
   // Reachability probe (#381): the "Server nicht erreichbar" retry calls it, and
   // the dev server would otherwise proxy it to a dead backend (a 500, which the
@@ -188,7 +215,7 @@ export async function mockBackend(
     route.request().method() === 'GET' ? route.fulfill({ json: CONTRACT }) : route.fallback(),
   );
   await page.route('**/api/contracts/*/insured', (route) =>
-    route.request().method() === 'GET' ? route.fulfill({ json: insured }) : route.fallback(),
+    route.request().method() === 'GET' ? route.fulfill({ json: insuredList }) : route.fallback(),
   );
   await page.route('**/api/insured/*', (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: INSURED }) : route.fallback(),
@@ -202,7 +229,7 @@ export async function mockBackend(
     if (url.pathname !== '/api/insured') return route.fallback();
     const contractId = url.searchParams.get('contract_id');
     return route.fulfill({
-      json: contractId ? insured.filter((ip) => ip.contract_id === contractId) : insured,
+      json: contractId ? insuredList.filter((ip) => ip.contract_id === contractId) : insuredList,
     });
   });
   await page.route('**/api/invoices*', (route) => {
@@ -211,13 +238,17 @@ export async function mockBackend(
     if (url.pathname !== '/api/invoices') return route.fallback();
     // `?include=positions` returns the list *with* line items in one request (#463).
     if (url.searchParams.get('include') === 'positions') {
-      return route.fulfill({ json: populated ? [invoice] : [] });
+      return route.fulfill({ json: listWithPositions });
     }
     return route.fulfill({ json: invoices });
   });
-  await page.route('**/api/invoices/*', (route) =>
-    route.request().method() === 'GET' ? route.fulfill({ json: invoice }) : route.fallback(),
-  );
+  await page.route('**/api/invoices/*', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    if (!details) return route.fulfill({ json: invoice });
+    const id = new URL(route.request().url()).pathname.split('/').pop();
+    const detail = details.find((item) => item.id === id);
+    return detail ? route.fulfill({ json: detail }) : route.fallback();
+  });
   // The invoice detail page's status-flow loads the event log on mount.
   await page.route('**/api/invoices/*/events', (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.fallback(),
@@ -277,4 +308,37 @@ export async function mockBackend(
         })
       : route.fallback(),
   );
+  // Playwright matches the last registered route first, so this has to stay after
+  // the `**/api/invoices*` read mock above.
+  if (onInvoicePost) {
+    await page.route('**/api/invoices', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ json: onInvoicePost(route.request().postDataJSON()) })
+        : route.fallback(),
+    );
+  }
+}
+
+/**
+ * On a contract's detail page: opens the form for a new versicherte Person and
+ * unfolds all four repeaters (BRE ladder, Erstattungsstaffel, Summengrenzen,
+ * Aufbaujahre). `onBreLadder` runs while only the first one is open.
+ */
+export async function openFullyExpandedInsuredForm(
+  page: Page,
+  onBreLadder?: () => Promise<void>,
+): Promise<void> {
+  await page.getByRole('button', { name: '+ Person hinzufügen' }).click();
+  await page.getByRole('checkbox', { name: 'BRE-Staffel konfigurieren' }).click();
+  await expect(page.getByRole('columnheader', { name: 'Leistungsfreie Jahre' })).toBeVisible();
+  await onBreLadder?.();
+
+  await page.getByRole('checkbox', { name: 'Enthaltene Leistungen konfigurieren' }).click();
+  await page.getByRole('button', { name: /Leistungsbereich hinzufügen/ }).click();
+  for (const box of ['Erstattungsstaffel', 'Summengrenzen', 'Aufbaujahre (Zahnstaffel)']) {
+    await page.getByRole('checkbox', { name: box }).click();
+  }
+  await page.getByRole('button', { name: /Jahr hinzufügen/ }).click();
+  await page.getByRole('button', { name: /Grenze hinzufügen/ }).click();
+  await expect(page.getByRole('columnheader', { name: 'Bis (€)' })).toBeVisible();
 }

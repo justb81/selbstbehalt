@@ -18,6 +18,7 @@ import {
   INVOICE_ID,
   abortApi,
   mockBackend,
+  openFullyExpandedInsuredForm,
   PERSON,
   PERSON_ID,
 } from './fixtures';
@@ -29,12 +30,46 @@ const MOBILE_VIEWPORT = { width: 390, height: 844 };
 // is never sent — the dialog is closed by Escape.
 const SQLITE = Buffer.from('SQLite format 3\0');
 
+/**
+ * Resolves once no CSS transition or animation is still running. axe reads the
+ * colours of the frame it happens to see, so a toast or dialog that is still
+ * fading in gets reported with a blended, too low contrast. Endless animations
+ * (spinner, skeleton pulse) are ignored.
+ */
+async function settleAnimations(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    // Two frames, so a transition triggered on mount has started.
+    const nextFrames = () =>
+      new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const running = () =>
+      document
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation.playState === 'running' &&
+            animation.effect?.getComputedTiming().iterations !== Infinity,
+        );
+    await nextFrames();
+    for (let pending = running(); pending.length > 0; pending = running()) {
+      // A cancelled animation rejects; it is over just the same.
+      await Promise.allSettled(pending.map((animation) => animation.finished));
+      await nextFrames();
+    }
+  });
+}
+
 /** Runs an axe scan restricted to WCAG 2.0/2.1 A+AA and asserts zero violations. */
 async function expectNoViolations(page: Page): Promise<void> {
+  await settleAnimations(page);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
     .analyze();
   expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
+}
+
+/** Asserts that focus is on `container` or inside it. */
+async function expectFocusWithin(container: Locator, message?: string): Promise<void> {
+  expect(await container.evaluate((el) => el.contains(document.activeElement)), message).toBe(true);
 }
 
 /**
@@ -70,21 +105,156 @@ async function tabbedIdsUntil(page: Page, untilId: string, max = 60): Promise<st
   throw new Error(`never reached #${untilId} within ${max} Tab presses; saw: ${seen.join(', ')}`);
 }
 
+/** A route state that is scanned as soon as it has rendered. */
+interface RouteState {
+  path: string;
+  /** What the mocked backend holds; unset for a route that renders without one. */
+  populated?: boolean;
+  /** All of these are visible once the state has rendered. */
+  ready: (page: Page) => Locator[];
+  /** Additionally in the DOM, though not necessarily visible. */
+  attached?: (page: Page) => Locator;
+}
+
+const ROUTES: RouteState[] = [
+  {
+    path: '/',
+    populated: false,
+    ready: (page) => [page.getByText('Noch keine Verträge angelegt.')],
+  },
+  {
+    path: '/',
+    populated: true,
+    ready: (page) => [
+      page.getByRole('heading', { name: /^Rechnung von .* prüfen$/ }),
+      page.getByRole('heading', { name: /^Lohnt sich Einreichen/ }),
+    ],
+  },
+  {
+    path: '/invoices',
+    populated: false,
+    ready: (page) => [page.getByText('Noch keine Rechnungen vorhanden.')],
+  },
+  { path: '/invoices', populated: true, ready: (page) => [page.getByRole('table')] },
+  // The OCR scanner panel is always visible (no toggle), so it is covered here.
+  {
+    path: '/invoices/new',
+    populated: true,
+    ready: (page) => [page.getByRole('heading', { level: 1, name: 'Rechnung erfassen' })],
+    attached: (page) => page.getByLabel('Rechnungsdateien (Bilder oder PDFs)'),
+  },
+  {
+    path: `/invoices/${INVOICE_ID}/edit`,
+    populated: true,
+    ready: (page) => [page.getByRole('heading', { level: 1 })],
+  },
+  {
+    path: '/contracts',
+    populated: false,
+    ready: (page) => [page.getByText('Noch keine Verträge angelegt.')],
+  },
+  {
+    path: '/contracts',
+    populated: true,
+    ready: (page) => [page.getByText(CONTRACT.insurer_name)],
+  },
+  {
+    path: `/contracts/${CONTRACT_ID}`,
+    populated: true,
+    ready: (page) => [page.getByRole('heading', { level: 1, name: CONTRACT.insurer_name })],
+  },
+  {
+    path: '/contracts/new',
+    populated: false,
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: 'Neuer Vertrag' }),
+      page.getByText('Noch keine Personen vorhanden.'),
+    ],
+  },
+  {
+    path: '/contracts/new',
+    populated: true,
+    ready: (page) => [page.getByLabel('Person auswählen *')],
+  },
+  {
+    path: '/persons',
+    populated: false,
+    ready: (page) => [page.getByText('Noch keine Personen angelegt.')],
+  },
+  { path: '/persons', populated: true, ready: (page) => [page.getByText(PERSON.name)] },
+  {
+    path: `/persons/${PERSON_ID}`,
+    populated: true,
+    ready: (page) => [page.getByRole('heading', { level: 1, name: PERSON.name })],
+  },
+  {
+    path: '/persons/new',
+    populated: true,
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: 'Neue Person' }),
+      page.getByLabel('Name *'),
+      page.getByLabel('Geburtsdatum'),
+    ],
+  },
+  {
+    path: '/insured',
+    populated: false,
+    ready: (page) => [page.getByText('Noch keine versicherten Personen vorhanden.')],
+  },
+  // The person is named by her name; the tariff is the secondary line (#358).
+  {
+    path: '/insured',
+    populated: true,
+    ready: (page) => [
+      page.getByText(PERSON.name).first(),
+      page.getByText(INSURED.tariff_name).first(),
+    ],
+  },
+  {
+    path: `/insured/${INSURED_ID}`,
+    populated: true,
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: PERSON.name }),
+      page.getByText(`Tarif: ${INSURED.tariff_name}`),
+    ],
+  },
+  {
+    path: '/stats',
+    populated: false,
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: 'Auswertung' }),
+      page.getByText('Noch keine Rechnungen oder versicherten Personen für eine Auswertung'),
+    ],
+  },
+  {
+    path: '/stats',
+    populated: true,
+    ready: (page) => [
+      page.getByText('Kosten vs. Erstattungen', { exact: true }),
+      page.getByText('BRE-Verlauf', { exact: true }),
+    ],
+  },
+  {
+    path: '/settings',
+    ready: (page) => [page.getByRole('heading', { level: 1, name: 'Einstellungen' })],
+  },
+];
+
+test.describe('axe: routes', () => {
+  for (const { path, populated, ready, attached } of ROUTES) {
+    const state = populated === undefined ? 'no backend' : populated ? 'populated' : 'empty';
+    test(`axe: ${path} (${state})`, async ({ page }) => {
+      if (populated !== undefined) await mockBackend(page, { populated });
+      await page.goto(path);
+      for (const locator of ready(page)) await expect(locator).toBeVisible();
+      if (attached) await expect(attached(page)).toBeAttached();
+      await expectNoViolations(page);
+    });
+  }
+});
+
 test.describe('axe: core flows', () => {
-  test('start page — empty, with a task, and with an invoice that is under way', async ({
-    page,
-  }) => {
-    await mockBackend(page, { populated: false });
-    await page.goto('/');
-    await expect(page.getByText('Noch keine Verträge angelegt.')).toBeVisible();
-    await expectNoViolations(page);
-
-    await mockBackend(page, { populated: true });
-    await page.goto('/');
-    await expect(page.getByRole('heading', { name: /^Rechnung von .* prüfen$/ })).toBeVisible();
-    await expect(page.getByRole('heading', { name: /^Lohnt sich Einreichen/ })).toBeVisible();
-    await expectNoViolations(page);
-
+  test('start page — with an invoice that is under way', async ({ page }) => {
     await mockBackend(page, {
       populated: true,
       invoiceStatus: { review: 'geprüft', payment: 'bezahlt', submission: 'eingereicht' },
@@ -105,23 +275,11 @@ test.describe('axe: core flows', () => {
     const dialog = page.getByRole('dialog', { name: 'Wann bezahlt?' });
     await expect(dialog).toBeVisible();
     await expectNoViolations(page);
-    expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await expectFocusWithin(dialog);
 
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(pay).toBeFocused();
-  });
-
-  test('invoices list — empty and populated', async ({ page }) => {
-    await mockBackend(page, { populated: false });
-    await page.goto('/invoices');
-    await expect(page.getByText('Noch keine Rechnungen vorhanden.')).toBeVisible();
-    await expectNoViolations(page);
-
-    await mockBackend(page, { populated: true });
-    await page.goto('/invoices');
-    await expect(page.getByRole('table')).toBeVisible();
-    await expectNoViolations(page);
   });
 
   test('invoice detail — including the delete confirmation dialog', async ({ page }) => {
@@ -166,15 +324,6 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
   });
 
-  test('invoice new form, including the OCR scanner panel', async ({ page }) => {
-    await mockBackend(page, { populated: true });
-    await page.goto('/invoices/new');
-    await expect(page.getByRole('heading', { level: 1, name: 'Rechnung erfassen' })).toBeVisible();
-    // The OCR scanner panel is always visible (no toggle), so it is covered here.
-    await expect(page.getByLabel('Rechnungsdateien (Bilder oder PDFs)')).toBeAttached();
-    await expectNoViolations(page);
-  });
-
   // The page preview and the parsed position rows only exist after a scan, so
   // the unscanned form above cannot cover them. A <canvas> in particular is an
   // unlabelled graphic to axe unless it is named.
@@ -216,13 +365,6 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
   });
 
-  test('invoice edit form', async ({ page }) => {
-    await mockBackend(page, { populated: true });
-    await page.goto(`/invoices/${INVOICE_ID}/edit`);
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await expectNoViolations(page);
-  });
-
   // /invoices/:id/submit renders three different bodies depending on the
   // invoice's derived status tracks (#230), and only the middle one is a form —
   // so all three are scanned.
@@ -256,27 +398,6 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
   });
 
-  test('contracts list — empty and populated', async ({ page }) => {
-    await mockBackend(page, { populated: false });
-    await page.goto('/contracts');
-    await expect(page.getByText('Noch keine Verträge angelegt.')).toBeVisible();
-    await expectNoViolations(page);
-
-    await mockBackend(page, { populated: true });
-    await page.goto('/contracts');
-    await expect(page.getByText(CONTRACT.insurer_name)).toBeVisible();
-    await expectNoViolations(page);
-  });
-
-  test('contract detail', async ({ page }) => {
-    await mockBackend(page, { populated: true });
-    await page.goto(`/contracts/${CONTRACT_ID}`);
-    await expect(
-      page.getByRole('heading', { level: 1, name: CONTRACT.insurer_name }),
-    ).toBeVisible();
-    await expectNoViolations(page);
-  });
-
   // The two forms behind the contract detail page (issue #465): the edit dialog
   // and the insured-person form with all four repeaters unfolded.
   test('contract detail — edit dialog and insured-person form', async ({ page }) => {
@@ -289,95 +410,17 @@ test.describe('axe: core flows', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
 
-    await page.getByRole('button', { name: '+ Person hinzufügen' }).click();
-    await page.getByRole('checkbox', { name: 'BRE-Staffel konfigurieren' }).click();
-    await page.getByRole('checkbox', { name: 'Enthaltene Leistungen konfigurieren' }).click();
-    await page.getByRole('button', { name: /Leistungsbereich hinzufügen/ }).click();
-    for (const box of ['Erstattungsstaffel', 'Summengrenzen', 'Aufbaujahre (Zahnstaffel)']) {
-      await page.getByRole('checkbox', { name: box }).click();
-    }
-    await page.getByRole('button', { name: /Jahr hinzufügen/ }).click();
-    await page.getByRole('button', { name: /Grenze hinzufügen/ }).click();
-    await expect(page.getByRole('columnheader', { name: 'Bis (€)' })).toBeVisible();
+    await openFullyExpandedInsuredForm(page);
     await expectNoViolations(page);
   });
 
-  // Both branches of the Versicherungsnehmer block: pick an existing person, or
-  // create one inline. Each swaps in a different labelled control.
-  test('contract new form — person picker and inline-new-person branch', async ({ page }) => {
-    await mockBackend(page, { populated: false });
-    await page.goto('/contracts/new');
-    await expect(page.getByRole('heading', { level: 1, name: 'Neuer Vertrag' })).toBeVisible();
-    await expect(page.getByText('Noch keine Personen vorhanden.')).toBeVisible();
-    await expectNoViolations(page);
-
+  // The inline-new-person branch of the Versicherungsnehmer block swaps in other
+  // labelled controls than the person picker the route table scans.
+  test('contract new form — inline-new-person branch', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await page.goto('/contracts/new');
-    await expect(page.getByLabel('Person auswählen *')).toBeVisible();
-    await expectNoViolations(page);
-
     await page.getByRole('checkbox', { name: 'Neue Person anlegen' }).check();
     await expect(page.getByLabel('Name *')).toBeVisible();
-    await expectNoViolations(page);
-  });
-
-  test('persons list and detail', async ({ page }) => {
-    await mockBackend(page, { populated: false });
-    await page.goto('/persons');
-    await expect(page.getByText('Noch keine Personen angelegt.')).toBeVisible();
-    await expectNoViolations(page);
-
-    await mockBackend(page, { populated: true });
-    await page.goto('/persons');
-    await expect(page.getByText(PERSON.name)).toBeVisible();
-    await expectNoViolations(page);
-
-    await page.goto(`/persons/${PERSON_ID}`);
-    await expect(page.getByRole('heading', { level: 1, name: PERSON.name })).toBeVisible();
-    await expectNoViolations(page);
-  });
-
-  test('person new form', async ({ page }) => {
-    await mockBackend(page, { populated: true });
-    await page.goto('/persons/new');
-    await expect(page.getByRole('heading', { level: 1, name: 'Neue Person' })).toBeVisible();
-    await expect(page.getByLabel('Name *')).toBeVisible();
-    await expect(page.getByLabel('Geburtsdatum')).toBeVisible();
-    await expectNoViolations(page);
-  });
-
-  test('insured list and detail', async ({ page }) => {
-    await mockBackend(page, { populated: false });
-    await page.goto('/insured');
-    await expect(page.getByText('Noch keine versicherten Personen vorhanden.')).toBeVisible();
-    await expectNoViolations(page);
-
-    await mockBackend(page, { populated: true });
-    await page.goto('/insured');
-    // The person is named by her name; the tariff is the secondary line (#358).
-    await expect(page.getByText(PERSON.name).first()).toBeVisible();
-    await expect(page.getByText(INSURED.tariff_name).first()).toBeVisible();
-    await expectNoViolations(page);
-
-    await page.goto(`/insured/${INSURED_ID}`);
-    await expect(page.getByRole('heading', { level: 1, name: PERSON.name })).toBeVisible();
-    await expect(page.getByText(`Tarif: ${INSURED.tariff_name}`)).toBeVisible();
-    await expectNoViolations(page);
-  });
-
-  test('stats — empty and populated', async ({ page }) => {
-    await mockBackend(page, { populated: false });
-    await page.goto('/stats');
-    await expect(page.getByRole('heading', { level: 1, name: 'Auswertung' })).toBeVisible();
-    await expect(
-      page.getByText('Noch keine Rechnungen oder versicherten Personen für eine Auswertung'),
-    ).toBeVisible();
-    await expectNoViolations(page);
-
-    await mockBackend(page, { populated: true });
-    await page.goto('/stats');
-    await expect(page.getByText('Kosten vs. Erstattungen', { exact: true })).toBeVisible();
-    await expect(page.getByText('BRE-Verlauf', { exact: true })).toBeVisible();
     await expectNoViolations(page);
   });
 
@@ -434,12 +477,6 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
   });
 
-  test('settings', async ({ page }) => {
-    await page.goto('/settings');
-    await expect(page.getByRole('heading', { level: 1, name: 'Einstellungen' })).toBeVisible();
-    await expectNoViolations(page);
-  });
-
   // The DB import is the one destructive action in the app; its confirmation
   // used to be a hand-built `role="alertdialog"` div without a focus trap
   // (issue #462) and is now the shared AlertDialog.
@@ -454,7 +491,7 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
 
     // Opening moves focus into the dialog, Escape closes it again.
-    expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await expectFocusWithin(dialog);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
   });
@@ -542,15 +579,12 @@ test.describe('keyboard operability', () => {
     await expect(dialog).toBeVisible();
 
     // Opening moves focus into the dialog rather than leaving it on the opener.
-    expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await expectFocusWithin(dialog);
 
     // Tabbing cycles inside the dialog instead of escaping into the page behind.
     for (let i = 0; i < 6; i += 1) {
       await page.keyboard.press('Tab');
-      expect(
-        await dialog.evaluate((el) => el.contains(document.activeElement)),
-        `focus left the dialog after ${i + 1} Tab press(es)`,
-      ).toBe(true);
+      await expectFocusWithin(dialog, `focus left the dialog after ${i + 1} Tab press(es)`);
     }
 
     await page.keyboard.press('Escape');
@@ -599,7 +633,7 @@ test.describe('keyboard operability: mobile bottom navigation', () => {
 
     const sheet = page.getByRole('dialog', { name: 'Weitere Navigation' });
     await expect(sheet).toBeVisible();
-    expect(await sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await expectFocusWithin(sheet);
 
     // Every overflow section is reachable from inside the sheet.
     const settingsLink = sheet.getByRole('link', { name: 'Einstellungen' });

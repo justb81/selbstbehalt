@@ -95,10 +95,10 @@ export function position(overrides: Partial<InvoicePosition> = {}): InvoicePosit
 
 // ── The Mustermann household ───────────────────────────────────────────────
 
-export const MUSTERMANN_ERIKA = { name: 'Erika Mustermann', birth_date: '1985-03-12' } as const;
-export const MUSTERMANN_LENA = { name: 'Lena Mustermann', birth_date: '2015-09-04' } as const;
-export const MUSTERMANN_JONAS = { name: 'Jonas Mustermann', birth_date: '1982-11-30' } as const;
-export const MUSTERMANN_MAX = { name: 'Max Mustermann', birth_date: '1985-06-15' } as const;
+export const MUSTERMANN_ERIKA = { name: 'Erika Mustermann', birth_date: '1985-03-12' };
+export const MUSTERMANN_LENA = { name: 'Lena Mustermann', birth_date: '2015-09-04' };
+export const MUSTERMANN_JONAS = { name: 'Jonas Mustermann', birth_date: '1982-11-30' };
+export const MUSTERMANN_MAX = { name: 'Max Mustermann', birth_date: '1985-06-15' };
 
 /** The insurer of the household's Vertrag. */
 export const MUSTERMANN_INSURER = 'DKV';
