@@ -1870,8 +1870,8 @@ Neuprüfung sie nicht überschreibt; die Schaltfläche „↺" hebt das auf und 
 
 Welchen Leistungsbereich eine Position hat, beantwortet genau ein Helfer,
 `resolveInvoiceBenefitCategories` (`lib/utils/benefit-category.ts`): beim Speichern ebenso wie
-überall, wo gespeicherte Positionen gelesen werden (Erstattungs-Erfassung je Bereich,
-Erklärung auf der Rechnung, `priorClaims`). Ein gesetzter Wert hat Vorrang; fehlt er
+überall, wo gespeicherte Positionen gelesen werden (Erklärung auf der Rechnung,
+`priorClaims`). Ein gesetzter Wert hat Vorrang; fehlt er
 (Positionen aus Import oder API ohne `benefit_category`), folgt die Auslagen-Herleitung
 (unten) und zuletzt der `provider_type`-Default. Berechnungsschritte je Kategorie-Gruppe:
 
