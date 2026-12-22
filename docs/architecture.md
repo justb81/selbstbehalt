@@ -467,7 +467,7 @@ Client (Kapitel 8.4/8.5), damit das Backend klein bleibt. Die einzige Domänenlo
 ist die Regelprüfung für MCP-Clients ([ADR-0020](./adr/0020-mcp-server-im-backend.md)).
 
 Aufbau: `src/app.ts` (Hono-App, Security-Header), `src/config.ts` (Konfiguration aus
-Umgebungsvariablen), `src/middleware/auth.ts` (optionaler `X-API-Key`),
+Umgebungsvariablen), `src/middleware/auth.ts` (optionaler `X-API-Key`; Schlüsselprüfung des MCP-Servers),
 `src/lib/validation.ts` (Body-/Query-Validierung als Middleware über
 `@hono/zod-validator`, deutsche Fehlermeldungen über deren Hook),
 `src/db/schema.ts` + `src/db/migrations/` (Drizzle, Kapitel 5.5), `src/routes/*.ts`.
@@ -1368,6 +1368,8 @@ services:
     environment:
       DATABASE_PATH: /app/db/pkv.sqlite
       API_KEY: ${PKV_API_KEY:-}   # leer → deaktiviert (Single-Origin)
+      MCP_ENABLED: ${MCP_ENABLED:-false}  # MCP-Server unter /api/mcp
+      MCP_API_KEY: ${MCP_API_KEY:-}       # oder MCP_API_KEY_FILE (Docker Secret)
     expose:
       - '8080'
     restart: unless-stopped
