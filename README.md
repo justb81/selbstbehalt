@@ -163,7 +163,7 @@ automatically. Two workflows run on every push to `main` and every pull request
 - [`codeql.yml`](.github/workflows/codeql.yml) — GitHub **CodeQL** static analysis
   for JavaScript/TypeScript (`security-and-quality` query suite); results appear
   under the repository's **Security → Code scanning** tab.
-- [`security.yml`](.github/workflows/security.yml) — three jobs:
+- [`security.yml`](.github/workflows/security.yml) — one job, three checks:
   - **Dependency audit** — `pnpm audit --prod --audit-level high` fails the build
     on any high/critical advisory in a production dependency (`pnpm audit` locally).
   - **License compliance** — [`scripts/check-licenses.mjs`](scripts/check-licenses.mjs)

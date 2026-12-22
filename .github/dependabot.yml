@@ -47,9 +47,12 @@ updates:
 
   # GitHub Actions used by the CI workflows. All `uses:` refs are pinned to a
   # full commit SHA with the version in a trailing comment; Dependabot updates
-  # SHA and comment together. Includes the composite action under .github/actions/.
+  # SHA and comment together. `/` only covers .github/workflows (and a root
+  # action.yml), so the composite actions are listed on their own.
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
     cooldown:
