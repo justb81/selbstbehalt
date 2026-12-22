@@ -13,6 +13,12 @@ const rawBase = process.env.BASE_PATH ?? '';
 const base = rawBase.endsWith('/') ? rawBase.slice(0, -1) : rawBase;
 
 export default defineConfig({
+  // The fee tables are imported with `with { type: 'json' }`, which Node needs in
+  // the backend. The dev server serves JSON as JavaScript but keeps the attribute,
+  // so the browser rejects the module; pre-bundling turns the tables into chunks.
+  optimizeDeps: {
+    include: ['@selbstbehalt/medic-invoice-check > @selbstbehalt/fee-rules'],
+  },
   // GOÄ-Wächter is a standalone demo (issue #170): no backend, no `/api` proxy —
   // unlike apps/frontend it never talks to a server at all.
   plugins: [
