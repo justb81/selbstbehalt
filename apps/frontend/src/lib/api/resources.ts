@@ -30,6 +30,7 @@ import {
   type InsuredPersonUpdate,
   type Invoice,
   type InvoiceCreatePayload,
+  type InvoiceClarificationChange,
   type InvoicePaymentChange,
   type InvoiceRefundPayload,
   type InvoiceReviewChange,
@@ -151,6 +152,12 @@ export function createResources(request: ApiRequester) {
         body: data,
         schema: invoiceSchema,
       }),
+    changeClarification: (invoiceId: string, data: InvoiceClarificationChange) =>
+      request(`/api/invoices/${id(invoiceId)}/clarification`, {
+        method: 'POST',
+        body: data,
+        schema: invoiceSchema,
+      }),
     changePayment: (invoiceId: string, data: InvoicePaymentChange) =>
       request(`/api/invoices/${id(invoiceId)}/payment`, {
         method: 'POST',
@@ -214,6 +221,7 @@ export type {
   ImportResult,
   InsuredPerson,
   Invoice,
+  InvoiceClarificationChange,
   InvoicePaymentChange,
   InvoiceRefundPayload,
   InvoiceReviewChange,

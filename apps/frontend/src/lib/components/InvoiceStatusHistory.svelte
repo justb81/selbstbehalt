@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
   The append-only status-event audit trail of one invoice (docs/architecture.md §5.2):
-  every event of all three tracks in recording order, labelled by track. Purely
+  every event of all four tracks, newest first in recording order, labelled by track. Purely
   presentational — the loading is orchestrated by `InvoiceStatusFlow`, which reloads
   the events after each lifecycle action.
 -->
@@ -22,6 +22,7 @@
 
   const TRACK_LABELS: Record<StatusTrack, string> = {
     review: 'Prüfung',
+    clarification: 'Klärung',
     payment: 'Zahlung',
     submission: 'Einreichung',
   };

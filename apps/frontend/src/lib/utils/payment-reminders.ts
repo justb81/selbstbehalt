@@ -13,6 +13,7 @@
 // Pure and deterministic: the reference day is injectable via `asOf`.
 
 import {
+  addDaysIso,
   daysUntilDue,
   paymentDueState,
   resolvePaymentDueDate,
@@ -69,6 +70,19 @@ export function classifyInvoiceDue(invoice: Invoice, options: PaymentDueOptions)
     days: daysUntilDue(dueDate, asOf),
     state: leadDays === null ? (SUPPRESSED_WHEN_OFF[state] ?? state) : state,
   };
+}
+
+/**
+ * The day an unpaid invoice starts to be flagged as due soon, or `null` when it is
+ * paid, already flagged, or Fälligkeits-Hinweise are off. While the practice owes an
+ * answer this is the day the app brings the invoice back to the user's attention.
+ */
+export function upcomingReminderDate(invoice: Invoice, options: PaymentDueOptions): string | null {
+  const { leadDays, asOf } = options;
+  if (leadDays === null || invoice.status.payment === 'bezahlt') return null;
+  const { dueDate } = classifyInvoiceDue(invoice, options);
+  const reminder = addDaysIso(dueDate, -leadDays);
+  return daysUntilDue(reminder, asOf) > 0 ? reminder : null;
 }
 
 /** Overdue first, then by Zahlungsziel, then by provider for a stable order. */

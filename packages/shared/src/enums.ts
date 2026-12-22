@@ -34,14 +34,18 @@ export const providerTypeSchema = z.enum(providerTypeValues);
 export type ProviderType = z.infer<typeof providerTypeSchema>;
 
 /**
- * The invoice lifecycle is modelled as **three independent tracks** rather than one
- * linear status, because paying the doctor and submitting to the insurer run in
- * parallel (the reimbursement often arrives before the invoice is paid). The current
+ * The invoice lifecycle is modelled as **four independent tracks** rather than one
+ * linear status, because asking the practice, paying it and submitting to the insurer
+ * run in parallel (the reimbursement often arrives before the invoice is paid). The current
  * state per track is **derived** from the append-only `invoice_status_events` log
  * (latest event per track, the `invoice_current_status` view); these tuples are only the
  * value *vocabulary* — there is no denormalised status column on `invoices`.
  *
  * - **`review`** — Anlage/Prüfung gate. In the Günstigerprüfung only `neu` is ignored.
+ * - **`clarification`** — Rückfrage bei der Praxis zu auffälligen Positionen. `in_klärung`
+ *   means asked, answer outstanding; the asking day is the `changed_at` of that event.
+ *   `geklärt` = corrected invoice or accepted explanation, `strittig` = the practice changes
+ *   nothing and the finding stands. Informative only: it locks neither payment nor submission.
  * - **`payment`** — Bezahlung an den Arzt. Independent of submission; the payment date
  *   is the `changed_at` of the `bezahlt` event. "Selbst zahlen" = `bezahlt` payment with
  *   the submission track left at `nicht_eingereicht`.
@@ -54,6 +58,15 @@ export const reviewStatusValues = ['neu', 'geprüft'] as const;
 export const reviewStatusSchema = z.enum(reviewStatusValues);
 export type ReviewStatus = z.infer<typeof reviewStatusSchema>;
 
+export const clarificationStatusValues = [
+  'keine_rückfrage',
+  'in_klärung',
+  'geklärt',
+  'strittig',
+] as const;
+export const clarificationStatusSchema = z.enum(clarificationStatusValues);
+export type ClarificationStatus = z.infer<typeof clarificationStatusSchema>;
+
 export const paymentStatusValues = ['offen', 'bezahlt'] as const;
 export const paymentStatusSchema = z.enum(paymentStatusValues);
 export type PaymentStatus = z.infer<typeof paymentStatusSchema>;
@@ -62,30 +75,24 @@ export const submissionStatusValues = ['nicht_eingereicht', 'eingereicht', 'erst
 export const submissionStatusSchema = z.enum(submissionStatusValues);
 export type SubmissionStatus = z.infer<typeof submissionStatusSchema>;
 
-/** The three lifecycle tracks (`invoice_status_events.track`). */
-export const statusTrackValues = ['review', 'payment', 'submission'] as const;
+/** The four lifecycle tracks (`invoice_status_events.track`). */
+export const statusTrackValues = ['review', 'clarification', 'payment', 'submission'] as const;
 export const statusTrackSchema = z.enum(statusTrackValues);
 export type StatusTrack = z.infer<typeof statusTrackSchema>;
 
 /**
  * Any value that can appear as an `invoice_status_events.status` (across all tracks).
- * All seven values are globally unique, so a single flat label/variant lookup drives
+ * All values are globally unique, so a single flat label/variant lookup drives
  * the badges without needing the track discriminator.
  */
 export const invoiceStatusEventValueValues = [
   ...reviewStatusValues,
+  ...clarificationStatusValues,
   ...paymentStatusValues,
   ...submissionStatusValues,
 ] as const;
 export const invoiceStatusEventValueSchema = z.enum(invoiceStatusEventValueValues);
 export type InvoiceStatusEventValue = z.infer<typeof invoiceStatusEventValueSchema>;
-
-/** Maps an event value to the track it belongs to (all values are globally unique). */
-export function trackForStatusValue(value: InvoiceStatusEventValue): StatusTrack {
-  if (value === 'neu' || value === 'geprüft') return 'review';
-  if (value === 'offen' || value === 'bezahlt') return 'payment';
-  return 'submission';
-}
 
 /**
  * Fee-schedule a position is billed under (`invoice_positions.goae_category`).

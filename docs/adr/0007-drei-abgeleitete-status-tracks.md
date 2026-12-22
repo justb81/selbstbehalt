@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| **Status** | akzeptiert |
+| **Status** | akzeptiert · erweitert durch [ADR-0021](./0021-klaerung-als-vierter-status-track.md) (vierter Track `clarification`) |
 | **Beschlossen** | Issue #230 und Vorgänger |
 | **Kapitel** | [`architecture.md`](../architecture.md) §5.5, §6.2 |
 

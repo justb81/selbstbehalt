@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { auditFields, isoDate, money, uuid } from '../common.js';
 import {
+  clarificationStatusSchema,
   paymentStatusSchema,
   providerTypeSchema,
   reviewStatusSchema,
@@ -12,16 +13,19 @@ import {
 import { invoicePositionInputSchema, invoicePositionSchema } from './invoice-position.js';
 
 /**
- * Derived lifecycle state of an invoice — the latest value of each of the three
+ * Derived lifecycle state of an invoice — the latest value of each of the four
  * tracks (read from the `invoice_current_status` view, read-only on the client).
  * `paid_on` is the ISO date of the most recent `bezahlt` payment event, or null
- * while payment is `offen`.
+ * while payment is `offen`; `asked_on` is the day the practice was asked, or null
+ * unless an answer is outstanding (`in_klärung`).
  */
 export const invoiceStatusSchema = z
   .object({
     review: reviewStatusSchema,
+    clarification: clarificationStatusSchema,
     payment: paymentStatusSchema,
     submission: submissionStatusSchema,
+    asked_on: isoDate.nullable(),
     paid_on: isoDate.nullable(),
   })
   .strict();
@@ -105,6 +109,18 @@ export const invoiceReviewChangeSchema = z
   .strict();
 
 /**
+ * `POST /api/invoices/:id/clarification` body: moves the clarification track. Asking
+ * the practice (`in_klärung`) is possible at any time, an answer (`geklärt` or
+ * `strittig`) only while one is outstanding; `keine_rückfrage` takes the question back.
+ */
+export const invoiceClarificationChangeSchema = z
+  .object({
+    status: clarificationStatusSchema,
+    note: z.string().nullish(),
+  })
+  .strict();
+
+/**
  * `POST /api/invoices/:id/payment` body: toggles the payment track (`offen ↔ bezahlt`),
  * independent of submission. `offen → bezahlt` requires `review = 'geprüft'`. `paid_on`
  * becomes the event's `changed_at` (Zahlungsdatum), defaulting to today when omitted.
@@ -154,6 +170,7 @@ export type InvoiceWithPositions = z.infer<typeof invoiceWithPositionsSchema>;
 export type InvoiceUpdate = z.infer<typeof invoiceUpdateSchema>;
 export type InvoiceUpdatePayload = z.infer<typeof invoiceUpdatePayloadSchema>;
 export type InvoiceReviewChange = z.infer<typeof invoiceReviewChangeSchema>;
+export type InvoiceClarificationChange = z.infer<typeof invoiceClarificationChangeSchema>;
 export type InvoicePaymentChange = z.infer<typeof invoicePaymentChangeSchema>;
 export type InvoiceRefundPayload = z.infer<typeof invoiceRefundPayloadSchema>;
 export type InvoiceRevert = z.infer<typeof invoiceRevertSchema>;

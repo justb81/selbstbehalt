@@ -2,14 +2,15 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
   InvoiceStatusFlow (docs/architecture.md §5.2, issue #142; step-back issue #230):
-  Presents the invoice lifecycle as three INDEPENDENT tracks — Prüfung, Bezahlung
-  (an den Arzt) and Einreichung/Erstattung (beim Versicherer) — each with its own
-  actions. Payment and submission run in parallel and both unlock once the invoice
-  is geprüft.
+  Presents the invoice lifecycle as four INDEPENDENT tracks — Prüfung, Klärung (mit
+  der Praxis), Bezahlung (an den Arzt) and Einreichung/Erstattung (beim Versicherer) —
+  each with its own actions. Payment and submission run in parallel and both unlock
+  once the invoice is geprüft. The clarification track only appears when positions are
+  flagged or the practice has been asked.
 
   This component only orchestrates (issue #419): one track card per track
-  (`InvoiceReviewTrack`, `InvoicePaymentTrack`, `InvoiceSubmissionTrack`), the
-  refund-capture form (`InvoiceRefundForm`) and the audit trail
+  (`InvoiceReviewTrack`, `InvoiceClarificationTrack`, `InvoicePaymentTrack`,
+  `InvoiceSubmissionTrack`), the refund-capture form (`InvoiceRefundForm`) and the audit trail
   (`InvoiceStatusHistory`). It owns the status-event reload every action triggers
   and the shared `busy` flag that disables the other tracks while one is running.
 -->
@@ -19,14 +20,18 @@
   import { onMount } from 'svelte';
   import { api, ApiError } from '#lib/api/index.js';
   import type {
+    ClarificationStatus,
+    InsuredPerson,
     InvoiceWithPositions,
     InvoiceStatusEvent,
     PaymentStatus,
     ReviewStatus,
   } from '@selbstbehalt/shared';
+  import { clarificationFindings, shouldClarifyFirst } from '#lib/utils/clarification.js';
   import { isNonReimbursable } from '#lib/utils/reimbursability.js';
   import type { RefundFormMode } from '#lib/utils/refund-rows.js';
   import InvoiceReviewTrack from './InvoiceReviewTrack.svelte';
+  import InvoiceClarificationTrack from './InvoiceClarificationTrack.svelte';
   import InvoicePaymentTrack from './InvoicePaymentTrack.svelte';
   import InvoiceSubmissionTrack from './InvoiceSubmissionTrack.svelte';
   import InvoiceRefundForm from './InvoiceRefundForm.svelte';
@@ -36,9 +41,12 @@
 
   let {
     invoice,
+    insuredPerson = null,
     onChanged,
   }: {
     invoice: InvoiceWithPositions;
+    /** The treated person — names patient and sender in the question to the practice. */
+    insuredPerson?: InsuredPerson | null;
     onChanged: () => void;
   } = $props();
 
@@ -50,6 +58,11 @@
    * (to get the insurer's own verdict on record), and no backend guard changes.
    */
   const nothingToSubmit = $derived(isNonReimbursable(invoice));
+
+  /** What the check engine flagged and the practice could be asked about. */
+  const findings = $derived(clarificationFindings(invoice.positions));
+  /** Paying and submitting stay possible, but step back behind the open question. */
+  const clarifyFirst = $derived(shouldClarifyFirst(status, findings));
 
   // ---- Status event history ------------------------------------------------
 
@@ -80,16 +93,16 @@
     onChanged();
   }
 
-  // ---- Review / payment track actions --------------------------------------
+  // ---- Review / clarification / payment track actions ----------------------
 
   let actioning = $state(false);
   let actionError = $state<string | null>(null);
 
-  async function runReview(to: ReviewStatus) {
+  async function run(change: () => Promise<unknown>) {
     actioning = true;
     actionError = null;
     try {
-      await api.invoices.changeReview(invoice.id, { status: to });
+      await change();
       await afterAction();
     } catch (e) {
       actionError =
@@ -99,22 +112,19 @@
     }
   }
 
-  async function runPayment(to: PaymentStatus, paidOn?: string) {
-    actioning = true;
-    actionError = null;
-    try {
-      await api.invoices.changePayment(invoice.id, {
+  const runReview = (to: ReviewStatus) =>
+    run(() => api.invoices.changeReview(invoice.id, { status: to }));
+
+  const runClarification = (to: ClarificationStatus, note?: string) =>
+    run(() => api.invoices.changeClarification(invoice.id, { status: to, note }));
+
+  const runPayment = (to: PaymentStatus, paidOn?: string) =>
+    run(() =>
+      api.invoices.changePayment(invoice.id, {
         status: to,
         ...(to === 'bezahlt' ? { paid_on: paidOn || null } : {}),
-      });
-      await afterAction();
-    } catch (e) {
-      actionError =
-        e instanceof ApiError || e instanceof Error ? e.message : 'Statuswechsel fehlgeschlagen.';
-    } finally {
-      actioning = false;
-    }
-  }
+      }),
+    );
 
   // ---- Submission track ----------------------------------------------------
 
@@ -142,9 +152,20 @@
   <CardContent class="space-y-4">
     <InvoiceReviewTrack {status} {busy} onChange={runReview} />
 
+    {#if findings.length > 0 || status.clarification !== 'keine_rückfrage'}
+      <InvoiceClarificationTrack
+        {invoice}
+        {insuredPerson}
+        {findings}
+        {busy}
+        onChange={runClarification}
+      />
+    {/if}
+
     <InvoicePaymentTrack
       {status}
       {isGeprueft}
+      {clarifyFirst}
       {busy}
       onChange={runPayment}
       onOpenForm={() => (actionError = null)}
@@ -155,6 +176,7 @@
       {status}
       {isGeprueft}
       {nothingToSubmit}
+      {clarifyFirst}
       {busy}
       bind:reverting
       onSubmitStep={goToSubmit}

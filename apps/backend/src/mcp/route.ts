@@ -13,9 +13,11 @@ import { mcpKeyAuth } from '../middleware/auth.js';
 import { registerTools, type ApiRequest } from './tools.js';
 
 const INSTRUCTIONS = `selbstbehalt verwaltet private Krankenversicherungen (PKV): Personen, Verträge,
-versicherte Personen und Arztrechnungen mit Positionen. Rechnungen laufen auf drei unabhängigen
-Status-Tracks (Prüfung, Zahlung, Einreichung). Beträge sind EUR, Datumswerte JJJJ-MM-TT.
-Vor create_invoice oder update_invoice die Positionen mit check_invoice prüfen.`;
+versicherte Personen und Arztrechnungen mit Positionen. Rechnungen laufen auf vier unabhängigen
+Status-Tracks (Prüfung, Klärung mit der Praxis, Zahlung, Einreichung). Beträge sind EUR,
+Datumswerte JJJJ-MM-TT. Vor create_invoice oder update_invoice die Positionen mit check_invoice
+prüfen und die Beanstandungen als flag_reason übernehmen, eine je Zeile. Eine korrigierte Rechnung
+der Praxis ersetzt den Inhalt der bisherigen (update_invoice), sie wird nicht neu angelegt.`;
 
 export interface McpRouteDeps {
   mcpApiKey: string;

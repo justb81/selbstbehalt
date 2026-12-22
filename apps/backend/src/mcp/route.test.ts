@@ -144,6 +144,14 @@ describe('/api/mcp', () => {
     const listed = await call(client, 'list_invoices', { review: 'neu' });
     expect(listed.body).toHaveLength(1);
 
+    const asked = await call(client, 'set_clarification_status', {
+      id: invoice.body.id,
+      status: 'in_klärung',
+    });
+    expect(asked.body.status.clarification).toBe('in_klärung');
+    const open = await call(client, 'list_invoices', { clarification: 'in_klärung' });
+    expect(open.body).toHaveLength(1);
+
     expect((await call(client, 'delete_invoice', { id: invoice.body.id })).isError).toBe(false);
   });
 

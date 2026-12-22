@@ -7,6 +7,11 @@
   (`payment = bezahlt`) or submitted (`submission ≠ nicht_eingereicht`). Those
   steps can still be undone or corrected via the track controls on the invoice
   detail page (issue #230).
+
+  With `?replace=1` the page takes in the corrected invoice the practice sent
+  (§6.2): scanner and empty positions like a new capture, saved into this invoice.
+  Two records would count the same treatment twice. Saving also answers the open
+  question and keeps the previous number and total in the Statusverlauf.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -19,7 +24,8 @@
     loadInvoiceHistory,
     type InsuredOption,
   } from '#lib/api/invoice-form-data.js';
-  import type { InvoiceWithPositions } from '@selbstbehalt/shared';
+  import { formatEur, type InvoiceWithPositions } from '@selbstbehalt/shared';
+  import { readParam } from '#lib/utils/url-state.js';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
   import InvoiceForm from '#lib/components/InvoiceForm.svelte';
   import type { FormPayload } from '#lib/components/InvoiceForm.svelte';
@@ -29,6 +35,7 @@
   import { Card, CardContent } from '@selbstbehalt/ui/card';
 
   const invoiceId = $derived(page.params.id as string);
+  const isReplacement = $derived(readParam(page.url, 'replace', ['1']) !== null);
 
   let invoice = $state<InvoiceWithPositions | null>(null);
   let insuredOptions = $state<InsuredOption[]>([]);
@@ -63,6 +70,27 @@
       : false,
   );
 
+  /**
+   * What a corrected invoice shares with the one it replaces. Everything printed on
+   * the paper is read anew, except the date: it is mandatory, and the previous one is
+   * the better guess than today.
+   */
+  function replacementDraft(current: InvoiceWithPositions): InvoiceWithPositions {
+    return {
+      ...current,
+      payment_due_date: null,
+      invoice_number: null,
+      total_amount: 0,
+      ocr_raw: null,
+      positions: [],
+    };
+  }
+
+  const heading = $derived.by(() => {
+    if (isReplacement) return 'Neue Rechnung aufnehmen';
+    return invoice ? `${invoice.provider_name} bearbeiten` : 'Rechnung bearbeiten';
+  });
+
   let saving = $state(false);
   let formError = $state<string | null>(null);
 
@@ -81,7 +109,16 @@
         total_amount: payload.total_amount,
         notes: payload.notes,
         positions: payload.positions,
+        // The stored raw text belongs to the replaced paper.
+        ...(isReplacement ? { ocr_raw: payload.ocr_raw } : {}),
       });
+      if (isReplacement && invoice.status.clarification === 'in_klärung') {
+        const number = invoice.invoice_number ? `Nr. ${invoice.invoice_number}, ` : '';
+        await api.invoices.changeClarification(invoice.id, {
+          status: 'geklärt',
+          note: `Neue Rechnung aufgenommen (vorher ${number}${formatEur(invoice.total_amount)})`,
+        });
+      }
       await goto(resolve('/invoices/[id]', { id: invoice.id }));
     } catch (e) {
       formError =
@@ -94,15 +131,11 @@
 </script>
 
 <svelte:head>
-  <title>
-    {invoice ? `${invoice.provider_name} bearbeiten` : 'Rechnung bearbeiten'} · selbstbehalt
-  </title>
+  <title>{heading} · selbstbehalt</title>
 </svelte:head>
 
 <div class="container mx-auto max-w-5xl px-4 py-8 space-y-6">
-  <h1 class="text-2xl font-bold tracking-tight">
-    {invoice ? `${invoice.provider_name} bearbeiten` : 'Rechnung bearbeiten'}
-  </h1>
+  <h1 class="text-2xl font-bold tracking-tight">{heading}</h1>
 
   {#if loading}
     <LoadingState label="Rechnungsdaten werden geladen …" />
@@ -121,9 +154,16 @@
     </Card>
   {:else if invoice}
     {@const invoiceId = invoice.id}
+    {#if isReplacement}
+      <p class="text-sm text-muted-foreground">
+        Sie ersetzt die bisherige Rechnung von {invoice.provider_name} über {formatEur(
+          invoice.total_amount,
+        )}.
+      </p>
+    {/if}
     <InvoiceForm
-      mode="edit"
-      initialData={invoice}
+      mode={isReplacement ? 'create' : 'edit'}
+      initialData={isReplacement ? replacementDraft(invoice) : invoice}
       {insuredOptions}
       {saving}
       {formError}

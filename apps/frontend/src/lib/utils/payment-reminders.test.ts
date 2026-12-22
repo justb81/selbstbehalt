@@ -3,7 +3,11 @@
 import type { Invoice, PaymentStatus } from '@selbstbehalt/shared';
 import { describe, expect, it } from 'vitest';
 
-import { classifyInvoiceDue, summarizeDueInvoices } from './payment-reminders';
+import {
+  classifyInvoiceDue,
+  summarizeDueInvoices,
+  upcomingReminderDate,
+} from './payment-reminders';
 
 const ASOF = '2026-06-10';
 const OPTIONS = { leadDays: 7, termDays: 30, asOf: ASOF };
@@ -30,8 +34,10 @@ function invoice(overrides: {
     self_paid_amount: 85,
     status: {
       review: 'geprüft',
+      clarification: 'keine_rückfrage',
       payment: overrides.payment ?? 'offen',
       submission: 'nicht_eingereicht',
+      asked_on: null,
       paid_on: overrides.paid_on ?? null,
     },
     file_path: null,
@@ -39,6 +45,25 @@ function invoice(overrides: {
     notes: null,
   };
 }
+
+describe('upcomingReminderDate', () => {
+  const dueLater = invoice({ payment_due_date: '2026-06-30' });
+
+  it('is the lead time before the Zahlungsziel', () => {
+    expect(upcomingReminderDate(dueLater, OPTIONS)).toBe('2026-06-23');
+  });
+
+  it('is null once the invoice is already flagged', () => {
+    const dueSoon = invoice({ payment_due_date: '2026-06-17' });
+    expect(upcomingReminderDate(dueSoon, OPTIONS)).toBeNull();
+  });
+
+  it('is null for a paid invoice and with Fälligkeits-Hinweise switched off', () => {
+    const paid = invoice({ payment_due_date: '2026-06-30', payment: 'bezahlt' });
+    expect(upcomingReminderDate(paid, OPTIONS)).toBeNull();
+    expect(upcomingReminderDate(dueLater, { ...OPTIONS, leadDays: null })).toBeNull();
+  });
+});
 
 describe('classifyInvoiceDue', () => {
   it('uses the stored Zahlungsziel', () => {

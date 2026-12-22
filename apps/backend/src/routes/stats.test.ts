@@ -655,13 +655,13 @@ describe('GET /api/stats/validations', () => {
     const flagged = [
       {
         goae_number: '1',
-        flag_reason: 'Steigerungsfaktor 3.5 überschreitet den Regelhöchstsatz 2.3 (§5 GOÄ).',
+        flag_reason: 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).',
         charged_amount: 100,
       },
       {
         goae_number: '5',
         flag_reason:
-          'Position 5 ist nur mit festem Gebührensatz (1) berechnungsfähig, abgerechnet wurde Faktor 1.5.',
+          'Position 5 ist nur mit festem Gebührensatz (1) berechnungsfähig, abgerechnet wurde Faktor 1,5.',
         charged_amount: 60,
       },
       {
@@ -684,7 +684,7 @@ describe('GET /api/stats/validations', () => {
       {
         goae_number: '7',
         flag_reason:
-          'Der Höchstwert von 100 EUR (1,0-fach) für die Nummern 7, 8 ist überschritten (Summe: 150 EUR).',
+          'Der Höchstwert von 100,00 € (1,0-fach) für die Nummern 7, 8 ist überschritten (Summe: 150,00 €).',
         charged_amount: 150,
       },
       {

@@ -51,6 +51,7 @@
 import {
   addDaysIso,
   daysUntilDue,
+  formatEur,
   roundCents,
   type BenefitCategory,
   type GoaeCategory,
@@ -64,7 +65,7 @@ import type {
   FeeScheduleId,
   FeeScheduleTable,
 } from './data/fee-schedule.js';
-import { amountMatchesFee, amountMismatchReason } from './charged-amount.js';
+import { amountMatchesFee, amountMismatchReason, formatFactor } from './charged-amount.js';
 
 /** Floating-point tolerance for factor / amount comparisons. */
 const EPS = 1e-6;
@@ -1251,8 +1252,8 @@ export function lookupPosition(
       flags.push({
         code: 'fixed_factor_mismatch',
         reason:
-          `Position ${entry.ziffer} ist nur mit festem Gebührensatz (${fixed.factor}) ` +
-          `berechnungsfähig, abgerechnet wurde Faktor ${raw.multiplier}.`,
+          `Position ${entry.ziffer} ist nur mit festem Gebührensatz (${formatFactor(fixed.factor)}) ` +
+          `berechnungsfähig, abgerechnet wurde Faktor ${formatFactor(raw.multiplier)}.`,
       });
     }
   } else {
@@ -1261,7 +1262,7 @@ export function lookupPosition(
     if (limit != null && raw.multiplier > limit + EPS) {
       flags.push({
         code: 'multiplier_exceeds_limit',
-        reason: `Steigerungsfaktor ${raw.multiplier} überschreitet den Regelhöchstsatz ${limit} (${lawRef(table.feeSchedule)}).`,
+        reason: `Steigerungsfaktor ${formatFactor(raw.multiplier)} überschreitet den Regelhöchstsatz ${formatFactor(limit)} (${lawRef(table.feeSchedule)}).`,
       });
     }
   }
@@ -1549,7 +1550,7 @@ export function validateInvoice(
     if (sum > group.amount + EPS) {
       violations.push({
         type: 'maxAmount',
-        message: `Der Höchstwert von ${group.amount} EUR (1,0-fach) für die Nummern ${group.members.join(', ')} ist überschritten (Summe: ${roundCents(sum)} EUR).`,
+        message: `Der Höchstwert von ${formatEur(group.amount)} (1,0-fach) für die Nummern ${group.members.join(', ')} ist überschritten (Summe: ${formatEur(sum)}).`,
         sourceText: group.sourceText,
         ruleId: group.id,
         ziffern: members,

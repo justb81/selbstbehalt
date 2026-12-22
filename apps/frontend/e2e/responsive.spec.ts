@@ -40,6 +40,11 @@ for (const viewport of VIEWPORTS) {
       await page.goto(`/invoices/${INVOICE_ID}`);
       await expect(page.getByRole('table')).toBeVisible();
       await expectNoHorizontalOverflow(page);
+
+      // The question to the practice is mostly written on the phone.
+      await page.getByRole('button', { name: 'Praxis fragen' }).click();
+      await expect(page.getByLabel('Text für die Praxis')).toBeVisible();
+      await expectNoHorizontalOverflow(page);
     });
 
     // The insured-person form carries four repeaters (BRE ladder, Erstattungs-

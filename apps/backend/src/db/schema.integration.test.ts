@@ -102,8 +102,10 @@ describe('entity chain', () => {
       .get();
     expect(current).toMatchObject({
       review: 'neu',
+      clarification: 'keine_rückfrage',
       payment: 'offen',
       submission: 'nicht_eingereicht',
+      asked_on: null,
       paid_on: null,
     });
 
@@ -349,6 +351,21 @@ describe('migration 0005 — non-fee-schedule base_amount backfill', () => {
     handle.sqlite.exec(backfillSql);
     expect(readBase(goae)).toBe(20.11);
     expect(readBase(consistent)).toBe(3);
+  });
+});
+
+describe('migration journal', () => {
+  it('has strictly increasing timestamps', () => {
+    // Drizzle runs a migration only if its `when` is later than the last applied one; an
+    // equal or earlier value (two branches merged) would skip it without an error.
+    const { entries } = JSON.parse(
+      readFileSync(
+        fileURLToPath(new URL('./migrations/meta/_journal.json', import.meta.url)),
+        'utf8',
+      ),
+    ) as { entries: { when: number }[] };
+    const times = entries.map((entry) => entry.when);
+    expect(times).toEqual([...new Set(times)].sort((a, b) => a - b));
   });
 });
 

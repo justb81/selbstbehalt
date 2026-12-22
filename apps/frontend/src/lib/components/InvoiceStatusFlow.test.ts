@@ -3,18 +3,26 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { InvoiceStatus, InvoiceWithPositions, InvoiceStatusEvent } from '@selbstbehalt/shared';
+import type {
+  InsuredPerson,
+  InvoiceStatus,
+  InvoiceWithPositions,
+  InvoiceStatusEvent,
+} from '@selbstbehalt/shared';
 
 vi.mock('#lib/api/index.js', () => ({
   api: {
     invoices: {
       events: vi.fn().mockResolvedValue([]),
       changeReview: vi.fn().mockResolvedValue({}),
+      changeClarification: vi.fn().mockResolvedValue({}),
       changePayment: vi.fn().mockResolvedValue({}),
       refund: vi.fn().mockResolvedValue({}),
       revertSubmission: vi.fn().mockResolvedValue({}),
       getSubmission: vi.fn().mockRejectedValue(new Error('not found')),
     },
+    contracts: { get: vi.fn().mockResolvedValue({ policyholder_id: 'p-parent' }) },
+    persons: { get: vi.fn().mockResolvedValue({ name: 'Thomas Berger' }) },
   },
   ApiError: class ApiError extends Error {
     constructor(
@@ -37,14 +45,20 @@ vi.mock('$app/paths', () => ({
   },
 }));
 
+// The reminder day comes from the settings store, which resolves the API base URL
+// from this env module.
+vi.mock('$app/env/public', () => ({ PUBLIC_API_URL: undefined }));
+
 import InvoiceStatusFlow from './InvoiceStatusFlow.svelte';
 import { api, ApiError } from '#lib/api/index.js';
 import { goto } from '$app/navigation';
 
 const GROUND: InvoiceStatus = {
   review: 'neu',
+  clarification: 'keine_rückfrage',
   payment: 'offen',
   submission: 'nicht_eingereicht',
+  asked_on: null,
   paid_on: null,
 };
 
@@ -91,7 +105,7 @@ function inv(
 }
 
 describe('InvoiceStatusFlow — Prüfung track', () => {
-  it('renders the three track badges', async () => {
+  it('renders the badges of review, payment and submission', async () => {
     render(InvoiceStatusFlow, { props: { invoice: BASE_INVOICE, onChanged: vi.fn() } });
     expect(await screen.findByText('Neu')).toBeInTheDocument();
     expect(screen.getByText('Offen')).toBeInTheDocument();
@@ -129,6 +143,166 @@ describe('InvoiceStatusFlow — Prüfung track', () => {
       props: { invoice: inv({ review: 'geprüft', payment: 'bezahlt' }), onChanged: vi.fn() },
     });
     expect(await screen.findByRole('button', { name: 'Prüfung zurücknehmen' })).toBeDisabled();
+  });
+});
+
+describe('InvoiceStatusFlow — Klärung track', () => {
+  const FLAGGED: Partial<InvoiceWithPositions> = {
+    positions: [
+      {
+        ...BASE_INVOICE.positions[0]!,
+        goae_number: '6',
+        multiplier: 3.5,
+        is_valid: false,
+        flag_reason: 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).',
+      },
+    ],
+  };
+  const CHILD: InsuredPerson = {
+    id: 'ip-1',
+    person_id: 'p-child',
+    person_name: 'Emma Berger',
+    contract_id: 'c-1',
+    kvnr: null,
+    tariff_name: null,
+    monthly_premium: 100,
+    self_retention: 0,
+    bre_structure: null,
+    included_benefits: null,
+    start_date: null,
+    end_date: null,
+    notes: null,
+    created_at: '2025-01-01T00:00:00Z',
+  };
+  const asked: Partial<InvoiceStatus> = {
+    review: 'geprüft',
+    clarification: 'in_klärung',
+    asked_on: '2025-03-20',
+  };
+
+  function renderFlow(
+    status: Partial<InvoiceStatus>,
+    over: Partial<InvoiceWithPositions> = FLAGGED,
+  ) {
+    const onChanged = vi.fn();
+    render(InvoiceStatusFlow, {
+      props: { invoice: inv(status, over), insuredPerson: CHILD, onChanged },
+    });
+    return onChanged;
+  }
+
+  it('stays away while nothing is flagged and nobody was asked', async () => {
+    renderFlow({ review: 'geprüft' }, {});
+    expect(await screen.findByRole('button', { name: 'Als bezahlt markieren' })).toBeVisible();
+    expect(screen.queryByText('Klärung mit der Praxis')).not.toBeInTheDocument();
+  });
+
+  it('puts the question first and lets paying and submitting step back', async () => {
+    renderFlow({ review: 'geprüft' });
+    expect(await screen.findByRole('button', { name: 'Praxis fragen' })).toBeEnabled();
+    expect(screen.getByText('Ziffer 6')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Trotzdem als bezahlt markieren' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Trotzdem einreichen …' })).toBeEnabled();
+  });
+
+  it('offers an editable text signed by the Versicherungsnehmer and records the question', async () => {
+    const user = userEvent.setup();
+    const onChanged = renderFlow({ review: 'geprüft' });
+
+    await user.click(await screen.findByRole('button', { name: 'Praxis fragen' }));
+    const field = await screen.findByLabelText<HTMLTextAreaElement>('Text für die Praxis');
+    expect(field.value).toContain('Rechnung R-2025-042 vom 15.03.2025 für Emma Berger');
+    expect(field.value).toContain('Bis dahin warte ich mit der Zahlung.');
+    expect(field.value).toMatch(/Thomas Berger$/);
+
+    await user.click(screen.getByRole('button', { name: 'Ich habe nachgefragt' }));
+    await waitFor(() =>
+      expect(api.invoices.changeClarification).toHaveBeenCalledWith('inv-1', {
+        status: 'in_klärung',
+        note: undefined,
+      }),
+    );
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('copies the text as edited', async () => {
+    const user = userEvent.setup();
+    renderFlow({ review: 'geprüft' });
+    await user.click(await screen.findByRole('button', { name: 'Praxis fragen' }));
+    const field = await screen.findByLabelText('Text für die Praxis');
+    await user.clear(field);
+    await user.type(field, 'Meine Frage');
+    await user.click(screen.getByRole('button', { name: 'Text kopieren' }));
+
+    expect(await screen.findByText('Text kopiert.')).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe('Meine Frage');
+  });
+
+  it('keeps the text usable when the sender cannot be loaded', async () => {
+    vi.mocked(api.contracts.get).mockRejectedValueOnce(new Error('offline'));
+    const user = userEvent.setup();
+    renderFlow({ review: 'geprüft' });
+    await user.click(await screen.findByRole('button', { name: 'Praxis fragen' }));
+    const field = await screen.findByLabelText<HTMLTextAreaElement>('Text für die Praxis');
+    expect(field.value).toMatch(/Emma Berger$/);
+  });
+
+  it('shows since when the answer is outstanding and takes the question back', async () => {
+    const user = userEvent.setup();
+    renderFlow(asked);
+    expect(await screen.findByText('In Klärung')).toBeInTheDocument();
+    expect(screen.getByText('gefragt am 20.03.2025')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Rückfrage zurücknehmen' }));
+    await waitFor(() =>
+      expect(api.invoices.changeClarification).toHaveBeenCalledWith('inv-1', {
+        status: 'keine_rückfrage',
+        note: undefined,
+      }),
+    );
+  });
+
+  it('names the day the app reminds of the payment', async () => {
+    renderFlow(asked, { ...FLAGGED, payment_due_date: '2099-01-31' });
+    expect(await screen.findByText(/erinnert dich die App ab 24\.01\.2099/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [/^Die Rechnung stimmt so/, 'geklärt', 'Rechnung stimmt laut Praxis'],
+    [/^Praxis ändert nichts/, 'strittig', 'Praxis ändert nichts'],
+  ])('records the answer %s', async (name, status, note) => {
+    const user = userEvent.setup();
+    renderFlow(asked);
+    await user.click(await screen.findByRole('button', { name: 'Antwort eintragen' }));
+    await user.click(screen.getByRole('button', { name }));
+    await waitFor(() =>
+      expect(api.invoices.changeClarification).toHaveBeenCalledWith('inv-1', { status, note }),
+    );
+  });
+
+  it('leads a corrected invoice into this one instead of a second record', async () => {
+    const user = userEvent.setup();
+    renderFlow(asked);
+    await user.click(await screen.findByRole('button', { name: 'Antwort eintragen' }));
+    expect(screen.getByRole('link', { name: /^Neue Rechnung ist da/ })).toHaveAttribute(
+      'href',
+      '/invoices/inv-1/edit?replace=1',
+    );
+  });
+
+  it('does not offer the replacement while the invoice is locked by a payment', async () => {
+    const user = userEvent.setup();
+    renderFlow({ ...asked, payment: 'bezahlt', paid_on: '2025-04-01' });
+    await user.click(await screen.findByRole('button', { name: 'Antwort eintragen' }));
+    expect(screen.queryByRole('link', { name: /^Neue Rechnung ist da/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/nimm zuerst Zahlung und Einreichung zurück/)).toBeInTheDocument();
+  });
+
+  it('makes paying the next step again once answered, and allows asking again', async () => {
+    renderFlow({ review: 'geprüft', clarification: 'strittig' });
+    expect(await screen.findByText('Strittig')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Als bezahlt markieren' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Erneut nachfragen' })).toBeEnabled();
   });
 });
 

@@ -18,6 +18,7 @@
  */
 import {
   invoiceCreatePayloadSchema,
+  joinFlagReasons,
   roundCents,
   type GoaeCategory,
   type InvoiceCreatePayload,
@@ -258,7 +259,7 @@ export function toReviewPositions(scan: ScanResult): ReviewPosition[] {
       baseAmount: p.baseAmount ?? 0,
       chargedAmount: p.chargedAmount,
       isValid: p.isValid,
-      flagReason: p.flags.length > 0 ? p.flags.map((f) => f.reason).join(' ') : null,
+      flagReason: joinFlagReasons(p.flags.map((f) => f.reason)),
       confidence: scan.positionConfidence[i] ?? 1,
       lineIndex: scan.positionLineIndex[i] ?? null,
     };

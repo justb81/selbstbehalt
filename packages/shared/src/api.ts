@@ -162,7 +162,7 @@ export type ReductionRollup = z.infer<typeof reductionRollupSchema>;
 /**
  * Coarse category a `flag_reason` string is bucketed into (see #239). Derived
  * heuristically from the fixed German phrase templates the GOÄ parser emits
- * (`packages/medic-invoice-check/.../goae-parser.ts`) — not a persisted column.
+ * (`packages/fee-rules/src/goae-parser.ts`) — not a persisted column.
  */
 export const validationFlagCategoryValues = [
   'steigerungsfaktor',

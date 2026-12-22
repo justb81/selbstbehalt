@@ -3,15 +3,17 @@
 //
 // `/api/invoices` CRUD plus the lifecycle endpoints (§5.4, issue #12/#139/#142).
 //
-// The lifecycle is modelled as three INDEPENDENT tracks whose current value is
+// The lifecycle is modelled as four INDEPENDENT tracks whose current value is
 // derived from the append-only `invoice_status_events` log (latest event per track,
 // read from the `invoice_current_status` view):
-//   review:      neu ↔ geprüft            (Anlage/Prüfung gate)
-//   payment:     offen ↔ bezahlt          (Bezahlung an den Arzt)
-//   submission:  nicht_eingereicht → eingereicht → erstattet
+//   review:         neu ↔ geprüft            (Anlage/Prüfung gate)
+//   clarification:  keine_rückfrage → in_klärung → geklärt | strittig  (Rückfrage bei der Praxis)
+//   payment:        offen ↔ bezahlt          (Bezahlung an den Arzt)
+//   submission:     nicht_eingereicht → eingereicht → erstattet
 //
 // Payment and submission run in parallel — the insurer's refund often arrives before
 // the doctor is paid — and both may only leave their ground state once review = geprüft.
+// The clarification track is informative: it depends on no other track and locks none.
 // An invoice is locked for editing once it is paid or submitted. `eligible_amount` is
 // recomputed from the positions on every write; `self_paid_amount` is derived on read,
 // because the Selbstbehalt spans all invoices of a Leistungsjahr (lib/invoice-amounts.ts).
@@ -22,6 +24,8 @@
 // place without a track change.
 
 import {
+  clarificationStatusValues,
+  invoiceClarificationChangeSchema,
   invoiceCreatePayloadSchema,
   invoicePaymentChangeSchema,
   invoiceRefundPayloadSchema,
@@ -63,6 +67,7 @@ import { idParam, jsonBody, queryParams } from '../lib/validation.js';
 const listQuerySchema = z.object({
   insured_person_id: uuid.optional(),
   review: z.enum(reviewStatusValues).optional(),
+  clarification: z.enum(clarificationStatusValues).optional(),
   payment: z.enum(paymentStatusValues).optional(),
   submission: z.enum(submissionStatusValues).optional(),
   from: isoDate.optional(),
@@ -81,8 +86,10 @@ function selectInvoicesWithStatus(db: Executor) {
       invoice: invoices,
       status: {
         review: invoiceCurrentStatus.review,
+        clarification: invoiceCurrentStatus.clarification,
         payment: invoiceCurrentStatus.payment,
         submission: invoiceCurrentStatus.submission,
+        asked_on: invoiceCurrentStatus.asked_on,
         paid_on: invoiceCurrentStatus.paid_on,
       },
     })
@@ -178,6 +185,7 @@ export function createInvoicesRoute(db: Database) {
       const conditions: (SQL | undefined)[] = [
         f.insured_person_id ? eq(invoices.insured_person_id, f.insured_person_id) : undefined,
         f.review ? eq(invoiceCurrentStatus.review, f.review) : undefined,
+        f.clarification ? eq(invoiceCurrentStatus.clarification, f.clarification) : undefined,
         f.payment ? eq(invoiceCurrentStatus.payment, f.payment) : undefined,
         f.submission ? eq(invoiceCurrentStatus.submission, f.submission) : undefined,
         f.from ? gte(invoices.invoice_date, f.from) : undefined,
@@ -266,7 +274,9 @@ export function createInvoicesRoute(db: Database) {
         .select()
         .from(invoiceStatusEvents)
         .where(eq(invoiceStatusEvents.invoice_id, id))
-        .orderBy(desc(invoiceStatusEvents.changed_at))
+        // Newest first in recording order; changed_at may carry a back- or future-dated
+        // Zahlungsdatum (ADR-0008).
+        .orderBy(sql`${invoiceStatusEvents}.rowid DESC`)
         .all();
       return c.json(rows);
     })
@@ -335,6 +345,22 @@ export function createInvoicesRoute(db: Database) {
         });
       }
       appendEvent(db, id, 'review', input.status, input.note);
+      return c.json(invoiceDto(db, findInvoice(db, id)!));
+    })
+    .post('/:id/clarification', idParam, jsonBody(invoiceClarificationChangeSchema), (c) => {
+      const { id } = c.req.valid('param');
+      const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
+      const input = c.req.valid('json');
+      if (status.clarification === input.status) {
+        throw new HTTPException(409, { message: `Klärungsstatus ist bereits '${input.status}'` });
+      }
+      const isAnswer = input.status === 'geklärt' || input.status === 'strittig';
+      if (isAnswer && status.clarification !== 'in_klärung') {
+        throw new HTTPException(409, {
+          message: "Eine Antwort setzt eine offene Rückfrage voraus (Status 'in_klärung')",
+        });
+      }
+      appendEvent(db, id, 'clarification', input.status, input.note);
       return c.json(invoiceDto(db, findInvoice(db, id)!));
     })
     .post('/:id/payment', idParam, jsonBody(invoicePaymentChangeSchema), (c) => {

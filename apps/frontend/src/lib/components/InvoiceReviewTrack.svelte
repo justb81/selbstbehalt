@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  Track 1 of the invoice lifecycle (docs/architecture.md §5.2): Prüfung.
+  Review track of the invoice lifecycle (docs/architecture.md §5.2): Prüfung.
   `geprüft` unlocks the payment and submission tracks, so it can only be taken
   back while both of them are still at their ground state.
 -->

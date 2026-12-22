@@ -10,6 +10,7 @@
   import { page } from '$app/state';
   import { api } from '#lib/api/index.js';
   import {
+    clarificationStatusValues,
     paymentStatusValues,
     submissionStatusValues,
     type InsuredPerson,
@@ -34,6 +35,9 @@
   // Read-only for now — the write-back lands with the InvoiceList rebuild (#466).
   const initialSubmission = $derived(
     readParam(page.url, 'submission', submissionStatusValues) ?? undefined,
+  );
+  const initialClarification = $derived(
+    readParam(page.url, 'clarification', clarificationStatusValues) ?? undefined,
   );
   const initialPayment = $derived(readParam(page.url, 'payment', paymentStatusValues) ?? undefined);
 
@@ -94,6 +98,7 @@
       {invoices}
       {persons}
       {insuredPersons}
+      {initialClarification}
       {initialPayment}
       {initialSubmission}
       newInvoiceHref={resolve('/invoices/new')}

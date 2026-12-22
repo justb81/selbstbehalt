@@ -4,7 +4,7 @@
 // Data-driven dashboard checks over the named seed scenarios (issue #378): the
 // same spec runs against every precondition, so the fachliche Variantenbreite —
 // several Personen/Verträge, tariffs with and without a meaningful Selbstbehalt,
-// all combinations of the three status tracks, and every Günstigerprüfungs-Ampel —
+// all combinations of payment and submission, and every Günstigerprüfungs-Ampel —
 // is covered end-to-end instead of only in unit tests.
 
 import type { Locator, Page } from '@playwright/test';

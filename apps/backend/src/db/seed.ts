@@ -159,7 +159,7 @@ export function seed(handle: DbHandle): void {
         treatment_date: '2026-06-01',
         eligible_amount: null, // nicht erstattungsfähig (Steigerungsfaktor überschritten)
         is_valid: false,
-        flag_reason: 'Steigerungsfaktor 3.5 überschreitet Regelgrenze 2.3 (§5 GOÄ)',
+        flag_reason: 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).',
       },
       {
         // Arznei-/Hilfsmittel per Rezept: keine Ziffer, Faktor fix 1, Betrag = Anzahl × Basis.

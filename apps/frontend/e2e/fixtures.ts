@@ -80,7 +80,7 @@ const POSITIONS = [
     eligible_amount: 31.89,
     refund_amount: null,
     is_valid: false,
-    flag_reason: 'Steigerungsfaktor überschreitet den zulässigen Höchstwert (2,3)',
+    flag_reason: 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).',
   },
 ];
 
@@ -96,7 +96,14 @@ export const INVOICE_LIST_ITEM = {
   provider_name: 'Praxis Dr. med. Mustermann',
   provider_type: null,
   total_amount: 58,
-  status: { review: 'neu', payment: 'offen', submission: 'nicht_eingereicht', paid_on: null },
+  status: {
+    review: 'neu',
+    clarification: 'keine_rückfrage',
+    payment: 'offen',
+    submission: 'nicht_eingereicht',
+    asked_on: null as string | null,
+    paid_on: null,
+  },
   file_path: null,
   ocr_raw: null,
   notes: null,
@@ -107,7 +114,7 @@ export const INVOICE_LIST_ITEM = {
 
 export const INVOICE = { ...INVOICE_LIST_ITEM, positions: POSITIONS };
 
-/** The three derived status tracks of the invoice DTO (see CLAUDE.md). */
+/** The derived status tracks of the invoice DTO (see CLAUDE.md). */
 export type InvoiceStatusFixture = typeof INVOICE_LIST_ITEM.status;
 
 // `GET /api/invoices/:id/submission` — only reached once the invoice is

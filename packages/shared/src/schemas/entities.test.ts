@@ -207,8 +207,10 @@ describe('invoiceCreateSchema', () => {
         self_paid_amount: 0,
         status: {
           review: 'neu',
+          clarification: 'keine_rückfrage',
           payment: 'offen',
           submission: 'nicht_eingereicht',
+          asked_on: null,
           paid_on: null,
         },
       }).success,

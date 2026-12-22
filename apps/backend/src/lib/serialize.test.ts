@@ -36,8 +36,10 @@ describe('serializers', () => {
     const invoice = { id: ID } as Parameters<typeof serializeInvoice>[0]['invoice'];
     const status = {
       review: 'geprüft' as const,
+      clarification: 'keine_rückfrage' as const,
       payment: 'bezahlt' as const,
       submission: 'nicht_eingereicht' as const,
+      asked_on: null,
       paid_on: '2026-07-01',
     };
     expect(serializeInvoice({ invoice, status }, 22.5)).toEqual({

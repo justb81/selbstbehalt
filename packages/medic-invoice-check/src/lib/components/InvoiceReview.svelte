@@ -39,6 +39,7 @@
     DEFAULT_PAYMENT_TERM_DAYS,
     formatEur,
     isNonScheduleCategory,
+    joinFlagReasons,
     PROVIDER_TYPE_LABELS,
     providerTypeValues,
     roundCents,
@@ -542,7 +543,7 @@
           // Always take base_amount from the table when the Ziffer is known.
           base_amount: result.baseAmount ?? pos.base_amount,
           is_valid: result.isValid,
-          flag_reason: result.flags.length > 0 ? result.flags.map((f) => f.reason).join(' ') : null,
+          flag_reason: joinFlagReasons(result.flags.map((f) => f.reason)),
           // Seed the Leistungsbereich from the fee table, falling back to the
           // whole-invoice default from the provider type — unless the user pinned it
           // via the picker (benefit_category_overridden), in which case it is kept.
@@ -648,7 +649,7 @@
         base_amount: p.baseAmount ?? 0,
         charged_amount: p.chargedAmount,
         is_valid: p.isValid,
-        flag_reason: p.flags.length > 0 ? p.flags.map((f) => f.reason).join(' ') : null,
+        flag_reason: joinFlagReasons(p.flags.map((f) => f.reason)),
         confidence: 1,
         benefit_category: null,
       }));
@@ -1177,7 +1178,7 @@
                       class="flex items-start gap-2 rounded-md border border-warning/60 px-2.5 py-2 text-xs font-medium text-warning"
                     >
                       <TriangleAlertIcon class="size-3.5 shrink-0 translate-y-px" />
-                      <span>{pos.flag_reason}</span>
+                      <span class="whitespace-pre-line">{pos.flag_reason}</span>
                     </div>
                     {#if hasAmountMismatch(pos)}
                       <Button

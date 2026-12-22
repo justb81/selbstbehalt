@@ -28,8 +28,10 @@ function invoice(overrides: {
     self_paid_amount: 85,
     status: {
       review: 'geprüft',
+      clarification: 'keine_rückfrage',
       payment: overrides.payment ?? 'offen',
       submission: 'nicht_eingereicht',
+      asked_on: null,
       paid_on: overrides.paid_on ?? null,
     },
     file_path: null,
