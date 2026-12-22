@@ -210,19 +210,20 @@ describe('invoice mapping', () => {
         providerType: 'arzt',
         totalAmount: 85,
         eligibleAmount: 62.5,
-        selfPaidAmount: 0,
         filePath: null,
         ocrRaw: null,
         notes: 'x',
         createdAt: NOW,
       },
       status,
+      22.5,
     );
     expect(result).toMatchObject({
       insured_person_id: ID,
       provider_name: 'Dr. Müller',
       payment_due_date: '2026-07-01',
       eligible_amount: 62.5,
+      self_paid_amount: 22.5,
       status,
     });
   });

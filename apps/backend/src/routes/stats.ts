@@ -11,7 +11,9 @@
 //   - `GET /validations`                Beanstandungen + Steigerungsfaktor-Verteilung
 //
 // The aggregation runs as SQL `SUM`s in the database (not row-by-row in JS), and
-// the BRE projection reuses the shared ladder helper (#17) — no duplication.
+// the BRE projection reuses the shared ladder helper (#17) — no duplication. The one
+// exception is what was paid out and self-borne: the Selbstbehalt is used up invoice
+// by invoice, so those two sums add up `loadInvoiceAmounts`.
 
 import {
   projectedBREForStreak,
@@ -43,6 +45,7 @@ import {
   invoices,
   submissions,
 } from '../db/schema.js';
+import { loadInvoiceAmounts, TREATMENT_YEAR } from '../lib/invoice-amounts.js';
 
 /**
  * Categorises a `flag_reason` string into a {@link ValidationFlagCategory} by
@@ -69,9 +72,6 @@ const FLAG_CATEGORY_CASE = sql<ValidationFlagCategory>`
     else 'sonstiges'
   end
 `;
-
-/** Leistungsjahr extracted from `treatment_date` (`YYYY-MM-DD` → `YYYY`). */
-const TREATMENT_YEAR = sql<number>`cast(substr(${invoicePositions.treatmentDate}, 1, 4) as integer)`;
 
 /** The column each `group_by` dimension of `GET /reductions` groups by. */
 function reductionGroupColumn(groupBy: ReductionGroupBy) {
@@ -103,6 +103,8 @@ export function createStatsRoute(db: Database) {
       const yearStart = `${year}-01-01`;
       const yearEnd = `${year}-12-31`;
 
+      const inYear = and(gte(invoices.invoiceDate, yearStart), lte(invoices.invoiceDate, yearEnd));
+
       // Invoices of the year, summed by invoice_date. COALESCE turns the empty
       // set (and NULL eligible_amount) into 0 instead of NULL.
       const invoiceAgg = db
@@ -110,22 +112,27 @@ export function createStatsRoute(db: Database) {
           count: sql<number>`count(*)`,
           total: sql<number>`coalesce(sum(${invoices.totalAmount}), 0)`,
           eligible: sql<number>`coalesce(sum(${invoices.eligibleAmount}), 0)`,
-          selfPaid: sql<number>`coalesce(sum(${invoices.selfPaidAmount}), 0)`,
         })
         .from(invoices)
-        .where(and(gte(invoices.invoiceDate, yearStart), lte(invoices.invoiceDate, yearEnd)))
+        .where(inYear)
         .get();
 
-      // Refunds actually received in the year: sum invoice_positions.refund_amount
-      // for positions whose invoice has a submission with refund_date in this year.
-      const refundAgg = db
-        .select({
-          refunds: sql<number>`coalesce(sum(${invoicePositions.refundAmount}), 0)`,
-        })
-        .from(invoicePositions)
-        .innerJoin(submissions, eq(submissions.invoiceId, invoicePositions.invoiceId))
+      const amounts = loadInvoiceAmounts(db);
+      // Self-borne share of the year's invoices.
+      const selfPaid = db
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(inYear)
+        .all()
+        .reduce((sum, { id }) => sum + (amounts.get(id)?.selfPaid ?? 0), 0);
+      // Refunds actually received in the year: what was paid out after the Selbstbehalt
+      // on invoices whose submission has its refund_date in this year.
+      const payout = db
+        .select({ id: submissions.invoiceId })
+        .from(submissions)
         .where(and(gte(submissions.refundDate, yearStart), lte(submissions.refundDate, yearEnd)))
-        .get();
+        .all()
+        .reduce((sum, { id }) => sum + (amounts.get(id)?.payout ?? 0), 0);
 
       // Premium refund booked in the year across all insured persons.
       const breAgg = db
@@ -139,8 +146,8 @@ export function createStatsRoute(db: Database) {
         invoice_count: invoiceAgg?.count ?? 0,
         total_amount: roundCents(invoiceAgg?.total ?? 0),
         eligible_amount: roundCents(invoiceAgg?.eligible ?? 0),
-        self_paid_amount: roundCents(invoiceAgg?.selfPaid ?? 0),
-        refund_amount: roundCents(refundAgg?.refunds ?? 0),
+        self_paid_amount: roundCents(selfPaid),
+        refund_amount: roundCents(payout),
         bre_amount: roundCents(breAgg?.bre ?? 0),
       };
       return c.json(body);

@@ -124,8 +124,9 @@
   </div>
   <p class="text-xs text-muted-foreground">
     {entryMode === 'category'
-      ? 'Betrag je Kategorie laut Leistungsabrechnung; wird auf die Positionen verteilt. 0 = abgelehnt.'
-      : 'Betrag je Position. 0 = abgelehnt. Vorbefüllt mit dem erstattungsfähigen Betrag.'}
+      ? 'Anerkannter Betrag je Kategorie laut Leistungsabrechnung; wird auf die Positionen verteilt. 0 = abgelehnt.'
+      : 'Anerkannter Betrag je Position. 0 = abgelehnt. Vorbefüllt mit dem erstattungsfähigen Betrag.'}
+    Auch eintragen, wenn der Versicherer ihn vom Selbstbehalt abzieht, statt ihn auszuzahlen.
   </p>
 
   {#if invoice.positions.length === 0}
@@ -137,7 +138,7 @@
           <TableRow>
             <TableHead>Kategorie</TableHead>
             <TableHead class="text-right">Betrag (€)</TableHead>
-            <TableHead class="w-32 text-right">Erstattet (€)</TableHead>
+            <TableHead class="w-32 text-right">Anerkannt (€)</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -175,7 +176,7 @@
             <TableHead>Ziffer</TableHead>
             <TableHead>Beschreibung</TableHead>
             <TableHead class="text-right">Betrag (€)</TableHead>
-            <TableHead class="w-32 text-right">Erstattet (€)</TableHead>
+            <TableHead class="w-32 text-right">Anerkannt (€)</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>

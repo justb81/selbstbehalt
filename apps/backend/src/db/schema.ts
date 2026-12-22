@@ -121,8 +121,6 @@ export const invoices = sqliteTable('invoices', {
   totalAmount: real('total_amount').notNull(),
   // Server-computed: Σ positions.eligible_amount (read-only from the client).
   eligibleAmount: real('eligible_amount'),
-  // Server-computed: Σ charged_amount − Σ coalesce(refund_amount, 0).
-  selfPaidAmount: real('self_paid_amount').notNull().default(0),
   // No denormalised status column: the lifecycle state is derived from
   // invoice_status_events (see invoiceCurrentStatus view / deriveInvoiceStatus).
   filePath: text('file_path'),
@@ -154,7 +152,11 @@ export const invoicePositions = sqliteTable('invoice_positions', {
   chargedAmount: real('charged_amount').notNull(),
   /** Erstattungsfähiger Betrag je Position in EUR (nullable = noch nicht berechnet). */
   eligibleAmount: real('eligible_amount'),
-  /** Tatsächlich erstatteter Betrag je Position (nullable = noch nicht erstattet; 0 = Ablehnung). */
+  /**
+   * Vom Versicherer anerkannter Betrag je Position, **vor** Abzug des Selbstbehalts
+   * (nullable = noch nicht abgerechnet; 0 = Ablehnung). Was davon ausgezahlt wurde,
+   * leitet `lib/invoice-amounts.ts` ab.
+   */
   refundAmount: real('refund_amount'),
   isValid: integer('is_valid', { mode: 'boolean' }),
   flagReason: text('flag_reason'),

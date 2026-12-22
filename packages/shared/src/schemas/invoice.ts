@@ -9,9 +9,9 @@ import { invoicePositionInputSchema, invoicePositionSchema } from './invoice-pos
 
 /**
  * Client-settable fields on invoice create/update.
- * `eligible_amount` and `self_paid_amount` are derived server-side from positions
- * (Σ positions.eligible_amount and Σ charged_amount − Σ coalesce(refund_amount,0))
- * and must not be sent by the client.
+ * `eligible_amount` (Σ positions.eligible_amount) and `self_paid_amount` (Σ charged_amount
+ * minus what the insurer paid out after the Selbstbehalt) are derived server-side and must
+ * not be sent by the client.
  */
 export const invoiceCreateSchema = z
   .object({
@@ -48,13 +48,14 @@ export const invoiceCreatePayloadSchema = invoiceCreateSchema.extend({
 
 /**
  * Read-back shape of a persisted invoice. `eligible_amount` and `self_paid_amount`
- * are server-computed aggregates from positions (read-only from the client's perspective).
+ * are server-computed (read-only from the client's perspective).
  */
 export const invoiceSchema = invoiceCreateSchema.extend({
   ...auditFields,
   // Server-computed: Σ positions.eligible_amount (nullable until the engine has run).
   eligible_amount: money.nullish(),
-  // Server-computed: Σ charged_amount − Σ coalesce(refund_amount, 0).
+  // Server-derived on read: Σ charged_amount − payout. The payout is what the insurer
+  // recognised beyond the Selbstbehalt, across all invoices of the person and Leistungsjahr.
   self_paid_amount: money,
   // Server-derived from the status-event log (latest event per track); read-only.
   status: invoiceStatusSchema,
@@ -97,7 +98,8 @@ export const invoicePaymentChangeSchema = z
   .strict();
 
 /**
- * `PUT /api/invoices/:id/refund` body: per-position refund amounts.
+ * `PUT /api/invoices/:id/refund` body: per-position refund amounts — what the insurer
+ * recognised, before the Selbstbehalt, even if it paid out less or nothing.
  * From `submission = 'eingereicht'`, advances the submission track → `erstattet` and
  * writes refund_amount per position. From `erstattet`, corrects the already-recorded
  * amounts in place without a track change (issue #230 "Bearbeiten"). refund_amount = 0

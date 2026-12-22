@@ -122,7 +122,7 @@ export function seed(handle: DbHandle): void {
   // ── Invoice 1: geprüft, nicht eingereicht ──────────────────────────────────
   // Gemischte Rechnung: zwei GOÄ-Positionen (eine regelkonform, eine überschreitend)
   // plus eine Arznei-/Hilfsmittel-Position (Anzahl × Basis, pauschal 100 % erstattet).
-  // eligible_amount = 10.72 + 49.90 = 60.62; self_paid_amount = 131.01 (Σ charged)
+  // eligible_amount = 10.72 + 49.90 = 60.62
   const invoice1 = db
     .insert(invoices)
     .values({
@@ -135,7 +135,6 @@ export function seed(handle: DbHandle): void {
       providerType: 'arzt',
       totalAmount: 131.01,
       eligibleAmount: 60.62,
-      selfPaidAmount: 131.01,
     })
     .returning()
     .get();
@@ -200,7 +199,6 @@ export function seed(handle: DbHandle): void {
   // GOZ-Rechnung mit Leistungen aus 2024 und 2025. Zeigt, dass das Leistungsdatum
   // je Position die BRE-Jahreszuordnung bestimmt (Issue #139).
   // eligible_amount = 40.92 + 496.0 = 536.92
-  // self_paid_amount = (40.92−40.92) + (579.08−396.8) = 182.28
   const invoice2 = db
     .insert(invoices)
     .values({
@@ -212,7 +210,6 @@ export function seed(handle: DbHandle): void {
       providerType: 'zahnarzt',
       totalAmount: 620.0,
       eligibleAmount: 536.92,
-      selfPaidAmount: 182.28,
     })
     .returning()
     .get();

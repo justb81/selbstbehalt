@@ -89,7 +89,6 @@ beforeEach(() => {
       providerName: 'Dr. A',
       totalAmount: 100,
       eligibleAmount: 80,
-      selfPaidAmount: 20,
     })
     .returning()
     .get();
@@ -101,7 +100,6 @@ beforeEach(() => {
       providerName: 'Dr. B',
       totalAmount: 200,
       eligibleAmount: 150,
-      selfPaidAmount: 50,
     })
     .run();
   const inv2026c = db
@@ -112,7 +110,6 @@ beforeEach(() => {
       providerName: 'Dr. C',
       totalAmount: 300,
       eligibleAmount: 250,
-      selfPaidAmount: 50,
     })
     .returning()
     .get();
@@ -191,9 +188,24 @@ describe('GET /api/stats/year/:year', () => {
       invoice_count: 2,
       total_amount: 300,
       eligible_amount: 230,
-      self_paid_amount: 70,
+      self_paid_amount: 20, // Dr. B carries no positions
       refund_amount: 80,
       bre_amount: 200,
+    });
+  });
+
+  it('counts as refund only what was paid out after the Selbstbehalt', async () => {
+    handle.db.update(insuredPersons).set({ selfRetention: 100 }).run();
+
+    // 2025: anerkannt 80 € < 100 € Selbstbehalt — nothing was transferred.
+    expect(await (await app.request('/api/stats/year/2025')).json()).toMatchObject({
+      self_paid_amount: 100,
+      refund_amount: 0,
+    });
+    // 2026: anerkannt 250 €, 100 € of it credited against the Selbstbehalt.
+    expect(await (await app.request('/api/stats/year/2026')).json()).toMatchObject({
+      self_paid_amount: 150,
+      refund_amount: 150,
     });
   });
 

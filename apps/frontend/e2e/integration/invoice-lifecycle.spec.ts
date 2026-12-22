@@ -79,8 +79,9 @@ test('Prüfung, Zahlung und Einreichung/Erstattung laufen end-to-end durch', asy
     paid_on: PAID_ON,
   });
   expect(refundsByZiffer(persisted.positions)).toEqual({ '0001': 10.72, '0005': 0 });
-  // self_paid_amount = Σ charged − Σ refund, recomputed by the server.
-  expect(persisted.self_paid_amount).toBeCloseTo(16.31, 2);
+  // The anerkannte 10,72 € stay below the Selbstbehalt of 600 €, so nothing was paid out.
+  expect(persisted.self_paid_amount).toBeCloseTo(27.03, 2);
+  await expect(page.getByText(/davon 10,72\s€ vom Selbstbehalt abgezogen/)).toBeVisible();
 });
 
 test('Statusverlauf und Sperren spiegeln die echten Serverregeln', async ({ page, seed }) => {

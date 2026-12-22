@@ -71,6 +71,72 @@ const pay = (id: string, extra: object = {}) =>
   json('POST', `/api/invoices/${id}/payment`, { status: 'bezahlt', ...extra });
 const getDetail = async (id: string) => (await app.request(`/api/invoices/${id}`)).json();
 
+describe('self_paid_amount and the Selbstbehalt', () => {
+  /** Runs one single-position invoice through to `erstattet`. */
+  async function settle(charged: number, recognised: number, refundDate: string) {
+    const { body } = await createInvoice({
+      ...baseInvoice(),
+      total_amount: charged,
+      positions: [
+        {
+          goae_number: '0001',
+          treatment_date: '2026-06-01',
+          multiplier: 1,
+          base_amount: charged,
+          charged_amount: charged,
+        },
+      ],
+    });
+    await review(body.id);
+    await json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'app' });
+    const res = await json('PUT', `/api/invoices/${body.id}/refund`, {
+      positions: [{ id: body.positions[0].id, refund_amount: recognised }],
+      refund_date: refundDate,
+    });
+    return res.json();
+  }
+  const setSelbstbehalt = (selfRetention: number) =>
+    handle.db.update(insuredPersons).set({ selfRetention }).run();
+
+  it('counts an amount credited against the Selbstbehalt as self-borne', async () => {
+    setSelbstbehalt(600);
+    const invoice = await settle(60, 50, '2026-07-01');
+    // The insurer recognised 50 € but transferred nothing.
+    expect(invoice.positions[0].refund_amount).toBe(50);
+    expect(invoice.self_paid_amount).toBe(60);
+  });
+
+  it('uses the Selbstbehalt up in the order the insurer settled the invoices', async () => {
+    setSelbstbehalt(100);
+    const settledLast = await settle(200, 200, '2026-09-01');
+    expect(settledLast.self_paid_amount).toBe(100);
+
+    const settledFirst = await settle(80, 80, '2026-07-01');
+    expect(settledFirst.self_paid_amount).toBe(80);
+    // Its 80 € now came first, so only 20 € are left to deduct from the later one.
+    expect((await getDetail(settledLast.id)).self_paid_amount).toBe(20);
+
+    const list = await (await app.request('/api/invoices')).json();
+    expect(
+      Object.fromEntries(
+        list.map((i: { id: string; self_paid_amount: number }) => [i.id, i.self_paid_amount]),
+      ),
+    ).toEqual({ [settledLast.id]: 20, [settledFirst.id]: 80 });
+  });
+
+  it('follows a corrected Selbstbehalt and a reverted sibling refund', async () => {
+    setSelbstbehalt(100);
+    const first = await settle(80, 80, '2026-07-01');
+    const second = await settle(200, 200, '2026-09-01');
+
+    await json('POST', `/api/invoices/${first.id}/submission/revert`, {});
+    expect((await getDetail(second.id)).self_paid_amount).toBe(100);
+
+    setSelbstbehalt(0);
+    expect((await getDetail(second.id)).self_paid_amount).toBe(0);
+  });
+});
+
 describe('POST /api/invoices', () => {
   it('stores an invoice with its positions atomically and starts in the ground state', async () => {
     const { res, body } = await createInvoice({

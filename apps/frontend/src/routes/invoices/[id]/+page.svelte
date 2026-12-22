@@ -36,6 +36,7 @@
     referenceLeistungsjahr,
   } from '#lib/utils/prior-claims.js';
   import { isNonReimbursable } from '#lib/utils/reimbursability.js';
+  import { creditedToDeductible } from '#lib/utils/self-paid.js';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
   import { resolvePaymentReminderLeadDays, settings } from '#lib/stores/settings.js';
   import InvoiceBadge from '#lib/components/InvoiceBadge.svelte';
@@ -367,12 +368,18 @@
         </Card>
       {/if}
       {#if invoice.self_paid_amount > 0}
+        {@const credited = creditedToDeductible(invoice)}
         <Card>
           <CardHeader class="pb-2">
-            <CardDescription>Selbst gezahlt</CardDescription>
+            <CardDescription>Selbst getragen</CardDescription>
           </CardHeader>
           <CardContent>
             <p class="text-lg font-semibold tabular-nums">{formatEur(invoice.self_paid_amount)}</p>
+            {#if credited > 0}
+              <p class="text-xs text-muted-foreground">
+                davon {formatEur(credited)} vom Selbstbehalt abgezogen
+              </p>
+            {/if}
           </CardContent>
         </Card>
       {/if}
@@ -494,7 +501,7 @@
                               {formatEur(pos.charged_amount)}
                             </dd>
                             {#if pos.refund_amount != null}
-                              <dt class="text-muted-foreground">Erstattet</dt>
+                              <dt class="text-muted-foreground">Anerkannt</dt>
                               <dd class="text-right tabular-nums {st.className}">
                                 {formatEur(pos.refund_amount)}
                               </dd>

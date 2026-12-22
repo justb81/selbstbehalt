@@ -36,7 +36,7 @@
  *   deductible) ⇒ submitting is inconsequential, NPV(ΔBRE) = 0. The decision
  *   only becomes relevant for the invoice that pushes the year **over** S.
  * - `alreadyBroken`: the streak is already, irrevocably gone only when the
- *   **already-realised** reimbursements (`alreadyReimbursed` = Σ `refund_amount`
+ *   **already-recognised** amounts (`alreadyReimbursed` = Σ `refund_amount`
  *   over `erstattet` positions in Y) exceed S. Then NPV(ΔBRE) = 0 — always submit.
  *   A single small refund that stays under S does **not** break the streak.
  *
@@ -90,13 +90,13 @@ export interface GCP_YearAggregate {
   /** Service year (Leistungsjahr Y). */
   year: number;
   /**
-   * Relevant amount R_Y for year Y (architecture §8.5.1): actual refund for reimbursed
+   * Relevant amount R_Y for year Y (architecture §8.5.1): recognised amount for reimbursed
    * (`submission = erstattet`) invoices, `eligible_amount` estimate otherwise.
    */
   R_Y: number;
   /**
-   * Reimbursements already realised for year Y — Σ `refund_amount` over `erstattet`
-   * positions. Whether this breaks the BRE streak depends on the Selbstbehalt: the
+   * Amounts already recognised for year Y, before the deductible — Σ `refund_amount`
+   * over `erstattet` positions. Whether this breaks the BRE streak depends on S: the
    * streak is gone only once `alreadyReimbursed` exceeds S (see {@link calculateGCP}).
    * The aggregation itself doesn't know S, so it reports the sum, not the verdict.
    */
@@ -109,7 +109,7 @@ export interface GCP_YearAggregate {
  * Rules (architecture §8.5.1):
  * - Skips unreviewed invoices (`review = neu`).
  * - Reimbursed invoices (`submission = erstattet`) contribute `refund_amount` per
- *   position (actual outflow); all other reviewed invoices contribute
+ *   position (recognised by the insurer); all other reviewed invoices contribute
  *   `eligible_amount` (estimate). The payment track is irrelevant here.
  * - `alreadyReimbursed` sums `refund_amount` over `erstattet` positions per year;
  *   the caller compares it against the Selbstbehalt to decide whether the streak
@@ -155,9 +155,9 @@ export interface GCP_YearInput {
   /** Eligible amount R_Y for year Y — aggregated over positions with `treatment_date` in Y. */
   erstattungsBetrag: number;
   /**
-   * Reimbursements already realised for Y (`alreadyReimbursed` from
+   * Amounts already recognised for Y (`alreadyReimbursed` from
    * {@link aggregateByYear}). The streak counts as already broken — NPV(ΔBRE) = 0 —
-   * only when this exceeds {@link selbstbehalt}; a smaller realised refund leaves
+   * only when this exceeds {@link selbstbehalt}; a smaller recognised sum leaves
    * the year leistungsfrei and the streak intact.
    */
   alreadyReimbursed: number;
@@ -216,7 +216,7 @@ export interface GCP_Result {
     refundAfterDeductible: number;
     /** Completed claim-free years s before year Y. */
     currentStreakYears: number;
-    /** Reimbursements already realised for Y in EUR (Σ `refund_amount`). */
+    /** Amounts already recognised for Y in EUR, before the deductible (Σ `refund_amount`). */
     alreadyReimbursed: number;
     /**
      * Whether the BRE streak for year Y is already, irrevocably gone — i.e.
@@ -281,10 +281,10 @@ function buildExplanation(
 ): string {
   const { year, relevantAmount, selbstbehalt, refundAfterDeductible, alreadyBroken } = breakdown;
 
-  // 1. Streak already broken: realised reimbursements already exceed the deductible.
+  // 1. Streak already broken: recognised amounts already exceed the deductible.
   if (alreadyBroken) {
     return (
-      `Die bereits erstatteten Beträge für Leistungsjahr ${year} ` +
+      `Die bereits anerkannten Beträge für Leistungsjahr ${year} ` +
       `(${formatEur(breakdown.alreadyReimbursed)}) übersteigen den Selbstbehalt ` +
       `(${formatEur(selbstbehalt)}) — die BRE-Staffel für ${year} ist damit bereits gebrochen. ` +
       `Weitere Rechnungen dieses Jahres kosten keine zusätzliche BRE; Einreichen empfohlen.`
@@ -431,7 +431,7 @@ export function calculateBRELadderNPV(input: GCP_LadderNPVInput): {
  *
  * The BRE loss (NPV) is charged only when submitting would actually break the
  * streak: the year's reimbursable sum must cross the Selbstbehalt (`R_Y > S`) and
- * the streak must not already be broken by realised reimbursements. Below the
+ * the streak must not already be broken by recognised amounts. Below the
  * deductible submitting is inconsequential, so NPV(ΔBRE) = 0 (architecture §8.5.1).
  *
  * When a loss is at stake, it is the full multi-year NPV(ΔBRE) sum
@@ -470,7 +470,7 @@ export function calculateGCP(input: GCP_YearInput): GCP_Result {
   const refundAfterDeductible = roundCents(Math.max(0, erstattungsBetrag - selbstbehalt));
   const currentStreakYears = getCurrentStreakYears(breStructure, asOf);
 
-  // The streak is already, irrevocably gone only once the *realised* reimbursements
+  // The streak is already, irrevocably gone only once the *recognised* amounts
   // for the year exceed the Selbstbehalt — a smaller refund keeps the year
   // leistungsfrei (architecture §8.5.1, point 2).
   const alreadyBroken = alreadyReimbursed > selbstbehalt;

@@ -58,12 +58,12 @@ test('Versicherte Person: Roll-up je Leistungsjahr über zwei Jahre', async ({ p
   // Realised reimbursements for the current year exceed the Selbstbehalt.
   await expect(page.getByText('Staffel gerissen', { exact: true })).toBeVisible();
 
-  // The server recomputed self_paid_amount when the refund was recorded.
+  // The server derives self_paid_amount from the payout after the Selbstbehalt.
   expect((await seed.getInvoice(invoice.id)).self_paid_amount).toBeCloseTo(selfPaidAmount, 2);
 });
 
 test('Auswertung: Jahreskennzahlen kommen aus /api/stats/year', async ({ page, seed }) => {
-  await scenarios.staffel_zwei_leistungsjahre(seed);
+  const { payoutAmount } = await scenarios.staffel_zwei_leistungsjahre(seed);
 
   await page.goto('/stats');
   await expect(page.getByRole('heading', { level: 1, name: 'Auswertung' })).toBeVisible();
@@ -77,8 +77,8 @@ test('Auswertung: Jahreskennzahlen kommen aus /api/stats/year', async ({ page, s
 
   await expect(kpi(`Rechnungen ${CURRENT_YEAR}`)).toHaveText('1');
   await expect(kpi('Gesamtkosten')).toHaveText(/2\.000,00/);
-  // Σ refund_amount of the positions whose submission was reimbursed this year.
-  await expect(kpi('Erstattet')).toHaveText(/1\.320,00/);
+  // What was paid out this year — not the anerkannte 1.320 € before the Selbstbehalt.
+  await expect(kpi('Erstattet')).toHaveText(new RegExp(`^${payoutAmount},00`));
 });
 
 test('Stammdaten: Personen und Verträge kommen aus der echten API', async ({ page, seed }) => {

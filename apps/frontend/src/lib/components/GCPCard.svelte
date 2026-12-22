@@ -141,7 +141,7 @@
 
           {#if result.breakdown.alreadyBroken}
             <dt class="col-span-2 text-xs text-amber-600 dark:text-amber-400">
-              Bereits erstattet {formatEur(result.breakdown.alreadyReimbursed)} — übersteigt den Selbstbehalt,
+              Bereits anerkannt {formatEur(result.breakdown.alreadyReimbursed)} — übersteigt den Selbstbehalt,
               Staffel für dieses Leistungsjahr gebrochen.
             </dt>
           {:else if underThreshold}
