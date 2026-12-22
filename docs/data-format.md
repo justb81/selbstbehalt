@@ -14,7 +14,7 @@
 
 Kanonische Definitionen:
 
-- **TypeScript-Typen:** `packages/medic-invoice-check/src/lib/data/fee-schedule.ts`
+- **TypeScript-Typen:** `packages/fee-rules/src/data/fee-schedule.ts`
 - **JSON-Schema (CI-Validierung):** `data/schema/fee-schedule.schema.json`
 - **Annotiertes Beispiel (jeder Constraint-Typ mit echtem Gesetzeswortlaut):**
   `data/examples/fee-schedule.example.json`
@@ -262,7 +262,7 @@ nie ausgeliefert — daher außerhalb des Lizenz-Gates, siehe
 `scripts/check-licenses.mjs`):
 
 - **`scripts/build-fee-schedules.mjs`** (`pnpm fees:build`) parst die CALS-
-  Tabellen unter `data/input/` und schreibt `packages/medic-invoice-check/src/lib/data/{goae,goz,
+  Tabellen unter `data/input/` und schreibt `packages/fee-rules/src/data/{goae,goz,
   got}.json` inkl. `source`-Provenienz. Hilfsmodule: `scripts/lib/xml.mjs`
   (Adapter auf `fast-xml-parser`), `scripts/lib/fee-constraints.mjs`
   (Constraint-Extraktion).

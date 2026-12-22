@@ -336,6 +336,10 @@ nowhere at all.
 - **Browser ↔ self-hosted backend** — JSON metadata only; HTTPS mandatory
   (§7.3); authenticated by reverse-proxy Basic Auth (single-origin) or
   `X-API-Key` (separate-origin).
+- **MCP client ↔ backend** — only with `MCP_ENABLED=true` (§7.3). A connected
+  agent receives structured data, diagnoses included, and passes what it reads to
+  its model provider. This leaves the user's network by the user's choice; images
+  are not part of it, since the backend never has them.
 - **Backend ↔ disk** — SQLite file (+ optional PDF volume) on the host the user
   controls.
 
@@ -348,6 +352,7 @@ nowhere at all.
 | A supply-chain-compromised dependency | Inject an exfiltration call | CSP blocks the network egress at runtime; CodeQL/`pnpm audit`/SBOM/Dependabot guard the chain (#6). |
 | Unauthenticated LAN/Internet caller | Read or modify data via the API | Reverse-proxy Basic Auth / `X-API-Key`; `CORS_ORIGINS` must be a specific list, never `*`, when a key is set. |
 | A foreign web page the user visits (CSRF) | Ride the user's ambient auth (no `API_KEY`, or the browser's cached Basic-Auth credentials) to write or wipe data | `hono/csrf` + a `Sec-Fetch-Site` guard on every state-changing request, allowing only the API's own origin and the origins `CORS_ORIGINS` names explicitly (`*` does not count) — `apps/backend/src/middleware/csrf.ts` (§7.3, #404). Writes additionally require a non-form content type (`application/json`, or a raw binary body for `/api/import/db`). |
+| Holder of a leaked MCP key; an agent steered by text inside stored data (prompt injection) | Read, change or delete data through `/api/mcp` | Off by default; own secret of at least 32 characters, required on every request; destructive tools annotated so clients can ask for confirmation; no database export or import over MCP. Residual: the server cannot tell an intended tool call from an injected one. |
 | Data-subject request | Cannot erase or export their data | Per-entity cascade DELETE + whole-DB export/import, tested (§4). |
 | Host/backup thief | Read the SQLite file or an exported backup | Residual risk — DB is unencrypted SQLite; see §8. Mitigate with disk/volume encryption; optional SQLCipher (§8.1). |
 | XSS in the SPA | Steal a session / act as the user | Strict CSP (no third-party/inline scripts beyond the build-hashed init); `object-src/base-uri 'none'`; SvelteKit output encoding. |

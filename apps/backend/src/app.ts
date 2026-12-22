@@ -12,6 +12,7 @@ import { secureHeaders } from 'hono/secure-headers';
 
 import type { Config } from './config.js';
 import type { Database } from './db/client.js';
+import { createMcpRoute } from './mcp/route.js';
 import { apiKeyAuth } from './middleware/auth.js';
 import { crossSiteWriteGuard, csrfProtection } from './middleware/csrf.js';
 import { onError, notFound } from './middleware/error.js';
@@ -56,6 +57,23 @@ export function createApp({ db, config }: AppDeps) {
       xFrameOptions: 'DENY',
     }),
   );
+
+  // MCP (§5.4/§7.3) is registered ahead of the CSRF and API-key middleware: it
+  // authenticates with its own, never ambient, secret. Its tools call back into
+  // this app in-process, so they pass through the full REST stack below.
+  if (config.mcp) {
+    app.route(
+      '/api/mcp',
+      createMcpRoute({
+        mcpApiKey: config.mcp.apiKey,
+        request: (path, init) => {
+          const headers = new Headers(init?.headers);
+          if (config.apiKey) headers.set('x-api-key', config.apiKey);
+          return Promise.resolve(app.request(path, { ...init, headers }));
+        },
+      }),
+    );
+  }
 
   // CSRF protection (§7.3, #404): both layers run before *any* route, so no
   // state-changing endpoint can be reached by a cross-site form post or fetch.

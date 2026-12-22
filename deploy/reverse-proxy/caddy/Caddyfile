@@ -23,6 +23,11 @@
 	# htpasswd support, and a bcrypt hash cannot travel through the Compose
 	# .env because it contains `$`, which Compose expands. See README step 1.
 	import /etc/caddy/basicauth.conf
+	#
+	# MCP clients that cannot do Basic Auth (e.g. Perplexity) need /api/mcp
+	# exempted: in basicauth.conf write `basic_auth @protected {` and define
+	# `@protected not path /api/mcp` here. The backend then protects that path
+	# with MCP_API_KEY alone. See docs/self-hosting.md#mcp-server.
 
 	# ── TLS ────────────────────────────────────────────────────────────────
 	# Option A (Let's Encrypt over HTTP-01) is the default and needs no

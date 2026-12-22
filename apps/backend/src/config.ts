@@ -5,7 +5,12 @@
 // centralised here so the rest of the app receives a validated, typed `Config`
 // and never touches `process.env` directly.
 
+import { readFileSync } from 'node:fs';
+
 import { z } from 'zod';
+
+/** Shortest accepted MCP key — the MCP route may be the only thing facing the internet. */
+export const MCP_API_KEY_MIN_LENGTH = 32;
 
 const configSchema = z.object({
   /** HTTP port the Hono server listens on (§5.1: 8080). */
@@ -33,6 +38,18 @@ const configSchema = z.object({
    */
   CORS_ORIGINS: z.string().default('*'),
 
+  /** Serve the MCP endpoint at `/api/mcp` (§7.3). Off unless explicitly enabled. */
+  MCP_ENABLED: z
+    .enum(['true', 'false', '1', '0', ''])
+    .default('false')
+    .transform((value) => value === 'true' || value === '1'),
+
+  /** Secret an MCP client has to present; separate from `API_KEY`. */
+  MCP_API_KEY: z.string().trim().optional(),
+
+  /** File holding that secret (Docker/Compose secrets) — instead of `MCP_API_KEY`. */
+  MCP_API_KEY_FILE: z.string().trim().optional(),
+
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 });
 
@@ -42,6 +59,8 @@ export interface Config {
   apiKey: string | undefined;
   corsOrigins: string[] | '*';
   nodeEnv: 'development' | 'test' | 'production';
+  /** Present only when the MCP endpoint is enabled. */
+  mcp: { apiKey: string } | undefined;
 }
 
 /**
@@ -71,5 +90,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     apiKey: parsed.data.API_KEY,
     corsOrigins,
     nodeEnv: parsed.data.NODE_ENV,
+    mcp: parsed.data.MCP_ENABLED
+      ? { apiKey: loadMcpApiKey(parsed.data.MCP_API_KEY, parsed.data.MCP_API_KEY_FILE) }
+      : undefined,
   };
+}
+
+/** Resolve the MCP secret from the variable or the secret file; refuse weak setups. */
+function loadMcpApiKey(value: string | undefined, file: string | undefined): string {
+  if (value && file) {
+    throw new Error(
+      'Invalid backend configuration:\n  - set MCP_API_KEY or MCP_API_KEY_FILE, not both',
+    );
+  }
+  const key = file ? readFileSync(file, 'utf8').trim() : (value ?? '');
+  if (key.length < MCP_API_KEY_MIN_LENGTH) {
+    throw new Error(
+      'Invalid backend configuration:\n' +
+        `  - MCP_ENABLED needs MCP_API_KEY or MCP_API_KEY_FILE with at least ${MCP_API_KEY_MIN_LENGTH} characters`,
+    );
+  }
+  return key;
 }

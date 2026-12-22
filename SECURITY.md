@@ -85,6 +85,10 @@ Before exposing an instance beyond your own machine, work through
       `PKV_API_KEY` is set. It doubles as the CSRF write allow-list, so a
       separate-origin deployment _must_ name the frontend's origin here —
       with `*` every cross-site write is rejected (403).
+- [ ] **`MCP_ENABLED`** stays off unless an agent needs it. With it on, use a
+      random `MCP_API_KEY`; if `/api/mcp` is exempted from Basic Auth, that key
+      is the only protection. See
+      [`docs/self-hosting.md`](docs/self-hosting.md#mcp-server).
 - [ ] **Backups are encrypted at rest** if stored off-host (`/api/export/db`
       output, or the host's `./data/db` volume) — the database itself is
       unencrypted SQLite; protect exported copies with disk/volume encryption

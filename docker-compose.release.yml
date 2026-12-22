@@ -24,6 +24,16 @@ services:
       PORT: '8080'
       API_KEY: ${PKV_API_KEY:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      # MCP server at /api/mcp (§7.3); off unless enabled. Set the key here or
+      # point MCP_API_KEY_FILE at a mounted Docker secret instead.
+      MCP_ENABLED: ${MCP_ENABLED:-false}
+      MCP_API_KEY: ${MCP_API_KEY:-}
+      MCP_API_KEY_FILE: ${MCP_API_KEY_FILE:-}
+    # Docker secret for the MCP key: uncomment this and the `secrets` block at the
+    # end, set MCP_API_KEY_FILE=/run/secrets/mcp_api_key and leave MCP_API_KEY
+    # empty. The file must be readable by uid 1000 (the server's `node` user).
+    # secrets:
+    #   - mcp_api_key
     volumes:
       - ./data/db:/app/db
       - ./data/files:/app/files
@@ -61,3 +71,7 @@ services:
       timeout: 5s
       start_period: 5s
       retries: 3
+
+# secrets:
+#   mcp_api_key:
+#     file: ./secrets/mcp_api_key

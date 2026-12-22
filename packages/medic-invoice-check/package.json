@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "@lucide/svelte": "^1.91.0",
+    "@selbstbehalt/fee-rules": "workspace:*",
     "@selbstbehalt/shared": "workspace:*",
     "@selbstbehalt/ui": "workspace:*",
     "onnxruntime-web": "1.31.1",

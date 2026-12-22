@@ -29,6 +29,7 @@ WORKDIR /repo
 # Manifests first so the dependency-install layer caches across source changes.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/shared/package.json packages/shared/package.json
+COPY packages/fee-rules/package.json packages/fee-rules/package.json
 COPY packages/medic-invoice-check/package.json packages/medic-invoice-check/package.json
 COPY packages/ui/package.json packages/ui/package.json
 COPY apps/backend/package.json apps/backend/package.json
@@ -49,12 +50,14 @@ RUN --mount=type=cache,id=pnpm-store-frontend,target=/pnpm/store \
 # frontend build invokes.
 COPY tsconfig.base.json ./
 COPY packages/shared packages/shared
+COPY packages/fee-rules packages/fee-rules
 COPY packages/medic-invoice-check packages/medic-invoice-check
 COPY packages/ui packages/ui
 COPY apps/frontend apps/frontend
 COPY scripts scripts
 
 RUN pnpm --filter @selbstbehalt/shared build
+RUN pnpm --filter @selbstbehalt/fee-rules build
 
 # On-device OCR assets, baked into the served bundle so nothing is fetched from a
 # CDN at runtime (CLAUDE.md privacy constraint; docs/architecture.md §2.2/§8.1):

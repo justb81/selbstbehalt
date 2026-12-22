@@ -31,6 +31,24 @@ export function apiKeyAuth(apiKey: string | undefined) {
   });
 }
 
+/**
+ * Authentication of the MCP endpoint (§7.3). The key is accepted as
+ * `Authorization: Bearer` (the only header some hosted clients can send) or as
+ * `X-API-Key` (so `Authorization` stays free for a reverse proxy's Basic Auth).
+ * Neither is attached by a browser on its own, so the route needs no CSRF guard.
+ */
+export function mcpKeyAuth(mcpApiKey: string) {
+  return createMiddleware(async (c, next) => {
+    const bearer = /^Bearer\s+(.+)$/i.exec(c.req.header('authorization') ?? '')?.[1];
+    const candidates = [bearer, c.req.header(API_KEY_HEADER)];
+    if (!candidates.some((key) => key !== undefined && timingSafeEqual(key, mcpApiKey))) {
+      c.header('WWW-Authenticate', 'Bearer');
+      return c.json({ error: { status: 401, message: 'Invalid or missing MCP API key' } }, 401);
+    }
+    await next();
+  });
+}
+
 /** Constant-time string comparison to avoid leaking the key via timing. */
 function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;

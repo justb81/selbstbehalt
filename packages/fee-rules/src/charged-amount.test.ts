@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 
-import type { FeeScheduleTable } from '../data/fee-schedule';
-import goae from '../data/goae.json';
-import goz from '../data/goz.json';
-import { amountMatchesFee, amountMismatchReason, calculateAmount } from './charged-amount';
+import type { FeeScheduleTable } from './data/fee-schedule.js';
+import goae from './data/goae.json' with { type: 'json' };
+import goz from './data/goz.json' with { type: 'json' };
+import { amountMatchesFee, amountMismatchReason, calculateAmount } from './charged-amount.js';
 
 /** `Intl` separates the amount and € with a non-breaking space. */
 const plain = (s: string) => s.replace(/\u00a0/g, ' ');

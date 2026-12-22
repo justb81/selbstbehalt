@@ -15,12 +15,10 @@ import {
 } from './scan-flow';
 import { textToOcrResults } from './scan-ocr';
 import type { OcrResult } from './types';
-import goaeJson from '../data/goae.json';
-import gozJson from '../data/goz.json';
-import type { FeeScheduleTable } from '../data/fee-schedule';
+import { loadFeeTable } from '@selbstbehalt/fee-rules';
 
-const GOAE = goaeJson as unknown as FeeScheduleTable;
-const GOZ = gozJson as unknown as FeeScheduleTable;
+const GOAE = await loadFeeTable('GOÄ');
+const GOZ = await loadFeeTable('GOZ');
 const VALID_UUID = '11111111-1111-4111-8111-111111111111';
 
 // A realistic GOÄ invoice: one clean line (250), one over the §5 limit (75 at

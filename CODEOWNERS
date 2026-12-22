@@ -16,4 +16,4 @@
 
 # Fee-schedule source XML and the generated lookup tables (maintainer-only).
 /data/input/                                 @justb81
-/packages/medic-invoice-check/src/lib/data/  @justb81
+/packages/fee-rules/src/data/  @justb81

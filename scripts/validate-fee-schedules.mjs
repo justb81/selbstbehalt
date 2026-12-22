@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// CI gate for the generated fee-schedule tables (packages/medic-invoice-check/src/lib/data/
+// CI gate for the generated fee-schedule tables (packages/fee-rules/src/data/
 // {goae,goz,got}.json). Enforces the format from docs/data-format.md §6:
 // schema shape, Ziffer uniqueness, referential integrity, price plausibility,
 // §5 category/limit consistency, and the symmetric-exclusion contract.
@@ -19,7 +19,7 @@ import { dirname, join } from 'node:path';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const FILES = ['goae.json', 'goz.json', 'got.json'].map((f) =>
-  join(ROOT, 'packages', 'medic-invoice-check', 'src', 'lib', 'data', f),
+  join(ROOT, 'packages', 'fee-rules', 'src', 'data', f),
 );
 const CATEGORIES = ['default', 'technical', 'lab', 'inpatient'];
 const BENEFIT_CATEGORIES = [

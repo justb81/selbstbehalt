@@ -18,6 +18,7 @@ deep-dive (CSP, reverse proxy, `X-API-Key`).
 - [Deployment targets](#deployment-targets)
 - [Reverse proxy & HTTPS](#reverse-proxy--https)
 - [Remote access: VPN / Tailscale](#remote-access-vpn--tailscale)
+- [MCP server](#mcp-server)
 - [Backup & restore](#backup--restore)
 - [Updating](#updating)
 - [Troubleshooting & FAQ](#troubleshooting--faq)
@@ -175,6 +176,86 @@ remote frontend build calling a Tailscale-only backend). If you need that:
 
 See [`docs/hardening.md`](hardening.md#external-access-x-api-key-vpn--tailscale)
 for the full explanation of when you actually need this.
+
+## MCP server
+
+AI agents can use selbstbehalt over the
+[Model Context Protocol](https://modelcontextprotocol.io/) (Streamable HTTP) at
+`https://<your-host>/api/mcp`. The tools cover the REST API except database
+export and import, plus `check_invoice`, which validates positions against
+GOÄ/GOZ/GOT.
+
+> **What this exposes:** a connected client reads, changes and deletes all your
+> data. Whatever the agent reads, diagnoses included, goes to the provider of
+> that agent's model. selbstbehalt itself still runs no AI and calls no one.
+
+Enable it in `.env`, then `docker compose up -d`:
+
+```bash
+MCP_ENABLED=true
+MCP_API_KEY=<openssl rand -hex 32>
+```
+
+The backend refuses to start if the key is shorter than 32 characters.
+
+To use a Docker secret instead of the variable, create the file, uncomment the
+two `secrets` blocks in `docker-compose.yml`, leave `MCP_API_KEY` empty and set
+`MCP_API_KEY_FILE`:
+
+```bash
+mkdir -p secrets
+openssl rand -hex 32 > secrets/mcp_api_key
+sudo chown 1000 secrets/mcp_api_key && sudo chmod 400 secrets/mcp_api_key
+```
+
+```bash
+MCP_ENABLED=true
+MCP_API_KEY_FILE=/run/secrets/mcp_api_key
+```
+
+Compose mounts the file with its host ownership, and the server runs as uid
+1000, so it has to be able to read it.
+
+The server accepts the key as `Authorization: Bearer <key>` or as
+`X-API-Key: <key>`.
+
+### Clients
+
+Claude Code:
+
+```bash
+claude mcp add --transport http selbstbehalt https://pkv.example.com/api/mcp \
+  --header "Authorization: Bearer $MCP_API_KEY"
+```
+
+Gemini CLI (`~/.gemini/settings.json`):
+
+```json
+{
+  "mcpServers": {
+    "selbstbehalt": {
+      "httpUrl": "https://pkv.example.com/api/mcp",
+      "headers": { "Authorization": "Bearer <key>" }
+    }
+  }
+}
+```
+
+Perplexity: add a custom remote connector with the URL above, authentication
+**API Key** and transport **Streamable HTTP**. Perplexity connects from its own
+servers, so the URL must be reachable from the internet over HTTPS.
+
+The **Gemini app** (web and mobile) is not supported: it expects OAuth.
+
+### Behind reverse-proxy Basic Auth
+
+- A client that can send custom headers passes both: Basic Auth in
+  `Authorization`, the MCP key in `X-API-Key`. Nothing to change on the proxy.
+- A client that cannot (Perplexity) needs `/api/mcp` exempted from Basic Auth.
+  Each example under `deploy/reverse-proxy/` carries a commented block for it.
+  **The MCP key is then the only thing between the internet and your health
+  data.** Where you can, additionally restrict that path to the client's
+  published IP addresses, and rotate the key if it may have leaked.
 
 ## Backup & restore
 

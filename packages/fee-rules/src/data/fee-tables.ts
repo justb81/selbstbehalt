@@ -12,7 +12,7 @@
  * Tables are generated reproducibly from the source XML under `data/input/`
  * (see docs/data-format.md, `pnpm fees:build`); never edited here.
  */
-import type { FeeScheduleId, FeeScheduleTable } from './fee-schedule';
+import type { FeeScheduleId, FeeScheduleTable } from './fee-schedule.js';
 
 /** Every schedule this package's data covers (part of the public API). */
 export const FEE_SCHEDULE_IDS: readonly FeeScheduleId[] = ['GOÄ', 'GOZ', 'GOT'];
@@ -27,9 +27,9 @@ export const SUPPORTED_INVOICE_SCHEDULES: readonly FeeScheduleId[] = ['GOÄ', 'G
 
 /** Per-schedule dynamic importers — each resolves to its own bundle chunk. */
 const loaders: Record<FeeScheduleId, () => Promise<{ default: unknown }>> = {
-  GOÄ: () => import('./goae.json'),
-  GOZ: () => import('./goz.json'),
-  GOT: () => import('./got.json'),
+  GOÄ: () => import('./goae.json', { with: { type: 'json' } }),
+  GOZ: () => import('./goz.json', { with: { type: 'json' } }),
+  GOT: () => import('./got.json', { with: { type: 'json' } }),
 };
 
 const cache = new Map<FeeScheduleId, FeeScheduleTable>();

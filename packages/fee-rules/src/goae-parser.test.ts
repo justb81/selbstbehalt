@@ -10,10 +10,10 @@ import type {
   FeeScheduleId,
   FeeScheduleTable,
   MultiplierLimit,
-} from '../data/fee-schedule';
-import realGoae from '../data/goae.json';
-import realGot from '../data/got.json';
-import realGoz from '../data/goz.json';
+} from './data/fee-schedule.js';
+import realGoae from './data/goae.json' with { type: 'json' };
+import realGot from './data/got.json' with { type: 'json' };
+import realGoz from './data/goz.json' with { type: 'json' };
 import {
   buildIndex,
   detectProviderType,
@@ -33,7 +33,7 @@ import {
   validatePositions,
   type ParsedPosition,
   type RawPosition,
-} from './goae-parser';
+} from './goae-parser.js';
 
 const goaeTable = realGoae as unknown as FeeScheduleTable;
 const gotTable = realGot as unknown as FeeScheduleTable;
@@ -1212,12 +1212,12 @@ describe('extractPrintedTotal', () => {
   });
 
   it('stays fast on adversarial input', () => {
-    const start = performance.now();
+    const start = Date.now();
     extractPrintedTotal(`Rechnungsbetrag${' '.repeat(50_000)}x`);
     extractPrintedTotal('Rechnungsbetrag '.repeat(5_000));
     extractPrintedTotal(`Summe ${'9'.repeat(50_000)}`);
     extractPrintedTotal(`zu ${'zu '.repeat(20_000)}`);
-    expect(performance.now() - start).toBeLessThan(1000);
+    expect(Date.now() - start).toBeLessThan(1000);
   });
 });
 

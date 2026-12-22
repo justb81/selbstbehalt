@@ -6,6 +6,12 @@ import { withPwa } from '@vite-pwa/sveltekit';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+  // The fee tables are imported with `with { type: 'json' }`, which Node needs in
+  // the backend. The dev server serves JSON as JavaScript but keeps the attribute,
+  // so the browser rejects the module; pre-bundling turns the tables into chunks.
+  optimizeDeps: {
+    include: ['@selbstbehalt/medic-invoice-check > @selbstbehalt/fee-rules'],
+  },
   // Mirror the production nginx setup (apps/frontend/nginx.conf) in local dev: proxy
   // /api to the backend so the app talks to a single same-origin endpoint. The
   // API client therefore needs no PUBLIC_API_URL during `vite dev` — it just

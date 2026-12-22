@@ -63,8 +63,8 @@ import type {
   FeeEntry,
   FeeScheduleId,
   FeeScheduleTable,
-} from '../data/fee-schedule';
-import { amountMatchesFee, amountMismatchReason } from './charged-amount';
+} from './data/fee-schedule.js';
+import { amountMatchesFee, amountMismatchReason } from './charged-amount.js';
 
 /** Floating-point tolerance for factor / amount comparisons. */
 const EPS = 1e-6;

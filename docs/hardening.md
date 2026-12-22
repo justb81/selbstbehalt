@@ -122,6 +122,14 @@ IP/MagicDNS name; the reverse proxy's Basic Auth still applies unchanged.
 See [`.env.example`](../.env.example) for where each of these variables is
 wired into `docker-compose.yml`.
 
+## MCP endpoint
+
+`/api/mcp` exists only with `MCP_ENABLED=true` and requires its own
+`MCP_API_KEY` (at least 32 characters) on every request, independently of
+`API_KEY` and of any proxy auth. A browser never attaches that key by itself, so
+the route sits outside the CSRF checks. Setup, clients and the trade-off of
+exempting the path from Basic Auth: [self-hosting.md](./self-hosting.md#mcp-server).
+
 ## CSRF protection
 
 Nothing to configure, but worth knowing why a misconfigured `CORS_ORIGINS`
