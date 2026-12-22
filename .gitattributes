@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 # SPDX-License-Identifier: Apache-2.0
 
-# Shell scripts run inside Linux containers: a CRLF checkout (core.autocrlf) breaks
-# the shebang line, and the container dies with "no such file or directory".
-*.sh text eol=lf
+# Check out every text file with LF, whatever core.autocrlf says: Prettier expects
+# LF, and a CRLF shebang line stops a shell script from starting in a container.
+* text=auto eol=lf
