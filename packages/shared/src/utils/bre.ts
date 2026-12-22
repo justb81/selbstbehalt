@@ -48,6 +48,14 @@ export function toCalendarDate(value: DateInput): Date {
   return new Date(value.getFullYear(), value.getMonth(), value.getDate());
 }
 
+/**
+ * The Leistungsjahr a date falls into: its calendar year, read through
+ * {@link toCalendarDate} so it does not depend on the time zone.
+ */
+export function leistungsjahrOf(date: DateInput): number {
+  return toCalendarDate(date).getFullYear();
+}
+
 /** Levels sorted by their `claim_free_years` threshold, ascending. */
 function sortedLevels(breStructure: BREStructure): BRELevel[] {
   return breStructure.levels.toSorted((a, b) => a.claim_free_years - b.claim_free_years);

@@ -27,8 +27,9 @@
     type InsuredPerson,
     type InvoiceWithPositions,
     type Person,
+    leistungsjahrOf,
   } from '@selbstbehalt/shared';
-  import { aggregateByYear } from '#lib/utils/guenstiger-pruefung.js';
+  import { aggregateByYear, isStreakBroken } from '#lib/utils/guenstiger-pruefung.js';
   import { resolveInvoiceBenefitCategories } from '#lib/utils/benefit-category.js';
   import { computeErstattung } from '#lib/utils/erstattungs-engine.js';
   import { refundStatus } from '#lib/utils/position-refund.js';
@@ -44,7 +45,9 @@
   import InvoiceBadge from '#lib/components/InvoiceBadge.svelte';
   import PaymentDueBadge from '#lib/components/PaymentDueBadge.svelte';
   import InvoiceStatusFlow from '#lib/components/InvoiceStatusFlow.svelte';
-  import GCPContributionCard from '#lib/components/GCPContributionCard.svelte';
+  import GCPContributionCard, {
+    type YearContribution,
+  } from '#lib/components/GCPContributionCard.svelte';
   import LoadingState from '#lib/components/LoadingState.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';
   import { Button } from '@selbstbehalt/ui/button';
@@ -165,29 +168,17 @@
   // Contribution of this invoice's positions per service year
   // ---------------------------------------------------------------------------
 
-  interface YearContribution {
-    year: number;
-    amount: number;
-    totalR_Y: number;
-    selbstbehalt: number;
-    alreadyBroken: boolean;
-  }
-
   const contributions = $derived.by((): YearContribution[] => {
     if (!invoice || !insuredPerson || invoice.status.review === 'neu') return [];
 
     // Aggregate R_Y over all invoices of this person.
-    const allAggregates = new Map(
-      aggregateByYear(
-        allPersonInvoices.map((inv) => ({ status: inv.status, positions: inv.positions })),
-      ).map((a) => [a.year, a]),
-    );
+    const allAggregates = new Map(aggregateByYear(allPersonInvoices).map((a) => [a.year, a]));
 
     // Aggregate this invoice's positions by service year.
     const byYear = new SvelteMap<number, number>();
     for (const pos of invoice.positions) {
       if (!pos.treatment_date) continue;
-      const year = parseInt(pos.treatment_date.substring(0, 4), 10);
+      const year = leistungsjahrOf(pos.treatment_date);
       const amount =
         invoice.status.submission === 'erstattet'
           ? (pos.refund_amount ?? 0)
@@ -206,8 +197,7 @@
           amount: roundCents(amount),
           totalR_Y: agg?.R_Y ?? roundCents(amount),
           selbstbehalt,
-          // Broken only once realised reimbursements exceed the deductible.
-          alreadyBroken: (agg?.alreadyReimbursed ?? 0) > selbstbehalt,
+          alreadyBroken: isStreakBroken(agg?.alreadyReimbursed ?? 0, selbstbehalt),
         };
       });
   });

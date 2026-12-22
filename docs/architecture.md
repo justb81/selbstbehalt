@@ -2227,7 +2227,7 @@ gekennzeichnet.
 
 - **Kein verstecktes `Date.now()`.** Domänen-Helfer nehmen einen injizierbaren
   Stichtag (`asOf`, `DateInput`) und rechnen über `toCalendarDate` bzw.
-  `currentLeistungsjahr`. Tests geben den Stichtag vor; ohne das wären
+  `leistungsjahrOf`. Tests geben den Stichtag vor; ohne das wären
   BRE-Staffel, Leistungsjahr und Zahlungsfristen nicht reproduzierbar prüfbar.
 - **Engine-Naht statt Mock-Bibliothek.** Die ONNX-Runtime hängt hinter einer
   injizierbaren Schnittstelle (Kapitel 5.3), sodass die Scan-Kette ohne WASM und
@@ -2380,7 +2380,7 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **Beitragsrückerstattung (BRE)** | Rückzahlung eines Teils der Jahresbeiträge, wenn im Leistungsjahr keine Erstattung in Anspruch genommen wurde. Meist als Staffel: je länger leistungsfrei, desto mehr Monatsbeiträge | `insured_persons.bre_structure`, `bre_periods`, `utils/bre.ts` |
 | **Leistungsfreiheit** | ein Jahr, in dem keine Erstattung beim Versicherer geltend gemacht wurde — Voraussetzung für die BRE | abgeleitet aus dem Submission-Track (6.2) |
 | **Aufbaujahr / Zahnstaffel** | Staffelstufen, die sich über mehrere Jahre aufbauen (BRE-Leiter bzw. der über Jahre steigende Zahnersatz-Erstattungssatz) | `bre_structure.tiers`, `included_benefits.annual_staffel` |
-| **Leistungsjahr** | das Jahr, dem eine Position wirtschaftlich zugerechnet wird: das Jahr des **`treatment_date`** der Position — nicht des Rechnungs- oder Einreichungsdatums | `invoice_positions.treatment_date`, `currentLeistungsjahr` |
+| **Leistungsjahr** | das Jahr, dem eine Position wirtschaftlich zugerechnet wird: das Jahr des **`treatment_date`** der Position — nicht des Rechnungs- oder Einreichungsdatums | `invoice_positions.treatment_date`, `leistungsjahrOf` |
 | **Günstigerprüfung (GP)** | die Entscheidung, ob ein Leistungsjahr einer versicherten Person beim Versicherer eingereicht oder selbst gezahlt wird | Kapitel 8.5, `utils/guenstiger-pruefung.ts` |
 | **Leistungsbereich** (`benefit_category`) | der **Tarifbereich** einer Position (`ambulant`, `zahnbehandlung`, `zahnersatz`, `kieferorthopaedie`, …). Bestimmt allein den Erstattungssatz — nicht zu verwechseln mit der Gebührenordnung der Position | `invoice_positions.benefit_category`, `utils/benefit-category.ts` |
 | **GOÄ / GOZ / GOT** | Gebührenordnung für Ärzte / für Zahnärzte / für Tierärzte — die Rechtsgrundlage der Abrechnung. Amtliche Werke, öffentlich | `data/{goae,goz,got}.json`, Kapitel 8.3 |

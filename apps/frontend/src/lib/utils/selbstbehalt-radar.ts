@@ -21,15 +21,17 @@
 
 import {
   roundCents,
-  toCalendarDate,
   type BREStructure,
   type DateInput,
+  type InsuredPerson,
 } from '@selbstbehalt/shared';
 
 import {
   calculateBRELadderNPV,
   calculateGCP,
+  isStreakBroken,
   type GCP_Result,
+  type GCP_YearInput,
 } from '#lib/utils/guenstiger-pruefung.js';
 
 /**
@@ -44,29 +46,17 @@ import {
 export type SBRadarState =
   'unter_sb' | 'sb_erreicht_unter_schwelle' | 'ueber_schwelle' | 'bereits_gebrochen';
 
-/** Inputs for {@link computeSelbstbehaltRadar}. */
-export interface SBRadarInput {
-  /** The (current) Leistungsjahr the radar describes. */
-  year: number;
-  /** Cumulative relevant amount R_Y for the year (architecture §8.5.1; from the positions roll-up). */
+/**
+ * Inputs for {@link computeSelbstbehaltRadar}: the engine's year input, with
+ * `R_Y` (architecture §8.5.1; from the positions roll-up) in place of
+ * `erstattungsBetrag` and a BRE ladder that may be missing.
+ */
+export type SBRadarInput = Omit<GCP_YearInput, 'erstattungsBetrag' | 'breStructure'> & {
+  /** Cumulative relevant amount R_Y for the year. */
   R_Y: number;
-  /** Reimbursements already realised for the year (Σ `refund_amount`). */
-  alreadyReimbursed: number;
-  /** Annual deductible S in EUR (`insured_persons.self_retention`). */
-  selbstbehalt: number;
   /** The insured person's BRE ladder, or `null` when none is configured. */
   breStructure: BREStructure | null;
-  /** Monthly premium in EUR — the base of the projected refund. */
-  monthlyPremium: number;
-  /** Annual discount rate i (defaults to the engine default). */
-  discountRate?: number;
-  /** Probability p of remaining claim-free (defaults to the engine default). */
-  claimFreeProbability?: number;
-  /** BRE payout month 1–12 (defaults to the engine default, July). */
-  payoutMonth?: number;
-  /** Reference day; inject in tests for deterministic results. */
-  asOf?: DateInput;
-}
+};
 
 /** The computed radar for one insured person × current Leistungsjahr. */
 export interface SBRadar {
@@ -97,11 +87,6 @@ export interface SBRadar {
    * BRE ladder is configured — mirroring the `/insured/[id]` handling.
    */
   gcp: GCP_Result | null;
-}
-
-/** The Leistungsjahr that `asOf` falls into (calendar year, timezone-safe). */
-export function currentLeistungsjahr(asOf: DateInput = new Date()): number {
-  return toCalendarDate(asOf).getFullYear();
 }
 
 /**
@@ -141,9 +126,7 @@ export function computeSelbstbehaltRadar(input: SBRadarInput): SBRadar {
     asOf,
   } = input;
 
-  // The streak is irrevocably gone only once realised reimbursements exceed S
-  // (architecture §8.5.1, point 2). Same rule the engine applies.
-  const alreadyBroken = alreadyReimbursed > selbstbehalt;
+  const alreadyBroken = isStreakBroken(alreadyReimbursed, selbstbehalt);
 
   // Full verdict via the shared engine (null when no ladder — same as /insured/[id]).
   const gcp = breStructure
@@ -200,4 +183,28 @@ export function computeSelbstbehaltRadar(input: SBRadarInput): SBRadar {
     alreadyBroken,
     gcp,
   };
+}
+
+/**
+ * {@link computeSelbstbehaltRadar} for one versicherte Person: the tariff side
+ * comes from the person, the forecast parameters from the settings.
+ */
+export function radarForPerson(
+  person: Pick<InsuredPerson, 'self_retention' | 'bre_structure' | 'monthly_premium'>,
+  amounts: Pick<SBRadarInput, 'R_Y' | 'alreadyReimbursed'>,
+  year: number,
+  settings: Pick<SBRadarInput, 'discountRate' | 'claimFreeProbability'>,
+  asOf?: DateInput,
+): SBRadar {
+  return computeSelbstbehaltRadar({
+    year,
+    R_Y: amounts.R_Y,
+    alreadyReimbursed: amounts.alreadyReimbursed,
+    selbstbehalt: person.self_retention,
+    breStructure: person.bre_structure ?? null,
+    monthlyPremium: person.monthly_premium,
+    discountRate: settings.discountRate,
+    claimFreeProbability: settings.claimFreeProbability,
+    asOf,
+  });
 }

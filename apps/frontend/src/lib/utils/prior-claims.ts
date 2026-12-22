@@ -41,6 +41,7 @@ import {
   type GoaeCategory,
   type InvoiceStatus,
   type ProviderType,
+  leistungsjahrOf,
 } from '@selbstbehalt/shared';
 
 import { resolveInvoiceBenefitCategories } from './benefit-category';
@@ -107,7 +108,7 @@ export function aggregatePriorClaims(input: PriorClaimsInput): PriorClaims {
       const treatment = toCalendarDate(pos.treatment_date);
 
       add(sums.lebenslang, category, amount);
-      if (treatment.getFullYear() === input.year) add(sums.jahr, category, amount);
+      if (leistungsjahrOf(treatment) === input.year) add(sums.jahr, category, amount);
       if (!isBefore(treatment, coverageStart)) add(sums.annual_staffel, category, amount);
     }
   }
@@ -149,7 +150,7 @@ export function referenceLeistungsjahr(
   const byYear = new Map<number, number>();
   for (const pos of positions) {
     if (!pos.treatment_date) continue;
-    const year = toCalendarDate(pos.treatment_date).getFullYear();
+    const year = leistungsjahrOf(pos.treatment_date);
     byYear.set(year, (byYear.get(year) ?? 0) + pos.charged_amount);
   }
   let best: number | null = null;
@@ -160,7 +161,7 @@ export function referenceLeistungsjahr(
       bestAmount = amount;
     }
   }
-  return best ?? toCalendarDate(invoiceDate).getFullYear();
+  return best ?? leistungsjahrOf(invoiceDate);
 }
 
 /**

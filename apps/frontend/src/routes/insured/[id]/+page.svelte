@@ -19,14 +19,16 @@
     type InsuredPerson,
     type InvoiceWithPositions,
     type Person,
+    leistungsjahrOf,
   } from '@selbstbehalt/shared';
   import { settings } from '#lib/stores/settings.js';
   import {
     aggregateByYear,
     calculateGCP,
     type GCP_Result,
+    isStreakBroken,
   } from '#lib/utils/guenstiger-pruefung.js';
-  import { computeSelbstbehaltRadar, currentLeistungsjahr } from '#lib/utils/selbstbehalt-radar.js';
+  import { radarForPerson } from '#lib/utils/selbstbehalt-radar.js';
   import BRETracker from '#lib/components/BRETracker.svelte';
   import SelbstbehaltRadar from '#lib/components/SelbstbehaltRadar.svelte';
   import GCPCard from '#lib/components/GCPCard.svelte';
@@ -107,47 +109,40 @@
 
   // Positions rolled up per Leistungsjahr (architecture §8.5.1) — the single source shared
   // by the per-year verdicts and the current-year radar (no double aggregation).
-  const aggregates = $derived(
-    insuredPerson
-      ? aggregateByYear(invoices.map((inv) => ({ status: inv.status, positions: inv.positions })))
-      : [],
-  );
+  const aggregates = $derived(insuredPerson ? aggregateByYear(invoices) : []);
 
   // Forward-looking Selbstbehalt/Einreich-Ampel for the current Leistungsjahr (#234).
+  const asOf = new Date();
   const currentRadar = $derived.by(() => {
     if (!insuredPerson) return null;
-    const year = currentLeistungsjahr();
+    const year = leistungsjahrOf(asOf);
     const agg = aggregates.find((a) => a.year === year);
-    return computeSelbstbehaltRadar({
+    return radarForPerson(
+      insuredPerson,
+      { R_Y: agg?.R_Y ?? 0, alreadyReimbursed: agg?.alreadyReimbursed ?? 0 },
       year,
-      R_Y: agg?.R_Y ?? 0,
-      alreadyReimbursed: agg?.alreadyReimbursed ?? 0,
-      selbstbehalt: insuredPerson.self_retention,
-      breStructure: insuredPerson.bre_structure ?? null,
-      monthlyPremium: insuredPerson.monthly_premium,
-      discountRate: $settings.discountRate,
-      claimFreeProbability: $settings.claimFreeProbability,
-    });
+      $settings,
+      asOf,
+    );
   });
 
   const yearVerdicts = $derived.by(() => {
     if (!insuredPerson || aggregates.length === 0) return [];
     const sorted = aggregates.toSorted((a, b) => b.year - a.year); // most recent first
 
-    // The streak is broken only once realised reimbursements exceed the deductible.
     const selbstbehalt = insuredPerson.self_retention;
 
     if (!insuredPerson.bre_structure) {
       return sorted.map(({ year, R_Y, alreadyReimbursed }): YearVerdict => ({
         year,
         R_Y,
-        alreadyBroken: alreadyReimbursed > selbstbehalt,
+        alreadyBroken: isStreakBroken(alreadyReimbursed, selbstbehalt),
         gcp: null,
       }));
     }
 
     return sorted.map(({ year, R_Y, alreadyReimbursed }): YearVerdict => {
-      const alreadyBroken = alreadyReimbursed > selbstbehalt;
+      const alreadyBroken = isStreakBroken(alreadyReimbursed, selbstbehalt);
       try {
         const gcp = calculateGCP({
           year,

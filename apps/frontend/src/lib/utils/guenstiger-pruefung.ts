@@ -61,6 +61,7 @@ import {
   type BREStructure,
   type DateInput,
   type InvoiceStatus,
+  leistungsjahrOf,
 } from '@selbstbehalt/shared';
 
 /** Default annual discount rate for the NPV of the forfeited BRE (architecture §8.5.2). */
@@ -122,7 +123,7 @@ export function aggregateByYear(invoices: GCP_InvoiceData[]): GCP_YearAggregate[
     if (invoice.status.review === 'neu') continue;
 
     for (const position of invoice.positions) {
-      const year = parseInt(position.treatment_date.substring(0, 4), 10);
+      const year = leistungsjahrOf(position.treatment_date);
       const entry = byYear.get(year) ?? { R_Y: 0, alreadyReimbursed: 0 };
 
       if (invoice.status.submission === 'erstattet') {
@@ -147,42 +148,6 @@ export function aggregateByYear(invoices: GCP_InvoiceData[]): GCP_YearAggregate[
 // ---------------------------------------------------------------------------
 // Engine types
 // ---------------------------------------------------------------------------
-
-/** Inputs for {@link calculateGCP}. Mirrors `GCP_YearInput` in architecture §8.5.6. */
-export interface GCP_YearInput {
-  /** Service year (Leistungsjahr Y). */
-  year: number;
-  /** Eligible amount R_Y for year Y — aggregated over positions with `treatment_date` in Y. */
-  erstattungsBetrag: number;
-  /**
-   * Amounts already recognised for Y (`alreadyReimbursed` from
-   * {@link aggregateByYear}). The streak counts as already broken — NPV(ΔBRE) = 0 —
-   * only when this exceeds {@link selbstbehalt}; a smaller recognised sum leaves
-   * the year leistungsfrei and the streak intact.
-   */
-  alreadyReimbursed: number;
-  /** Annual deductible S in EUR (`insured_persons.self_retention`). */
-  selbstbehalt: number;
-  /** The insured person's BRE ladder (`insured_persons.bre_structure`). */
-  breStructure: BREStructure;
-  /** Monthly premium in EUR — the base of the projected refund. */
-  monthlyPremium: number;
-  /** Annual discount rate i. Defaults to {@link DEFAULT_DISCOUNT_RATE}. */
-  discountRate?: number;
-  /**
-   * Probability p of remaining claim-free in any future year.
-   * Defaults to {@link DEFAULT_CLAIM_FREE_PROBABILITY}.
-   * Used for j≥1 terms (issue #141); stored here for forward compatibility.
-   */
-  claimFreeProbability?: number;
-  /** BRE payout month (1–12). Defaults to {@link DEFAULT_PAYOUT_MONTH} (July). */
-  payoutMonth?: number;
-  /**
-   * Reference day for streak calculation and discounting. Defaults to today;
-   * inject an explicit value in tests for deterministic results.
-   */
-  asOf?: DateInput;
-}
 
 /** One term of the NPV(ΔBRE) sum, for UI transparency (architecture §8.5.6). */
 export interface GCP_LadderTerm {
@@ -360,6 +325,49 @@ export interface GCP_LadderNPVInput {
   asOf?: DateInput;
 }
 
+/** Inputs for {@link calculateGCP}. Mirrors `GCP_YearInput` in architecture §8.5.6. */
+export interface GCP_YearInput extends GCP_LadderNPVInput {
+  /** Eligible amount R_Y for year Y — aggregated over positions with `treatment_date` in Y. */
+  erstattungsBetrag: number;
+  /**
+   * Amounts already recognised for Y (`alreadyReimbursed` from
+   * {@link aggregateByYear}). The streak counts as already broken — NPV(ΔBRE) = 0 —
+   * only when this exceeds {@link selbstbehalt}; a smaller recognised sum leaves
+   * the year leistungsfrei and the streak intact.
+   */
+  alreadyReimbursed: number;
+  /** Annual deductible S in EUR (`insured_persons.self_retention`). */
+  selbstbehalt: number;
+}
+
+/**
+ * Whether the BRE streak of a year is irrevocably gone: the recognised amounts
+ * exceed the Selbstbehalt. A smaller refund keeps the year leistungsfrei
+ * (architecture §8.5.1, point 2).
+ */
+export function isStreakBroken(alreadyReimbursed: number, selbstbehalt: number): boolean {
+  return alreadyReimbursed > selbstbehalt;
+}
+
+/** Parameter ranges both engines require. */
+function assertEngineParams(
+  discountRate: number,
+  claimFreeProbability: number,
+  payoutMonth: number,
+): void {
+  if (!(discountRate > -1)) {
+    throw new RangeError(`Diskontrate muss größer als -1 sein, war ${discountRate}`);
+  }
+  if (!(claimFreeProbability >= 0 && claimFreeProbability <= 1)) {
+    throw new RangeError(
+      `Leistungsfreiwahrscheinlichkeit muss zwischen 0 und 1 liegen, war ${claimFreeProbability}`,
+    );
+  }
+  if (!(payoutMonth >= 1 && payoutMonth <= 12)) {
+    throw new RangeError(`Auszahlungsmonat muss zwischen 1 und 12 liegen, war ${payoutMonth}`);
+  }
+}
+
 /**
  * Present value of the BRE stream forfeited by breaking the streak in year Y —
  * the full multi-year NPV(ΔBRE) sum (architecture §8.5.4, issues #140 + #141):
@@ -390,17 +398,7 @@ export function calculateBRELadderNPV(input: GCP_LadderNPVInput): {
     asOf = new Date(),
   } = input;
 
-  if (!(discountRate > -1)) {
-    throw new RangeError(`Diskontrate muss größer als -1 sein, war ${discountRate}`);
-  }
-  if (!(claimFreeProbability >= 0 && claimFreeProbability <= 1)) {
-    throw new RangeError(
-      `Leistungsfreiwahrscheinlichkeit muss zwischen 0 und 1 liegen, war ${claimFreeProbability}`,
-    );
-  }
-  if (!(payoutMonth >= 1 && payoutMonth <= 12)) {
-    throw new RangeError(`Auszahlungsmonat muss zwischen 1 und 12 liegen, war ${payoutMonth}`);
-  }
+  assertEngineParams(discountRate, claimFreeProbability, payoutMonth);
 
   const currentStreakYears = getCurrentStreakYears(breStructure, asOf);
   const nMax = maxStreakLevel(breStructure);
@@ -455,25 +453,12 @@ export function calculateGCP(input: GCP_YearInput): GCP_Result {
     asOf = new Date(),
   } = input;
 
-  if (!(discountRate > -1)) {
-    throw new RangeError(`Diskontrate muss größer als -1 sein, war ${discountRate}`);
-  }
-  if (!(claimFreeProbability >= 0 && claimFreeProbability <= 1)) {
-    throw new RangeError(
-      `Leistungsfreiwahrscheinlichkeit muss zwischen 0 und 1 liegen, war ${claimFreeProbability}`,
-    );
-  }
-  if (!(payoutMonth >= 1 && payoutMonth <= 12)) {
-    throw new RangeError(`Auszahlungsmonat muss zwischen 1 und 12 liegen, war ${payoutMonth}`);
-  }
+  assertEngineParams(discountRate, claimFreeProbability, payoutMonth);
 
   const refundAfterDeductible = roundCents(Math.max(0, erstattungsBetrag - selbstbehalt));
   const currentStreakYears = getCurrentStreakYears(breStructure, asOf);
 
-  // The streak is already, irrevocably gone only once the *recognised* amounts
-  // for the year exceed the Selbstbehalt — a smaller refund keeps the year
-  // leistungsfrei (architecture §8.5.1, point 2).
-  const alreadyBroken = alreadyReimbursed > selbstbehalt;
+  const alreadyBroken = isStreakBroken(alreadyReimbursed, selbstbehalt);
   // Submitting everything triggers a payout (and therefore risks the streak) only
   // when the year's reimbursable sum exceeds the deductible. Below it, submitting
   // is inconsequential: the insurer pays nothing and the streak is preserved.
