@@ -3,6 +3,7 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { invoice, position } from '@selbstbehalt/shared/testing';
 
 // InvoiceForm is a thin wrapper around @selbstbehalt/medic-invoice-check's
 // <InvoiceReview>; stub the review so these tests exercise only the wrapper's
@@ -27,41 +28,27 @@ const INSURED_OPTIONS = [
 ];
 
 const SAMPLE_INVOICE: InvoiceWithPositions = {
-  id: 'inv-1',
-  insured_person_id: 'ip-1',
-  invoice_date: '2025-03-15',
-  invoice_number: 'R-2025-042',
-  provider_name: 'Dr. Mustermann',
-  provider_type: 'arzt',
-  total_amount: 100.0,
-  eligible_amount: 80.0,
-  notes: 'Test-Notiz',
-  status: {
-    review: 'neu',
-    clarification: 'keine_rückfrage',
-    payment: 'offen',
-    submission: 'nicht_eingereicht',
-    asked_on: null,
-    paid_on: null,
-  },
-  self_paid_amount: 0,
-  ocr_raw: null,
-  created_at: '2025-03-15T10:00:00Z',
+  ...invoice({
+    invoice_date: '2025-03-15',
+    invoice_number: 'R-2025-042',
+    provider_name: 'Dr. Mustermann',
+    provider_type: 'arzt',
+    total_amount: 100.0,
+    eligible_amount: 80.0,
+    notes: 'Test-Notiz',
+    ocr_raw: null,
+    created_at: '2025-03-15T10:00:00Z',
+  }),
   positions: [
-    {
-      id: 'pos-1',
-      invoice_id: 'inv-1',
+    position({
       goae_number: '1',
-      goae_category: 'GOÄ',
       quantity: 2,
       treatment_date: '2025-03-14',
       description: 'Beratung',
-      multiplier: 2.3,
-      base_amount: 4.66,
       charged_amount: 10.73,
       is_valid: true,
       flag_reason: null,
-    },
+    }),
   ],
 };
 

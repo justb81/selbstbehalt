@@ -11,15 +11,7 @@ import {
   replayQueue,
   wrapWithOfflineQueue,
 } from './integration.js';
-import { OfflineQueue, createMemoryStore } from './queue.js';
-
-function makeQueue() {
-  let counter = 0;
-  return new OfflineQueue(createMemoryStore(), {
-    newId: () => `id-${++counter}`,
-    now: () => '2026-06-28T00:00:00.000Z',
-  });
-}
+import { makeQueue } from './test-helpers.js';
 
 describe('wrapWithOfflineQueue', () => {
   it('passes reads straight through without touching the queue', async () => {

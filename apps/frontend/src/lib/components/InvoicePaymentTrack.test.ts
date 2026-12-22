@@ -3,17 +3,11 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { invoiceStatus } from '@selbstbehalt/shared/testing';
 import type { InvoiceStatus } from '@selbstbehalt/shared';
 import InvoicePaymentTrack from './InvoicePaymentTrack.svelte';
 
-const GROUND: InvoiceStatus = {
-  review: 'geprüft',
-  clarification: 'keine_rückfrage',
-  payment: 'offen',
-  submission: 'nicht_eingereicht',
-  asked_on: null,
-  paid_on: null,
-};
+const GROUND: InvoiceStatus = invoiceStatus({ review: 'geprüft' });
 
 function props(status: Partial<InvoiceStatus> = {}, over: Record<string, unknown> = {}) {
   return {

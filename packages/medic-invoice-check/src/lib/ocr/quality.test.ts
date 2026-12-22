@@ -13,27 +13,7 @@ import {
   type QualityIssueCode,
   type QualityReport,
 } from './quality';
-
-/** Builds an opaque grayscale image from per-pixel luma values. */
-function gray(width: number, height: number, lumas: number[]): ImageData {
-  const bytes: number[] = [];
-  for (const value of lumas) bytes.push(value, value, value, 255);
-  return {
-    data: new Uint8ClampedArray(bytes),
-    width,
-    height,
-    colorSpace: 'srgb',
-  } as unknown as ImageData;
-}
-
-/** A 4×4 checkerboard: plenty of edge energy, contrast set by the two values. */
-function checkerboard(dark: number, light: number): ImageData {
-  const lumas: number[] = [];
-  for (let y = 0; y < 4; y++) {
-    for (let x = 0; x < 4; x++) lumas.push((x + y) % 2 === 0 ? dark : light);
-  }
-  return gray(4, 4, lumas);
-}
+import { checkerboard, gray } from '../test-utils/images';
 
 /** A frame that clears every default threshold. */
 function goodImage(): ImageData {

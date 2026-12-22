@@ -10,8 +10,9 @@ import type {
   OcrResult,
   OcrWorkerResponse,
 } from '../ocr/types';
+import { imageData } from '../test-utils/images';
 
-const image = { width: 1, height: 1, data: new Uint8ClampedArray(4) } as unknown as ImageData;
+const image = imageData(1, 1);
 const RESULTS: OcrResult[] = [{ text: 'x', bbox: { points: [] }, confidence: 1 }];
 
 function fakeEngine(backend: OcrBackend, overrides: Partial<OcrEngine> = {}): OcrEngine {

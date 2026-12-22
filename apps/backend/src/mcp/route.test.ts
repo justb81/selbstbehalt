@@ -1,30 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { createApp } from '../app.js';
 import { loadConfig } from '../config.js';
-import { createDb, type DbHandle } from '../db/client.js';
-import { runMigrations } from '../db/migrate.js';
+import { useTestApp } from '../test/setup.js';
 
 const KEY = 'k'.repeat(32);
 const ENV = { MCP_ENABLED: 'true', MCP_API_KEY: KEY };
 
-let handle: DbHandle;
+const ctx = useTestApp();
 
-beforeEach(() => {
-  handle = createDb(':memory:');
-  runMigrations(handle);
-});
-
-afterEach(() => {
-  handle.sqlite.close();
-});
-
-function app(env: NodeJS.ProcessEnv = ENV) {
-  return createApp({ db: handle.db, config: loadConfig(env) });
-}
+const app = (env: NodeJS.ProcessEnv = ENV) => ctx.build(env);
 
 async function connect(
   env: NodeJS.ProcessEnv = ENV,

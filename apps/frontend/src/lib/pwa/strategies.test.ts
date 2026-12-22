@@ -12,24 +12,10 @@ import {
   type CacheLike,
   type StrategyDeps,
 } from './strategies.js';
+import { fakeCache } from '../offline/test-helpers.js';
 
 const SELF = 'https://app.example';
 const ctx = { selfOrigin: SELF, modelPathPrefix: '/models/', apiPathPrefix: '/api/' };
-
-/** A minimal in-memory Cache keyed by request URL. */
-function fakeCache(): CacheLike & { store: Map<string, Response> } {
-  const store = new Map<string, Response>();
-  const key = (r: Request | string) => (typeof r === 'string' ? r : r.url);
-  return {
-    store,
-    async match(r) {
-      return store.get(key(r));
-    },
-    async put(r, res) {
-      store.set(key(r), res);
-    },
-  };
-}
 
 const CACHED_AT = Date.UTC(2026, 2, 15, 9, 30);
 

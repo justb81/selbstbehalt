@@ -6,6 +6,7 @@ import type {
   InvoiceStatus,
   InvoiceWithPositions,
 } from '@selbstbehalt/shared';
+import { breLadder, invoiceStatus } from '@selbstbehalt/shared/testing';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -62,15 +63,7 @@ function invoice(id: string, { status, ...over }: InvoiceOver = {}): InvoiceWith
     notes: null,
     positions: [position()],
     ...over,
-    status: {
-      review: 'geprüft',
-      clarification: 'keine_rückfrage',
-      payment: 'offen',
-      submission: 'nicht_eingereicht',
-      asked_on: null,
-      paid_on: null,
-      ...status,
-    },
+    status: invoiceStatus({ review: 'geprüft', ...status }),
   };
 }
 
@@ -83,11 +76,7 @@ const person = (over: Partial<InsuredPerson> = {}): InsuredPerson =>
     person_name: 'Anna',
     self_retention: 300,
     monthly_premium: 400,
-    bre_structure: {
-      type: 'staffel',
-      levels: [{ claim_free_years: 1, bre_years: 1, pct_of_premium: 100 }],
-      current_streak_start: '2025-01-01',
-    },
+    bre_structure: breLadder('2025-01-01', 1),
     ...over,
   }) as InsuredPerson;
 

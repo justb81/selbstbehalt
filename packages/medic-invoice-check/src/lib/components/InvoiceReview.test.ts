@@ -25,7 +25,7 @@ vi.mock('../ocr/scan-ocr', () => {
     loadAllInvoicePages: vi.fn(async () => [
       {
         kind: 'image',
-        image: { data: new Uint8ClampedArray(bytes), width: 4, height: 4, colorSpace: 'srgb' },
+        image: imageData(4, 4, bytes),
       },
     ]),
     recognizeInvoiceImage: vi.fn(async () => []),
@@ -60,6 +60,7 @@ import {
   validatePositions,
 } from '@selbstbehalt/fee-rules';
 import { toReviewPositions } from '../ocr/scan-flow';
+import { imageData } from '../test-utils/images';
 
 beforeEach(() => {
   vi.clearAllMocks();

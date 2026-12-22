@@ -14,45 +14,30 @@ import {
   type ImagePagePreview,
   type PageLineRange,
 } from './preview';
-import type { OcrResult } from './types';
-
-/**
- * A solid-colour frame, so a downscaled copy is trivially predictable. Built
- * structurally because jsdom ships no `ImageData` (a canvas API) — the same
- * convention as `preprocess.test.ts`.
- */
-function frame(width: number, height: number, value = 128): ImageData {
-  const data = new Uint8ClampedArray(width * height * 4);
-  data.fill(value);
-  return { data, width, height, colorSpace: 'srgb' } as unknown as ImageData;
-}
-
-function line(text: string, points: Array<[number, number]>, confidence = 0.9): OcrResult {
-  return { text, bbox: { points }, confidence };
-}
+import { flat, ocrLine } from '../test-utils/images';
 
 describe('createPagePreview', () => {
   it('records the source dimensions the OCR coordinates refer to', () => {
-    const preview = createPagePreview(frame(2000, 1000), { documentPage: 1 });
+    const preview = createPagePreview(flat(2000, 1000), { documentPage: 1 });
     expect(preview.sourceWidth).toBe(2000);
     expect(preview.sourceHeight).toBe(1000);
   });
 
   it('records the page kind and its place in the document', () => {
-    const preview = createPagePreview(frame(100, 100), { documentPage: 7 });
+    const preview = createPagePreview(flat(100, 100), { documentPage: 7 });
     expect(preview.kind).toBe('image');
     expect(preview.documentPage).toBe(7);
   });
 
   it('downscales an oversized page to the preview cap', () => {
-    const preview = createPagePreview(frame(2048, 1024), { documentPage: 1 });
+    const preview = createPagePreview(flat(2048, 1024), { documentPage: 1 });
     expect(Math.max(preview.image.width, preview.image.height)).toBe(PREVIEW_MAX_SIDE);
     expect(preview.image.width).toBe(1024);
     expect(preview.image.height).toBe(512);
   });
 
   it('honours an explicit maxSide', () => {
-    const preview = createPagePreview(frame(800, 400), { documentPage: 1, maxSide: 200 });
+    const preview = createPagePreview(flat(800, 400), { documentPage: 1, maxSide: 200 });
     expect(preview.image.width).toBe(200);
     expect(preview.image.height).toBe(100);
   });
@@ -61,7 +46,7 @@ describe('createPagePreview', () => {
   // unchanged when the frame already fits, so a preview that did not copy would
   // alias the very ImageData whose buffer the OCR client transfers to the worker.
   it('owns its pixels even when the frame already fits', () => {
-    const source = frame(64, 64, 200);
+    const source = flat(64, 64, 200);
     const preview = createPagePreview(source, { documentPage: 1 });
     expect(preview.image).not.toBe(source);
     expect(preview.image.data).not.toBe(source.data);
@@ -82,14 +67,14 @@ describe('createTextPagePreview', () => {
 
 describe('isImagePagePreview', () => {
   it('narrows to the variant carrying pixels', () => {
-    expect(isImagePagePreview(createPagePreview(frame(10, 10), { documentPage: 1 }))).toBe(true);
+    expect(isImagePagePreview(createPagePreview(flat(10, 10), { documentPage: 1 }))).toBe(true);
     expect(isImagePagePreview(createTextPagePreview(1))).toBe(false);
   });
 });
 
 describe('scaleQuadToPreview', () => {
   it('maps source coordinates into preview pixels on both axes', () => {
-    const page = createPagePreview(frame(2000, 1000), { documentPage: 1, maxSide: 200 }); // → 200×100, scale 0.1
+    const page = createPagePreview(flat(2000, 1000), { documentPage: 1, maxSide: 200 }); // → 200×100, scale 0.1
     const points = scaleQuadToPreview(
       {
         points: [
@@ -110,7 +95,7 @@ describe('scaleQuadToPreview', () => {
   });
 
   it('passes an empty quad straight through', () => {
-    const page = createPagePreview(frame(100, 100), { documentPage: 1 });
+    const page = createPagePreview(flat(100, 100), { documentPage: 1 });
     expect(scaleQuadToPreview({ points: [] }, page)).toEqual([]);
   });
 
@@ -118,7 +103,7 @@ describe('scaleQuadToPreview', () => {
     const page: ImagePagePreview = {
       kind: 'image',
       documentPage: 1,
-      image: frame(10, 10),
+      image: flat(10, 10),
       sourceWidth: 0,
       sourceHeight: 0,
     };
@@ -198,17 +183,17 @@ describe('pageIndexForLine', () => {
 describe('buildScanPreview', () => {
   it('scales each line onto its own page', () => {
     const pages = [
-      createPagePreview(frame(1000, 1000), { documentPage: 1, maxSide: 100 }),
-      createPagePreview(frame(500, 500), { documentPage: 2, maxSide: 100 }),
+      createPagePreview(flat(1000, 1000), { documentPage: 1, maxSide: 100 }),
+      createPagePreview(flat(500, 500), { documentPage: 2, maxSide: 100 }),
     ];
     const lines = [
-      line('Seite 1', [
+      ocrLine('Seite 1', [
         [100, 100],
         [200, 100],
         [200, 150],
         [100, 150],
       ]),
-      line('Seite 2', [
+      ocrLine('Seite 2', [
         [100, 100],
         [200, 100],
         [200, 150],
@@ -237,7 +222,7 @@ describe('buildScanPreview', () => {
   // layer reached the review screen looking like recognition had found nothing.
   it('keeps a text-layer page‘s lines, with an empty quad', () => {
     const pages = [createTextPagePreview(1)];
-    const lines = [line('Rechnungsdatum: 07.05.2026', []), line('1 Beratung 2,3 10,72', [])];
+    const lines = [ocrLine('Rechnungsdatum: 07.05.2026', []), ocrLine('1 Beratung 2,3 10,72', [])];
     const preview = buildScanPreview(pages, lines, [{ start: 0, end: 2 }], 1);
 
     expect(preview.lines).toHaveLength(2);
@@ -249,11 +234,11 @@ describe('buildScanPreview', () => {
   it('keeps both kinds in document order and scales only the image page', () => {
     const pages = [
       createTextPagePreview(1),
-      createPagePreview(frame(1000, 1000), { documentPage: 2, maxSide: 100 }),
+      createPagePreview(flat(1000, 1000), { documentPage: 2, maxSide: 100 }),
     ];
     const lines = [
-      line('aus dem Textlayer', []),
-      line('gescannt', [
+      ocrLine('aus dem Textlayer', []),
+      ocrLine('gescannt', [
         [100, 100],
         [200, 100],
         [200, 150],
@@ -276,10 +261,10 @@ describe('buildScanPreview', () => {
   });
 
   it('drops lines that belong to no preview page and keeps the source index', () => {
-    const pages = [createPagePreview(frame(100, 100), { documentPage: 2 })];
+    const pages = [createPagePreview(flat(100, 100), { documentPage: 2 })];
     const lines = [
-      line('page past the preview cap', []),
-      line('scanned', [
+      ocrLine('page past the preview cap', []),
+      ocrLine('scanned', [
         [10, 10],
         [20, 10],
         [20, 20],
@@ -295,15 +280,15 @@ describe('buildScanPreview', () => {
   });
 
   it('carries the document page count, which can exceed the entries kept', () => {
-    const pages = [createPagePreview(frame(10, 10), { documentPage: 1 })];
+    const pages = [createPagePreview(flat(10, 10), { documentPage: 1 })];
     const preview = buildScanPreview(pages, [], [], 20);
     expect(preview.documentPageCount).toBe(20);
   });
 
   it('carries text and confidence per line', () => {
-    const pages = [createPagePreview(frame(100, 100), { documentPage: 1 })];
+    const pages = [createPagePreview(flat(100, 100), { documentPage: 1 })];
     const lines = [
-      line(
+      ocrLine(
         'Ziffer 1',
         [
           [1, 1],
@@ -319,7 +304,7 @@ describe('buildScanPreview', () => {
   });
 
   it('yields no lines when there are no previewable pages', () => {
-    const preview = buildScanPreview([], [line('a', [])], [], 0);
+    const preview = buildScanPreview([], [ocrLine('a', [])], [], 0);
     expect(preview.pages).toEqual([]);
     expect(preview.lines).toEqual([]);
   });
@@ -327,8 +312,8 @@ describe('buildScanPreview', () => {
 
 describe('PreviewLine.sourceLineIndex', () => {
   it('keeps the scan line index when earlier lines have no preview', () => {
-    const pages = [createPagePreview(frame(100, 100), { documentPage: 2 })];
-    const lines = [line('skipped', []), line('a', [[1, 1]]), line('b', [[2, 2]])];
+    const pages = [createPagePreview(flat(100, 100), { documentPage: 2 })];
+    const lines = [ocrLine('skipped', []), ocrLine('a', [[1, 1]]), ocrLine('b', [[2, 2]])];
     const preview = buildScanPreview(pages, lines, [{ start: 1, end: 3 }], 2);
     expect(preview.lines.map((l) => l.sourceLineIndex)).toEqual([1, 2]);
   });
@@ -336,7 +321,7 @@ describe('PreviewLine.sourceLineIndex', () => {
   it('covers the lines of a text-layer page', () => {
     const preview = buildScanPreview(
       [createTextPagePreview(1)],
-      [line('a', []), line('b', [])],
+      [ocrLine('a', []), ocrLine('b', [])],
       [{ start: 0, end: 2 }],
       1,
     );

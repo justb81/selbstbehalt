@@ -3,6 +3,7 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { invoice } from '@selbstbehalt/shared/testing';
 import type { InsuredPerson, Invoice, Person } from '@selbstbehalt/shared';
 
 // Route helper stub — expand the [id] pattern so hrefs are assertable.
@@ -17,29 +18,21 @@ vi.mock('$app/env/public', () => ({ PUBLIC_API_URL: undefined }));
 
 import InvoiceList from './InvoiceList.svelte';
 
-function invoice(overrides: Partial<Invoice> & Pick<Invoice, 'id' | 'insured_person_id'>): Invoice {
-  return {
+function listedInvoice(
+  overrides: Partial<Invoice> & Pick<Invoice, 'id' | 'insured_person_id'>,
+): Invoice {
+  return invoice({
     invoice_date: '2025-03-15',
     invoice_number: null,
     provider_name: 'Dr. Test',
     provider_type: 'arzt',
-    total_amount: 100,
-    self_paid_amount: 0,
     eligible_amount: null,
-    status: {
-      review: 'neu',
-      clarification: 'keine_rückfrage',
-      payment: 'offen',
-      submission: 'nicht_eingereicht',
-      asked_on: null,
-      paid_on: null,
-    },
     file_path: null,
     ocr_raw: null,
     notes: null,
     created_at: '2025-03-15T10:00:00Z',
     ...overrides,
-  };
+  });
 }
 
 function person(id: string, name: string): Person {
@@ -65,13 +58,13 @@ function insured(id: string, personId: string, personName = 'Anna Muster'): Insu
   };
 }
 
-const INVOICE_ALICE = invoice({
+const INVOICE_ALICE = listedInvoice({
   id: 'inv-a',
   insured_person_id: 'ip-a',
   provider_name: 'Dr. Arzt',
   provider_type: 'arzt',
 });
-const INVOICE_BOB = invoice({
+const INVOICE_BOB = listedInvoice({
   id: 'inv-b',
   insured_person_id: 'ip-b',
   provider_name: 'Zahnarzt Weber',
@@ -98,7 +91,7 @@ describe('InvoiceList', () => {
     render(InvoiceList, {
       props: {
         invoices: [
-          invoice({ id: 'inv-x', insured_person_id: 'ip-a', payment_due_date: '2020-01-01' }),
+          listedInvoice({ id: 'inv-x', insured_person_id: 'ip-a', payment_due_date: '2020-01-01' }),
         ],
       },
     });
@@ -109,7 +102,7 @@ describe('InvoiceList', () => {
     render(InvoiceList, {
       props: {
         invoices: [
-          invoice({ id: 'inv-y', insured_person_id: 'ip-a', payment_due_date: '2099-01-01' }),
+          listedInvoice({ id: 'inv-y', insured_person_id: 'ip-a', payment_due_date: '2099-01-01' }),
         ],
       },
     });
@@ -207,7 +200,7 @@ describe('InvoiceList', () => {
 
   describe('non-reimbursable invoices', () => {
     // eligible_amount = 0 (Hilfsmittel outside the tariff) vs. null (tariff unknown).
-    const HILFSMITTEL = invoice({
+    const HILFSMITTEL = listedInvoice({
       id: 'inv-h',
       insured_person_id: 'ip-a',
       provider_name: 'Sanitätshaus Meier',

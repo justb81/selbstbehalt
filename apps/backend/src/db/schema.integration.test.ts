@@ -9,11 +9,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import type { GoaeCategory } from '@selbstbehalt/shared';
+import { breLadder } from '@selbstbehalt/shared/testing';
 import { eq, getTableName } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { createDb, type DbHandle } from './client.js';
-import { runMigrations } from './migrate.js';
 import { seed } from './seed.js';
 import {
   brePeriods,
@@ -27,21 +26,13 @@ import {
   schema,
   submissions,
 } from './schema.js';
+import { useTestApp } from '../test/setup.js';
 
-let handle: DbHandle;
-
-beforeEach(() => {
-  handle = createDb(':memory:');
-  runMigrations(handle);
-});
-
-afterEach(() => {
-  handle.sqlite.close();
-});
+const ctx = useTestApp();
 
 describe('migrations', () => {
   it('create every table of the schema', () => {
-    const rows = handle.sqlite
+    const rows = ctx.handle.sqlite
       .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
       .all() as { name: string }[];
     const names = rows.map((r) => r.name);
@@ -53,7 +44,7 @@ describe('migrations', () => {
 
 describe('entity chain', () => {
   it('persists Person → Vertrag → versicherte Person → Rechnung → Position and reads it back', () => {
-    const { db } = handle;
+    const { db } = ctx;
 
     const person = db.insert(persons).values({ name: 'Max Mustermann' }).returning().get();
     expect(person.id).toMatch(/[0-9a-f-]{36}/);
@@ -131,7 +122,7 @@ describe('entity chain', () => {
   });
 
   it('stores and round-trips JSON columns (bre_structure, included_benefits)', () => {
-    const { db } = handle;
+    const { db } = ctx;
     const person = db.insert(persons).values({ name: 'JSON Tester' }).returning().get();
     const contract = db
       .insert(contracts)
@@ -149,11 +140,7 @@ describe('entity chain', () => {
         contract_id: contract.id,
         person_id: person.id,
         monthly_premium: 80,
-        bre_structure: {
-          type: 'staffel',
-          levels: [{ claim_free_years: 1, bre_years: 1, pct_of_premium: 100 }],
-          current_streak_start: '2025-01-01',
-        },
+        bre_structure: breLadder('2025-01-01', 1),
         included_benefits: {
           benefits: [
             { category: 'zahnbehandlung', tiers: [{ up_to: null, pct: 90 }] },
@@ -170,8 +157,8 @@ describe('entity chain', () => {
   });
 
   it('cascades deletes from contract down to insured persons, invoices and positions', () => {
-    const { db } = handle;
-    seed(handle);
+    const { db } = ctx;
+    seed(ctx.handle);
 
     expect(db.select().from(invoices).all().length).toBeGreaterThan(0);
     expect(db.select().from(invoicePositions).all().length).toBeGreaterThan(0);
@@ -187,7 +174,7 @@ describe('entity chain', () => {
   });
 
   it('rejects insuring the same person twice on one contract (unique index enforced)', () => {
-    const { db } = handle;
+    const { db } = ctx;
     const person = db.insert(persons).values({ name: 'Doppelt Versichert' }).returning().get();
     const contract = db
       .insert(contracts)
@@ -209,7 +196,7 @@ describe('entity chain', () => {
   });
 
   it('rejects an invoice referencing a non-existent insured person (FK enforced)', () => {
-    const { db } = handle;
+    const { db } = ctx;
     expect(() =>
       db
         .insert(invoices)
@@ -226,9 +213,9 @@ describe('entity chain', () => {
 
 describe('seed', () => {
   it('is idempotent — re-running replaces rather than duplicates', () => {
-    const { db } = handle;
-    seed(handle);
-    seed(handle);
+    const { db } = ctx;
+    seed(ctx.handle);
+    seed(ctx.handle);
     expect(db.select().from(persons).all()).toHaveLength(2);
     expect(db.select().from(invoicePositions).all()).toHaveLength(5);
   });
@@ -250,7 +237,7 @@ describe('migration 0005 — non-fee-schedule base_amount backfill', () => {
     base_amount: number;
     charged_amount: number;
   }): string {
-    const { db } = handle;
+    const { db } = ctx;
     const person = db.insert(persons).values({ name: 'Legacy' }).returning().get();
     const contract = db
       .insert(contracts)
@@ -294,7 +281,7 @@ describe('migration 0005 — non-fee-schedule base_amount backfill', () => {
   }
 
   const readBase = (id: string) =>
-    handle.db.select().from(invoicePositions).where(eq(invoicePositions.id, id)).get()?.base_amount;
+    ctx.db.select().from(invoicePositions).where(eq(invoicePositions.id, id)).get()?.base_amount;
 
   it('reconstructs base_amount = charged_amount for a legacy Auslagenersatz row (quantity 1)', () => {
     const id = insertPosition({
@@ -303,7 +290,7 @@ describe('migration 0005 — non-fee-schedule base_amount backfill', () => {
       base_amount: 0,
       charged_amount: 5,
     });
-    handle.sqlite.exec(backfillSql);
+    ctx.handle.sqlite.exec(backfillSql);
     expect(readBase(id)).toBe(5);
   });
 
@@ -314,7 +301,7 @@ describe('migration 0005 — non-fee-schedule base_amount backfill', () => {
       base_amount: 0,
       charged_amount: 50,
     });
-    handle.sqlite.exec(backfillSql);
+    ctx.handle.sqlite.exec(backfillSql);
     expect(readBase(id)).toBe(12.5);
   });
 
@@ -328,9 +315,9 @@ describe('migration 0005 — non-fee-schedule base_amount backfill', () => {
       base_amount: 0,
       charged_amount: 10,
     });
-    handle.sqlite.exec(backfillSql);
+    ctx.handle.sqlite.exec(backfillSql);
     expect(readBase(id)).toBe(3.33);
-    handle.sqlite.exec(backfillSql);
+    ctx.handle.sqlite.exec(backfillSql);
     expect(readBase(id)).toBe(3.33);
   });
 
@@ -347,8 +334,8 @@ describe('migration 0005 — non-fee-schedule base_amount backfill', () => {
       base_amount: 3,
       charged_amount: 6,
     });
-    handle.sqlite.exec(backfillSql);
-    handle.sqlite.exec(backfillSql);
+    ctx.handle.sqlite.exec(backfillSql);
+    ctx.handle.sqlite.exec(backfillSql);
     expect(readBase(goae)).toBe(20.11);
     expect(readBase(consistent)).toBe(3);
   });
@@ -380,7 +367,7 @@ describe('migration 0010 — bre_structure level keys', () => {
 
   /** Store `bre_structure` as raw text, bypassing the typed column. */
   function insertStructure(breStructure: string | null): string {
-    const { db } = handle;
+    const { db } = ctx;
     const person = db.insert(persons).values({ name: 'Legacy' }).returning().get();
     const contract = db
       .insert(contracts)
@@ -397,14 +384,14 @@ describe('migration 0010 — bre_structure level keys', () => {
       .values({ contract_id: contract.id, person_id: person.id, monthly_premium: 100 })
       .returning()
       .get();
-    handle.sqlite
+    ctx.handle.sqlite
       .prepare('UPDATE insured_persons SET bre_structure = ? WHERE id = ?')
       .run(breStructure, id);
     return id;
   }
 
   const readRaw = (id: string) =>
-    handle.sqlite
+    ctx.handle.sqlite
       .prepare('SELECT bre_structure FROM insured_persons WHERE id = ?')
       .pluck()
       .get(id) as string | null;
@@ -428,7 +415,7 @@ describe('migration 0010 — bre_structure level keys', () => {
         { leistungsfrei_months: 36, fixed_amount_eur: 300 },
       ]),
     );
-    handle.sqlite.exec(renameSql);
+    ctx.handle.sqlite.exec(renameSql);
     expect(JSON.parse(readRaw(id)!)).toEqual({
       type: 'staffel',
       current_streak_start: '2013-01-01',
@@ -440,7 +427,7 @@ describe('migration 0010 — bre_structure level keys', () => {
     });
 
     const once = readRaw(id);
-    handle.sqlite.exec(renameSql);
+    ctx.handle.sqlite.exec(renameSql);
     expect(readRaw(id)).toBe(once);
   });
 
@@ -453,7 +440,7 @@ describe('migration 0010 — bre_structure level keys', () => {
     ['is NULL', null],
   ])('leaves a structure that %s byte for byte', (_case, stored) => {
     const id = insertStructure(stored);
-    handle.sqlite.exec(renameSql);
+    ctx.handle.sqlite.exec(renameSql);
     expect(readRaw(id)).toBe(stored);
   });
 });

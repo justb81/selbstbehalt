@@ -5,16 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ApiRequester } from '#lib/api/client.js';
 
-import { OfflineQueue, createMemoryStore } from './queue.js';
+import { makeQueue } from './test-helpers.js';
 import { initOfflineSync, isOnline, notifyEnqueued, pendingWrites } from './sync.js';
-
-function makeQueue() {
-  let counter = 0;
-  return new OfflineQueue(createMemoryStore(), {
-    newId: () => `id-${++counter}`,
-    now: () => '2026-06-28T00:00:00.000Z',
-  });
-}
 
 /** Flush microtasks so store-backed store updates settle. */
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));

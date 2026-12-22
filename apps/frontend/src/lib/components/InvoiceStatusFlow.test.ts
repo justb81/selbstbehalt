@@ -3,6 +3,7 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { invoiceStatus } from '@selbstbehalt/shared/testing';
 import type {
   InsuredPerson,
   InvoiceStatus,
@@ -53,14 +54,7 @@ import InvoiceStatusFlow from './InvoiceStatusFlow.svelte';
 import { api, ApiError } from '#lib/api/index.js';
 import { goto } from '$app/navigation';
 
-const GROUND: InvoiceStatus = {
-  review: 'neu',
-  clarification: 'keine_rückfrage',
-  payment: 'offen',
-  submission: 'nicht_eingereicht',
-  asked_on: null,
-  paid_on: null,
-};
+const GROUND: InvoiceStatus = invoiceStatus();
 
 const BASE_INVOICE: InvoiceWithPositions = {
   id: 'inv-1',

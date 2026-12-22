@@ -23,6 +23,8 @@ export default mergeConfig(
           'src/lib/index.ts',
           // Test-only harness for InvoiceReview.
           'src/lib/components/InvoiceReviewTestHarness.svelte',
+          // Fixtures used only by tests.
+          'src/lib/test-utils/**',
         ],
         thresholds: {
           functions: 70,
