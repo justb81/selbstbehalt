@@ -67,17 +67,22 @@ export interface QualityThresholds {
 /**
  * Default thresholds, measured on the `QUALITY_METRIC_MAX_SIDE` (256 px) copy.
  *
- * These are first-pass values chosen from the physics of each metric rather
- * than fitted to a reference corpus of real invoice photos — treat them as a
- * starting point and retune them against real captures. They are exported and
- * injectable ({@link assessImageQuality} takes them as a parameter) precisely so
- * that retuning is a data change, not code surgery.
+ * Except for `minContrast` these are first-pass values chosen from the physics of
+ * each metric rather than fitted to a reference corpus of real invoice photos —
+ * treat them as a starting point and retune them against real captures. They are
+ * exported and injectable ({@link assessImageQuality} takes them as a parameter)
+ * precisely so that retuning is a data change, not code surgery.
+ *
+ * `minContrast` is measured on one real photo: a half-filled page in even indoor
+ * light reads 18.8. Faded step by step (with added noise), it kept every checked
+ * figure down to 4.7. The deviation mostly tells how much of the page is printed,
+ * so a high floor faults sparse pages, not illegible ones.
  */
 export const QUALITY_THRESHOLDS: QualityThresholds = {
   minSharpness: 20,
   minBrightness: 70,
   maxBrightness: 205,
-  minContrast: 28,
+  minContrast: 10,
   maxClipped: 0.5,
 };
 

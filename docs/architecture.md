@@ -1704,7 +1704,9 @@ arbeitet in vier Schritten:
    Zahlungsziel-Kandidat, ein Leistungsdatum nie. Umgekehrt überspringt der
    Rechnungsdatums-Fallback (erstes Datum irgendwo im Text) Zeilen mit
    Zahlungsziel-Schlüsselwort, damit ein zuerst gedrucktes Zahlungsziel nicht
-   als Rechnungsdatum gelesen wird.
+   als Rechnungsdatum gelesen wird. Ein Geburtsdatum (`*24.08.2013`, „geb. …") ist
+   nie das Rechnungsdatum. Ein **falsch gelesenes Datum**, das keinen echten Tag
+   nennt (`24.08.201 3`, `31.02.2026`), gilt als unbekannt und bricht den Scan nicht ab.
    Außerdem der **gedruckte Rechnungsbetrag** (`extractPrintedTotal` →
    `printedTotal`): der Betrag hinter der aussagekräftigsten Beschriftung
    (Rechnungsbetrag/Endbetrag → Gesamtbetrag/Gesamtsumme → zu zahlender Betrag →

@@ -53,6 +53,7 @@ import {
   daysUntilDue,
   formatEur,
   roundCents,
+  toIsoDate,
   type BenefitCategory,
   type GoaeCategory,
   type ProviderType,
@@ -355,7 +356,8 @@ const GERMAN_DATE_SRC = String.raw`(\d{1,2})\.(\d{1,2})\.(\d{2,4})`;
 /** {@link GERMAN_DATE_SRC} without its groups, for embedding in a larger match. */
 export const GERMAN_DATE_PLAIN_SRC = GERMAN_DATE_SRC.replace(/[()]/g, '');
 
-const DATE_RE = new RegExp(GERMAN_DATE_SRC);
+/** Any German date, readable or not: {@link dateFromMatch} decides. */
+const ANY_DATE_RE = new RegExp(GERMAN_DATE_SRC, 'g');
 const LABELLED_DATE_RE = new RegExp(
   String.raw`(?:Rechnungsdatum|Rechnungs-?datum|Datum|vom)\D{0,12}(${GERMAN_DATE_PLAIN_SRC})`,
   'i',
@@ -365,13 +367,40 @@ const INVOICE_NO_RE =
 const PROVIDER_RE =
   /\b(?:Dr\.?\s?med\.?|Dr\.|Prof\.|Praxis(?:gemeinschaft)?|Gemeinschaftspraxis|MVZ|Zahnarzt|Zahnärztin|Tierarzt|Tierärztin|Tierklinik|Klinik|Klinikum)\b/i;
 
-/** ISO `YYYY-MM-DD` from a {@link GERMAN_DATE_SRC} match, or null without one. */
+/**
+ * A birth date, as printed next to the patient's name ("*24.08.2013", "geb. am …").
+ * It is never the Rechnungsdatum, however the label reads ("Geburts**datum**").
+ */
+const BIRTH_DATE_RE = new RegExp(
+  String.raw`(?:\*[ \t]?|\bgeb(?:urtsdatum|urtstag|oren|\.)?(?:-?\s?datum)?(?:\s+am)?[\s:.]*)${GERMAN_DATE_PLAIN_SRC}`,
+  'gi',
+);
+
+/**
+ * ISO `YYYY-MM-DD` from a {@link GERMAN_DATE_SRC} match; null without a match and for
+ * one that names no real day. OCR drops and swaps digits ("24.08.201 3", "31.02.2026"):
+ * such a date is unknown, never an error that ends the whole scan.
+ */
 function dateFromMatch(match: RegExpMatchArray | null): string | null {
   const [, day, month, year] = match ?? [];
-  if (!day || !month || !year) return null;
-  let y = Number(year);
-  if (y < 100) y += 2000;
-  return `${y}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  if (!day || !month || !year || !/^(?:19|20)?\d{2}$/.test(year)) return null;
+  const date = new Date(
+    year.length === 2 ? 2000 + Number(year) : Number(year),
+    Number(month) - 1,
+    Number(day),
+  );
+  // `Date` rolls an impossible day over into the next month.
+  if (date.getMonth() !== Number(month) - 1 || date.getDate() !== Number(day)) return null;
+  return toIsoDate(date);
+}
+
+/** The first readable date in the text, or null. */
+function firstDate(text: string): string | null {
+  for (const match of text.matchAll(ANY_DATE_RE)) {
+    const date = dateFromMatch(match);
+    if (date) return date;
+  }
+  return null;
 }
 
 /**
@@ -404,20 +433,17 @@ export function extractInvoiceFields(text: string): {
   invoiceNumber: string | null;
   providerName: string | null;
 } {
-  const labelled = LABELLED_DATE_RE.exec(text);
-  const labelledDate = labelled?.[1];
-  // Without a labelled Rechnungsdatum, fall back to the first date anywhere in
-  // the text — but skip lines that state a Zahlungsziel, whose date is not the
+  const dated = text.replace(BIRTH_DATE_RE, ' ');
+  const labelledDate = LABELLED_DATE_RE.exec(dated)?.[1];
+  // Without a readable labelled Rechnungsdatum, fall back to the first date anywhere
+  // in the text — but skip lines that state a Zahlungsziel, whose date is not the
   // invoice date (issue #288).
-  const fallbackScope = text
+  const fallbackScope = dated
     .split(/\r?\n/)
     .filter((l) => !DUE_LABEL_RE.test(l))
     .join('\n');
-  const dateMatch =
-    (labelledDate ? DATE_RE.exec(labelledDate) : null) ??
-    DATE_RE.exec(fallbackScope) ??
-    DATE_RE.exec(text);
-  const invoiceDate = dateFromMatch(dateMatch);
+  const invoiceDate =
+    (labelledDate ? firstDate(labelledDate) : null) ?? firstDate(fallbackScope) ?? firstDate(dated);
 
   const invoiceNumber = extractInvoiceNumber(text);
 
@@ -452,9 +478,6 @@ const DUE_DATE_RE = new RegExp(
  */
 const DUE_TERM_RE =
   /(?:Zahlungsziel|Zahlungsfrist|Zahlungsbedingungen|zahlbar|fällig|Zahlung|überweisen)[^\d\n]{0,30}(\d{1,3})\s*(?:Kalender)?tage?n?\b/i;
-
-/** Any German date, used to harvest candidates from the non-position text. */
-const ANY_DATE_RE = new RegExp(GERMAN_DATE_SRC, 'g');
 
 /**
  * The invoice text reduced to the lines outside the position block — issue #288
@@ -512,7 +535,7 @@ export function extractPaymentDueDate(text: string, invoiceDate: string | null):
   const scope = lines.join('\n');
 
   const labelled = DUE_DATE_RE.exec(scope);
-  const dueDate = labelled?.[1] ? dateFromMatch(DATE_RE.exec(labelled[1])) : null;
+  const dueDate = labelled?.[1] ? firstDate(labelled[1]) : null;
   if (dueDate) return dueDate;
 
   if (!invoiceDate) return null;
@@ -1165,9 +1188,10 @@ export function extractPositions(lines: string[], isKnownZiffer?: ZifferKnownChe
       continue;
     }
 
-    const bareDate = dateFromMatch(BARE_DATE_RE.exec(trimmed));
+    const bareDate = BARE_DATE_RE.exec(trimmed);
     if (bareDate) {
-      currentDate = bareDate;
+      // An unreadable one still opens a new block, whose date is then unknown.
+      currentDate = dateFromMatch(bareDate);
       continue;
     }
     const p = parsePositionLine(line, isKnownZiffer);

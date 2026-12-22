@@ -253,6 +253,32 @@ describe('extractInvoiceFields', () => {
   it('still finds a date when every line mentions a Zahlungsziel', () => {
     expect(extractInvoiceFields('zahlbar bis 15.08.2026').invoiceDate).toBe('2026-08-15');
   });
+
+  it.each(['18.11.202', '31.02.2026', '18.13.2026', '00.11.2026', '18.11.2826'])(
+    'treats the misread date %s as unknown',
+    (date) => {
+      expect(extractInvoiceFields(`Rechnungsdatum: ${date}`).invoiceDate).toBeNull();
+    },
+  );
+
+  it('takes the next readable date when the labelled one is misread', () => {
+    const text = 'Rechnungsdatum: 18.11.202 6\nMusterstadt, 18.11.2026';
+    expect(extractInvoiceFields(text).invoiceDate).toBe('2026-11-18');
+  });
+
+  it('does not take a footnote star at the end of a line for a birth date', () => {
+    expect(extractInvoiceFields('Leistungen *\n18.11.2026').invoiceDate).toBe('2026-11-18');
+  });
+
+  it.each(['*24.08.2013', 'geb. 24.08.2013', 'geboren am 24.08.2013', 'Geburtsdatum: 24.08.2013'])(
+    'never reads the birth date "%s" as the Rechnungsdatum',
+    (birth) => {
+      expect(extractInvoiceFields(`Mia Mustermann ${birth}`).invoiceDate).toBeNull();
+      expect(extractInvoiceFields(`Mia Mustermann ${birth} Datum: 18.11.2026`).invoiceDate).toBe(
+        '2026-11-18',
+      );
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -1655,6 +1681,33 @@ describe('parseInvoice — end to end on a synthetic table', () => {
     const withTotal = parseInvoice(`${text}\nRechnungsbetrag: 121,65 EUR`, table);
     expect(withTotal.printedTotal).toBe(121.65);
     expect(withTotal.totalAmount).toBe(109.72);
+  });
+
+  it('reads the rest of the invoice when one date on it is misread', () => {
+    const misread = parseInvoice(
+      `${text}\nBehandelte Person: Mia Mustermann *24.08.201 3\nBitte bis zum 27.07.2026 überweisen`,
+      table,
+    );
+    expect(misread).toMatchObject({ invoiceDate: '2026-06-27', totalAmount: 109.72 });
+    expect(misread.positions).toHaveLength(2);
+  });
+
+  it('takes a misread treatment date for an unknown date, not for a Ziffer', () => {
+    const lines = [
+      'Rechnungsdatum: 27.06.2026',
+      '12.06.2026',
+      '1    Beratung      2,3    10,72',
+      '13.06.202',
+      '1    Beratung      2,3    10,72',
+      '14.06.202 30   Akupunktur    2,3    99,00',
+    ];
+    expect(
+      parseInvoice(lines.join('\n'), table).positions.map((p) => [p.ziffer, p.treatmentDate]),
+    ).toEqual([
+      ['1', '2026-06-12'],
+      ['1', null],
+      ['30', null],
+    ]);
   });
 
   it('flags the §5 overrun on the second line', () => {

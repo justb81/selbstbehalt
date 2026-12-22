@@ -31,6 +31,16 @@ describe('assessImageQuality', () => {
     expect(report.issues).toEqual([]);
   });
 
+  it('passes a legible photo of grey paper in even indoor light', () => {
+    const report = assessImageQuality(checkerboard(150, 182));
+    expect(report.metrics.contrast).toBeCloseTo(16);
+    expect(report.issues).toEqual([]);
+  });
+
+  it('flags a washed-out frame', () => {
+    expect(codesOf(assessImageQuality(checkerboard(150, 164)))).toContain('low_contrast');
+  });
+
   it('carries the raw readings through with the verdict', () => {
     const report = assessImageQuality(goodImage());
     expect(report.metrics.brightness).toBeCloseTo(130);
