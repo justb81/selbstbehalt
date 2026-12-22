@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   BenefitCategory,
   BREStructure,
+  ClarificationStatus,
   ContractType,
   GoaeCategory,
   IncludedBenefits,
@@ -164,8 +165,8 @@ export const invoicePositions = sqliteTable('invoice_positions', {
 
 /**
  * Immutable audit trail and **single source of truth** for the invoice lifecycle.
- * Every track transition (review, payment, submit, refund, or a revert back to a
- * ground state) appends a row here; the current per-track state is derived as the
+ * Every track transition (review, clarification, payment, submit, refund, or a revert
+ * back to a ground state) appends a row here; the current per-track state is derived as the
  * latest event per track (see `invoiceCurrentStatus` / `deriveInvoiceStatus`).
  */
 export const invoiceStatusEvents = sqliteTable(
@@ -193,15 +194,17 @@ export const invoiceStatusEvents = sqliteTable(
 
 /**
  * Derived current lifecycle state per invoice — the latest event value of each of the
- * three tracks, falling back to the track's ground state when it has no event yet.
- * Created via migration 0007; `.existing()` tells Drizzle not to manage its DDL. Lets
+ * four tracks, falling back to the track's ground state when it has no event yet.
+ * Created via migration 0010; `.existing()` tells Drizzle not to manage its DDL. Lets
  * list/stats queries filter on the current state as if it were a column.
  */
 export const invoiceCurrentStatus = sqliteView('invoice_current_status', {
   invoiceId: text('invoice_id').notNull(),
   review: text('review').$type<ReviewStatus>().notNull(),
+  clarification: text('clarification').$type<ClarificationStatus>().notNull(),
   payment: text('payment').$type<PaymentStatus>().notNull(),
   submission: text('submission').$type<SubmissionStatus>().notNull(),
+  askedOn: text('asked_on'),
   paidOn: text('paid_on'),
 }).existing();
 

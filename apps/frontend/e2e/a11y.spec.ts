@@ -108,6 +108,35 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
   });
 
+  // The Klärung card (ADR-0021) in each of its forms: findings with the question to
+  // the practice, and the answer once one is outstanding.
+  test('invoice detail — asking the practice and recording its answer', async ({ page }) => {
+    await mockBackend(page, { populated: true, invoiceStatus: { review: 'geprüft' } });
+    await page.goto(`/invoices/${INVOICE_ID}`);
+    await page.getByRole('button', { name: 'Praxis fragen' }).click();
+    await expect(page.getByLabel('Text für die Praxis')).toBeVisible();
+    await expectNoViolations(page);
+
+    await mockBackend(page, {
+      populated: true,
+      invoiceStatus: {
+        review: 'geprüft',
+        clarification: 'in_klärung',
+        asked_on: '2026-03-20',
+      },
+    });
+    await page.goto(`/invoices/${INVOICE_ID}`);
+    await page.getByRole('button', { name: 'Antwort eintragen' }).click();
+    await expect(page.getByText('Was sagt die Praxis?')).toBeVisible();
+    await expectNoViolations(page);
+
+    await page.getByRole('link', { name: /^Neue Rechnung ist da/ }).click();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Neue Rechnung aufnehmen' }),
+    ).toBeVisible();
+    await expectNoViolations(page);
+  });
+
   test('invoice new form, including the OCR scanner panel', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await page.goto('/invoices/new');

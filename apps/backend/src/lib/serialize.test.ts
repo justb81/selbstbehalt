@@ -195,8 +195,10 @@ describe('invoice mapping', () => {
   it('serializes a fully populated row with the derived status object', () => {
     const status = {
       review: 'geprüft' as const,
+      clarification: 'keine_rückfrage' as const,
       payment: 'bezahlt' as const,
       submission: 'nicht_eingereicht' as const,
+      asked_on: null,
       paid_on: '2026-07-01',
     };
     const result = serializeInvoice(

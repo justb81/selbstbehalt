@@ -21,6 +21,7 @@
     insuredPersonLabel,
     resolvePaymentDueDate,
     roundCents,
+    splitFlagReasons,
     type InsuredPerson,
     type InvoiceWithPositions,
     type Person,
@@ -269,6 +270,9 @@
           )}{invoice.payment_due_date ? '' : ' (Standard)'}
         </span>
         <InvoiceBadge status={invoice.status.payment} />
+        {#if invoice.status.clarification === 'in_klärung'}
+          <InvoiceBadge status={invoice.status.clarification} />
+        {/if}
         <InvoiceBadge
           status={isNonReimbursable(invoice)
             ? 'nicht_erstattungsfaehig'
@@ -405,7 +409,7 @@
     {/if}
 
     <!-- Status workflow: transitions, refund capture, history -->
-    <InvoiceStatusFlow {invoice} onChanged={load} />
+    <InvoiceStatusFlow {invoice} {insuredPerson} onChanged={load} />
 
     <!-- Günstigerprüfung: marginal contribution per service year -->
     {#if contributions.length > 0 && insuredPerson}
@@ -463,8 +467,10 @@
                   <TableCell class="max-w-xs whitespace-normal break-words">
                     <div class="flex flex-col gap-0.5">
                       <span>{pos.description ?? '—'}</span>
-                      {#if pos.is_valid === false && pos.flag_reason}
-                        <small class="text-warning text-xs">⚠ {pos.flag_reason}</small>
+                      {#if pos.is_valid === false}
+                        {#each splitFlagReasons(pos.flag_reason) as reason, i (i)}
+                          <small class="text-warning text-xs">⚠ {reason}</small>
+                        {/each}
                       {/if}
                     </div>
                   </TableCell>

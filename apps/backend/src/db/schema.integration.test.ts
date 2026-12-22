@@ -110,8 +110,10 @@ describe('entity chain', () => {
       .get();
     expect(current).toMatchObject({
       review: 'neu',
+      clarification: 'keine_rückfrage',
       payment: 'offen',
       submission: 'nicht_eingereicht',
+      askedOn: null,
       paidOn: null,
     });
 

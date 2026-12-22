@@ -3,7 +3,7 @@
 <!--
   Status badge for a single lifecycle-track value (docs/architecture.md §5.2, issue #22/#142).
 
-  Besides the seven real event values it renders one **display-only** value,
+  Besides the real event values it renders one **display-only** value,
   `nicht_erstattungsfaehig`: an invoice the tariff reimburses nothing for is shown as
   "Einreichen entfällt" rather than as a pending submission. It is derived at render
   time from the amounts (`isNonReimbursable`) and is never persisted — there is no such
@@ -22,6 +22,10 @@
   const LABELS: Record<InvoiceBadgeStatus, string> = {
     neu: 'Neu',
     geprüft: 'Geprüft',
+    keine_rückfrage: 'Keine Rückfrage',
+    in_klärung: 'In Klärung',
+    geklärt: 'Geklärt',
+    strittig: 'Strittig',
     offen: 'Offen',
     bezahlt: 'Bezahlt',
     nicht_eingereicht: 'Nicht eingereicht',
@@ -42,6 +46,18 @@
       class:
         'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-300',
     },
+    keine_rückfrage: { variant: 'secondary' },
+    in_klärung: {
+      variant: 'outline',
+      class:
+        'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300',
+    },
+    geklärt: {
+      variant: 'outline',
+      class:
+        'border-green-300 bg-green-50 text-green-700 dark:border-green-700 dark:bg-green-950 dark:text-green-300',
+    },
+    strittig: { variant: 'destructive' },
     offen: { variant: 'secondary' },
     bezahlt: {
       variant: 'outline',

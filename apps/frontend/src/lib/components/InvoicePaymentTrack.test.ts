@@ -8,8 +8,10 @@ import InvoicePaymentTrack from './InvoicePaymentTrack.svelte';
 
 const GROUND: InvoiceStatus = {
   review: 'geprüft',
+  clarification: 'keine_rückfrage',
   payment: 'offen',
   submission: 'nicht_eingereicht',
+  asked_on: null,
   paid_on: null,
 };
 

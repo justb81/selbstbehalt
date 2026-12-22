@@ -51,12 +51,17 @@ export function amountMatchesFee(figures: AmountFigures): boolean {
   return FEE_SHARES.some((share) => Math.abs(chargedAmount - fee * share) <= tolerance);
 }
 
+/** A Steigerungsfaktor as written on an invoice, e.g. `2.3` → `2,3`. */
+export function formatFactor(factor: number): string {
+  return factor.toLocaleString('de-DE', { maximumFractionDigits: 4 });
+}
+
 /** German explanation of a deviation, e.g. "… 5,83 € × 2,3 ergeben 13,41 €." */
 export function amountMismatchReason(figures: AmountFigures): string {
   const { baseAmount, multiplier, quantity, chargedAmount } = figures;
   const factors = [
     formatEur(baseAmount),
-    multiplier.toLocaleString('de-DE', { maximumFractionDigits: 4 }),
+    formatFactor(multiplier),
     ...(quantity === 1 ? [] : [quantity.toLocaleString('de-DE')]),
   ].join('\u00a0×\u00a0'); // keeps the calculation on one line
   const calculated = formatEur(calculateAmount(baseAmount, multiplier, quantity));

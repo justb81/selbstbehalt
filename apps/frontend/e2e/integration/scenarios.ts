@@ -166,7 +166,7 @@ async function seedBaseline(api: SeedApi) {
         // Over the §5 GOÄ limit for personal services — nothing reimbursable.
         eligible_amount: null,
         is_valid: false,
-        flag_reason: 'Steigerungsfaktor 3,5 überschreitet die Regelgrenze 2,3 (§5 GOÄ)',
+        flag_reason: 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).',
       },
     ],
   });
@@ -185,7 +185,7 @@ async function seedBaseline(api: SeedApi) {
 
 /**
  * `familie_zwei_vertraege` — three versicherte Personen across two Verträge, with
- * the three status tracks in different combinations (offen / bezahlt+eingereicht /
+ * payment and submission in different combinations (offen / bezahlt+eingereicht /
  * bezahlt). One member is far over the Einreich-Schwelle and must therefore sort
  * to the top of the dashboard's person cards (issue #261).
  */

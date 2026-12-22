@@ -328,6 +328,7 @@ die ONNX-Runtime-WASM (`scripts/copy-ort-wasm.mjs`).
 /invoices               → Rechnungsarchiv (Filter, Suche)
 /invoices/new           → Rechnung erfassen (manuell oder via OCR-Scan)
 /invoices/[id]          → Rechnungsdetail + Positionen + Status-Workflow + GP-Marginalanzeige
+/invoices/[id]/edit     → Rechnung bearbeiten oder durch eine korrigierte ersetzen (`?replace=1`)
 /invoices/[id]/submit   → Einreichungsformular
 /persons                → Personen (Versicherungsnehmer und Haushaltsmitglieder als Identitäten)
 /persons/[id]           → Personendetail + Bearbeitung
@@ -346,14 +347,17 @@ Diese Parameter sind vergeben; sie umzubenennen bricht bestehende Lesezeichen:
 | `/stats` | `person` | ID der versicherten Person (steuert den BRE-Verlauf) |
 | `/invoices` | `submission` | `nicht_eingereicht` \| `eingereicht` \| `erstattet` |
 | `/invoices` | `payment` | `offen` \| `bezahlt` |
+| `/invoices` | `clarification` | `keine_rückfrage` \| `in_klärung` \| `geklärt` \| `strittig` |
+| `/invoices/[id]/edit` | `replace` | `1` — nimmt eine korrigierte Rechnung in diese auf (§6.2) |
 
 Ein fehlender Parameter heißt „Default", ein unbekannter Wert fällt auf den
 Default zurück, ohne die URL umzuschreiben. Das Dashboard verlinkt darüber auf
-vorgefilterte Listen (z. B. `/invoices?submission=eingereicht`).
+vorgefilterte Listen (z. B. `/invoices?submission=eingereicht`,
+`/invoices?clarification=in_klärung`).
 
 **Informationsarchitektur und Rollentrennung:**
 
-- **Dashboard** (`/`) — offene Aktionen (unbearbeitete / eingereichte Rechnungen) und BRE-Schnellstatus (kompakt, verlinkt auf `/insured/[id]`). Keine vollständige Jahresanalyse — das ist Aufgabe der Auswertung.
+- **Dashboard** (`/`) — offene Aktionen (unbearbeitete / eingereichte Rechnungen, Rechnungen in Klärung) und BRE-Schnellstatus (kompakt, verlinkt auf `/insured/[id]`). Keine vollständige Jahresanalyse — das ist Aufgabe der Auswertung.
 - **Auswertung** (`/stats`) — vollständige Jahresanalyse (Kosten, Erstattungen, BRE-Jahresverlauf). Der CSV-/PDF-Export für die Steuererklärung ist ausgegliedert (Issue #184).
 - **Versicherte** (`/insured`, `/insured/[id]`) — zentraler Knoten für versicherte Personen: Tarif, KVNR, Selbstbehalt, BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr, Rechnungsliste. Primärer Ort für BRE-Information (vollständig).
 - **Verträge** (`/contracts/[id]`) — Verwaltung des Vertrags und seiner versicherten Personen (kompakter BRE-Status mit Link auf `/insured/[id]`).
@@ -380,9 +384,10 @@ aggregiert über alle Rechnungen der Person, §8.5). `/invoices/[id]` zeigt nur 
 | `GCPCard` | `lib/components/GCPCard.svelte` | Günstigerprüfungs-Verdikt je Leistungsjahr (auf `/insured/[id]`) |
 | `GCPContributionCard` | `lib/components/GCPContributionCard.svelte` | Marginalanzeige auf der Einzelrechnung (Beitrag je Leistungsjahr) |
 | `InvoiceStatusFlow` | `lib/components/InvoiceStatusFlow.svelte` | Orchestriert den Status-Workflow: eine Karte je Track, das Erstattungsformular und den Statusverlauf; hält das gemeinsame `busy` und lädt die Status-Events nach jeder Aktion neu (Issue #419) |
-| `InvoiceReviewTrack` / `InvoicePaymentTrack` / `InvoiceSubmissionTrack` | `lib/components/Invoice{Review,Payment,Submission}Track.svelte` | Je eine Karte der drei unabhängigen Lifecycle-Tracks (Kapitel 6.2); der Submission-Track enthält „Letzter Schritt" (Löschen/Bearbeiten, Issue #230) |
+| `InvoiceReviewTrack` / `InvoiceClarificationTrack` / `InvoicePaymentTrack` / `InvoiceSubmissionTrack` | `lib/components/Invoice{Review,Clarification,Payment,Submission}Track.svelte` | Je eine Karte der vier unabhängigen Lifecycle-Tracks (Kapitel 6.2); die Klärung erscheint nur bei beanstandeten Positionen oder nach einer Rückfrage; der Submission-Track enthält „Letzter Schritt" (Löschen/Bearbeiten, Issue #230) |
+| `InvoiceInquiryForm` | `lib/components/InvoiceInquiryForm.svelte` | Vorformulierter, änderbarer Text an die Praxis zum Kopieren oder Teilen; erzeugt aus den Beanstandungen (`lib/utils/clarification.ts`), nie gespeichert und nie von der Anwendung verschickt |
 | `InvoiceRefundForm` | `lib/components/InvoiceRefundForm.svelte` | Erstattungs-Erfassung je Leistungsbereich (Default) oder je Position; Zeilenaufbau und Payload in `lib/utils/refund-rows.ts` |
-| `InvoiceStatusHistory` | `lib/components/InvoiceStatusHistory.svelte` | Statusverlauf: alle Events der drei Tracks in Aufzeichnungsreihenfolge |
+| `InvoiceStatusHistory` | `lib/components/InvoiceStatusHistory.svelte` | Statusverlauf: alle Events der vier Tracks in Aufzeichnungsreihenfolge, neuestes zuerst |
 | `ContractCard` | `lib/components/ContractCard.svelte` | Vertragszusammenfassung |
 | `BRETracker` | `lib/components/BRETracker.svelte` | BRE-Staffel-Fortschrittsanzeige; `compact` + optionaler `href` für verlinkte Kompaktkarten (Dashboard, Vertragsdetail) |
 | `InvoiceBadge` | `lib/components/InvoiceBadge.svelte` | Status-Badge für Rechnungen |
@@ -505,6 +510,8 @@ PUT    /api/invoices/:id              → Rechnung aktualisieren (gesperrt sobal
 DELETE /api/invoices/:id              → Rechnung löschen
 
 POST   /api/invoices/:id/review       → Prüf-Track schalten (neu ↔ geprüft)
+POST   /api/invoices/:id/clarification → Klärungs-Track schalten (Rückfrage 'in_klärung', Antwort 'geklärt' | 'strittig',
+                                         zurücknehmen 'keine_rückfrage'); eine Antwort erfordert 'in_klärung'
 POST   /api/invoices/:id/payment      → Zahlungs-Track schalten (offen ↔ bezahlt; changed_at = Zahlungsdatum)
 POST   /api/invoices/:id/submit       → Einreichung erfassen (→ submission 'eingereicht'; erfordert 'geprüft')
 GET    /api/invoices/:id/submission   → Aktuelle Einreichung lesen
@@ -513,7 +520,7 @@ PUT    /api/invoices/:id/refund       → Erstattung je Position erfassen (→ s
                                          bei bereits 'erstattet', korrigieren (Track bleibt gleich)
 POST   /api/invoices/:id/submission/revert → Submission-Track einen Schritt zurücknehmen
                                          (erstattet→eingereicht→nicht_eingereicht), verwirft dessen Zusatzdaten (#230)
-GET    /api/invoices/:id/events       → Status-Event-Log (Quelle der Wahrheit für den Lebenszyklus)
+GET    /api/invoices/:id/events       → Status-Event-Log (Quelle der Wahrheit für den Lebenszyklus), neuestes Ereignis zuerst
 
 GET    /api/stats/year/:year          → Jahresauswertung (`refund_amount` = ausgezahlt nach Selbstbehalt, §8.5.1)
 GET    /api/stats/bre/:insuredPersonId → BRE-Verlauf einer versicherten Person
@@ -847,22 +854,28 @@ solange die Rechnung nichts anderes nennt. Nennt sie ein eigenes Ziel, gilt dies
   Server, der sie senden könnte): Badge an der Rechnung und Zähler im Dashboard, gesteuert über die
   Einstellungen (Standard-Zahlungsfrist, Hinweis-Schwelle in Tagen, Hinweise ganz abschaltbar, §5.2).
 
-**Status-Workflow — drei unabhängige Tracks:**
+**Status-Workflow — vier unabhängige Tracks:**
 
-Der Lebenszyklus wird nicht als *ein* linearer Status geführt, sondern als **drei unabhängige
-Tracks**, weil Bezahlung an den Arzt und Einreichung beim Versicherer real **parallel** laufen (die
-Erstattung trifft meist *vor* der Zahlung ein). Der aktuelle Zustand je Track wird aus dem
+Der Lebenszyklus wird nicht als *ein* linearer Status geführt, sondern als **vier unabhängige
+Tracks**, weil Rückfrage bei der Praxis, Bezahlung an den Arzt und Einreichung beim Versicherer real
+**parallel** laufen (die Erstattung trifft meist *vor* der Zahlung ein). Der aktuelle Zustand je Track wird aus dem
 Event-Log `invoice_status_events` **abgeleitet** (jüngstes Event je Track, `deriveInvoiceStatus` /
 View `invoice_current_status`) — es gibt **keine** denormalisierte `status`-Spalte.
 
 ```
-review:      neu ↔ geprüft            (Anlage/Prüfung)
-payment:     offen ↔ bezahlt          (Bezahlung an den Arzt)
-submission:  nicht_eingereicht → eingereicht → erstattet
+review:         neu ↔ geprüft            (Anlage/Prüfung)
+clarification:  keine_rückfrage → in_klärung → geklärt | strittig  (Rückfrage bei der Praxis)
+payment:        offen ↔ bezahlt          (Bezahlung an den Arzt)
+submission:     nicht_eingereicht → eingereicht → erstattet
 ```
 
 - **`review`** — `neu`/`geprüft`; in der Günstigerprüfung wird **nur `review = neu` ignoriert**.
   `payment` und `submission` verlassen ihren Grundzustand erst, wenn `review = geprüft`.
+- **`clarification`** — `in_klärung` heißt: gefragt, Antwort steht aus. Der Tag der Rückfrage ist der
+  `changed_at`-Zeitstempel dieses Events (`status.asked_on`, sonst `null`). `geklärt` = korrigierte
+  Rechnung oder akzeptierte Erklärung, `strittig` = die Praxis ändert nichts, die Beanstandung bleibt
+  bestehen. Der Track **informiert nur**: Er setzt keinen anderen voraus und sperrt weder Zahlung noch
+  Einreichung noch Bearbeitung ([ADR-0021](./adr/0021-klaerung-als-vierter-status-track.md)).
 - **`payment`** — `offen`/`bezahlt`. Das **Zahlungsdatum** ist der `changed_at`-Zeitstempel des
   `bezahlt`-Events (kein eigenes Feld). **Ab `bezahlt` oder sobald eingereicht ist die Rechnung
   gesperrt** (nicht mehr editierbar).
@@ -877,7 +890,7 @@ submission:  nicht_eingereicht → eingereicht → erstattet
   erlaubt die Erfassung je Position. Das für BRE/Selbstbehalt maßgebliche Leistungsjahr am
   `treatment_date` der Position bleibt erhalten.
 - Jeder Track-Wechsel wird mit Track + Zeitstempel in `invoice_status_events` protokolliert (s. u.).
-- **Endpunkte:** `POST /api/invoices/:id/review` und `.../payment` schalten den jeweiligen Track;
+- **Endpunkte:** `POST /api/invoices/:id/review`, `.../clarification` und `.../payment` schalten den jeweiligen Track;
   `POST .../submit` (nur bei `review = geprüft`, `submission = nicht_eingereicht`) legt die
   Einreichung an; `PUT .../refund` erfasst die Erstattung.
 - **Schritt zurück (Issue #230):** Eine Zahlung nimmt `POST /api/invoices/:id/payment {status:'offen'}`
@@ -910,7 +923,7 @@ charged_amount   REAL NOT NULL      -- In Rechnung gestellter Betrag
 eligible_amount  REAL               -- Geschätzt erstattungsfähig (Erstattungs-Engine, §8.4)
 refund_amount    REAL               -- Anerkannt, vor Selbstbehalt (erfasst bei Status 'erstattet'); 0 = abgelehnt
 is_valid         BOOLEAN            -- Verstößt gegen keine GOÄ/GOZ/GOT-Regel (§5 Steigerungsfaktor, Betrag, Ausschlüsse, Höchstwerte, Frequenzlimits, ...)?
-flag_reason      TEXT               -- Begründung bei Auffälligkeit
+flag_reason      TEXT               -- Begründung bei Auffälligkeit, je Regelverstoß eine Zeile (`joinFlagReasons`)
 ```
 
 `goae_category` trägt neben den drei Gebührenordnungen drei **Nicht-Gebührenordnungs-Kategorien**:
@@ -971,8 +984,8 @@ Reverts zurück in den Grundzustand — schreibt eine Zeile.
 ```sql
 id               TEXT PRIMARY KEY
 invoice_id       TEXT REFERENCES invoices(id)
-track            TEXT NOT NULL        -- 'review' | 'payment' | 'submission'
-status           TEXT NOT NULL        -- neuer Wert des Tracks (z.B. 'geprüft' | 'bezahlt' | 'eingereicht' | 'erstattet' | 'offen' | 'nicht_eingereicht' | 'neu')
+track            TEXT NOT NULL        -- 'review' | 'clarification' | 'payment' | 'submission'
+status           TEXT NOT NULL        -- neuer Wert des Tracks (z.B. 'geprüft' | 'in_klärung' | 'bezahlt' | 'eingereicht')
 changed_at       DATETIME NOT NULL    -- Zeitpunkt des Wechsels; beim payment-Event zugleich das Zahlungsdatum
 note             TEXT                 -- optionale Notiz
 ```
@@ -980,7 +993,8 @@ note             TEXT                 -- optionale Notiz
 Der aktuelle Zustand wird **nach Einfüge-Reihenfolge** (rowid), nicht nach `changed_at` abgeleitet:
 ein payment-Event trägt in `changed_at` das benutzerangegebene Zahlungsdatum (evtl. rück-/vordatiert),
 das die Reihenfolge der Transitionen nicht bestimmen darf. Die View `invoice_current_status` liefert
-je Rechnung `review`/`payment`/`submission`/`paid_on` als abfragbare Spalten (für Liste/Statistik).
+je Rechnung `review`/`clarification`/`payment`/`submission`/`asked_on`/`paid_on` als abfragbare Spalten
+(für Liste/Statistik).
 
 #### `submissions`
 
@@ -1189,7 +1203,7 @@ abgegriffen und bewertet; das Overlay zeigt den obersten Hinweis bzw. ein
 (volle Sensorauflösung, Issue #280); nur im Fallback wird eine kurze Serie von
 Videoframes abgegriffen und der schärfste behalten.
 
-### 6.2 Lebenszyklus einer Rechnung (drei Tracks)
+### 6.2 Lebenszyklus einer Rechnung (vier Tracks)
 
 Der Zustand einer Rechnung ist **abgeleitet**, nicht gespeichert: jeder Schritt
 schreibt ein Ereignis nach `invoice_status_events`, der aktuelle Zustand je Track
@@ -1205,6 +1219,18 @@ stateDiagram-v2
         neu --> geprueft : POST /review
         geprueft --> neu : POST /review (zurück)
         state "geprüft" as geprueft
+    }
+    state "clarification — jederzeit, sperrt nichts" as clarification {
+        [*] --> keine_rueckfrage
+        keine_rueckfrage --> in_klaerung : POST /clarification (gefragt)
+        in_klaerung --> geklaert : korrigierte Rechnung oder Erklärung
+        in_klaerung --> strittig : Praxis ändert nichts
+        in_klaerung --> keine_rueckfrage : zurückgenommen
+        geklaert --> in_klaerung : erneut gefragt
+        strittig --> in_klaerung : erneut gefragt
+        state "keine_rückfrage" as keine_rueckfrage
+        state "in_klärung" as in_klaerung
+        state "geklärt" as geklaert
     }
     state "payment — frei ab review = geprüft" as payment {
         [*] --> offen
@@ -1225,25 +1251,36 @@ stateDiagram-v2
     end note
 ```
 
-Die drei Tracks laufen nebeneinander; Payment und Submission sind voneinander
+Die vier Tracks laufen nebeneinander; Payment und Submission sind voneinander
 unabhängig und beide erst ab `review = geprüft` schaltbar. Zum Vergleich der
-Alternativen: ADR-0007.
+Alternativen: ADR-0007 und, für die Klärung, ADR-0021.
 
 1. **Erfassen** — Rechnung und Positionen werden gespeichert; `review = neu`,
-   `payment = offen`, `submission = nicht_eingereicht`. In diesem Zustand zählt die
+   `clarification = keine_rückfrage`, `payment = offen`,
+   `submission = nicht_eingereicht`. In diesem Zustand zählt die
    Rechnung noch **nicht** in die Günstigerprüfung.
-2. **Prüfen** — `POST /api/invoices/:id/review`. Erst `review = geprüft` gibt die
-   beiden anderen Tracks frei: vorher lässt sich weder eine Zahlung noch eine
+2. **Prüfen** — `POST /api/invoices/:id/review`. Erst `review = geprüft` gibt
+   Zahlung und Einreichung frei: vorher lässt sich weder eine Zahlung noch eine
    Einreichung erfassen.
-3. **Bezahlen und Einreichen laufen parallel und unabhängig**, weil das in der
+3. **Klären**, wenn Positionen beanstandet sind — die Oberfläche fasst gleiche
+   Beanstandungen zusammen und formuliert daraus einen änderbaren Text an die
+   Praxis (`utils/clarification.ts`). Verschickt wird er außerhalb der Anwendung;
+   „Ich habe nachgefragt" setzt `clarification = in_klärung`. Kommt keine Antwort,
+   meldet sich die Rechnung über den normalen Fälligkeits-Hinweis wieder (5.5).
+   Bezahlen und Einreichen bleiben währenddessen möglich („Trotzdem …"). Schickt
+   die Praxis eine **korrigierte Rechnung**, wird sie wie eine neue eingelesen, aber
+   in **dieselbe** Rechnung gespeichert (`/invoices/[id]/edit?replace=1`): zwei
+   Datensätze zählten dieselbe Behandlung in `R_Y` und Jahressumme doppelt. Nummer
+   und Betrag der bisherigen Rechnung bleiben im Statusverlauf stehen.
+4. **Bezahlen und Einreichen laufen parallel und unabhängig**, weil das in der
    Wirklichkeit so ist — die Erstattung trifft meist ein, bevor die Arztrechnung
    bezahlt ist. „Selbst zahlen" ist deshalb kein eigener Status, sondern
    `payment = bezahlt` bei `submission = nicht_eingereicht`.
-4. **Erstattung erfassen** — `PUT /api/invoices/:id/refund` schreibt den
+5. **Erstattung erfassen** — `PUT /api/invoices/:id/refund` schreibt den
    anerkannten Betrag je Position (bzw. je Leistungsbereich, proportional
    zurückverteilt) und schaltet `submission = erstattet`. „Abgelehnt" ist
    `erstattet` mit `refund_amount = 0`.
-5. **Sperre** — sobald bezahlt **oder** eingereicht ist, ist die Rechnung nicht mehr
+6. **Sperre** — sobald bezahlt **oder** eingereicht ist, ist die Rechnung nicht mehr
    editierbar. Korrigieren geht über den jeweiligen Track: `PUT .../submission` und
    erneutes `PUT .../refund` ändern Werte ohne Track-Wechsel,
    `POST .../submission/revert` nimmt den Submission-Track einen Schritt zurück und
@@ -2246,6 +2283,7 @@ sie getragen hat.
 | [0018](./adr/0018-demo-deploy-aus-release-please-mit-build-zeit-basispfad.md) | **Die Demo deployt aus dem release-please-Lauf**, artefaktbasiert, mit Basispfad zur Build-Zeit | ein `release:`-Trigger läuft im Tag-Kontext und wird von der Pages-Umgebungsregel abgewiesen; ein `gh-pages`-Branch wüchse um die Modell-Binaries; ein hartkodierter Basispfad bricht beim Domainwechsel | Demo-Stand = Release-Stand; `BASE_PATH` fließt in Kit, Manifest, Service Worker und OCR-Asset-URLs | 7.4 (Epic #166) |
 | [0019](./adr/0019-filterzustand-in-der-url.md) | **Filterzustand lebt in der URL**, ersetzend statt anhängend | ein Filter im Komponenten-State ist nicht verlinkbar und überlebt keinen Reload; ein zweiter Store daneben wäre eine zweite Quelle | Auswahl als `$derived` über `page.url`, geschrieben per `replaceState` (kein History-Eintrag); der Default steht nicht in der URL, ungültige Werte fallen zurück ohne Rewrite; die Parameternamen sind ein öffentlicher Vertrag | 5.2, 8.7 (Issue #461) |
 | [0020](./adr/0020-mcp-server-im-backend.md) | **Der MCP-Server ist eine Route des Backends** und darf Rechnungen prüfen | ein Agent hat keinen Browser; ein zweiter Prozess oder ein zweiter Datenzugriff wäre teurer als eine Route | standardmäßig aus, eigener Schlüssel; die Regelprüfung liegt in `packages/fee-rules` | 5.4, 7.3 |
+| [0021](./adr/0021-klaerung-als-vierter-status-track.md) | **Die Klärung mit der Praxis ist ein vierter Status-Track** | eine Rückfrage läuft über Wochen und unabhängig von Zahlung und Einreichung; als `review`-Wert würde sie beides sperren, als Spalte ältere Backups unbrauchbar machen | der Track informiert nur und sperrt nichts; eine korrigierte Rechnung ersetzt den Inhalt derselben Rechnung, damit nichts doppelt zählt | 5.5, 6.2 |
 
 Dieses Kapitel ist die Kurzfassung. Die Ausarbeitung je Entscheidung — Kontext,
 betrachtete Alternativen, Konsequenzen, Status — steht als Architecture Decision
@@ -2376,7 +2414,8 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **Regelhöchstsatz** | der Steigerungsfaktor, bis zu dem eine Leistung ohne schriftliche Begründung abgerechnet werden darf (§5 GOÄ, je Kategorie) | `multiplierLimits`, Kapitel 8.3 |
 | **Fester Gebührensatz** | Ziffern, die nicht gesteigert werden dürfen — der Faktor muss exakt dem vorgegebenen Satz entsprechen | Constraint-Typ `fixedFactor` in der Gebührentabelle ([`data-format.md`](./data-format.md)) |
 | **Regelverstoß / Beanstandung** | eine Position, die eine Regel der Gebührenordnung verletzt: Faktor, Betrag, Ausschluss, fehlende Basisleistung, Höchstwert, Häufigkeit, Dauer, Alter. Wird angezeigt, nie stillschweigend korrigiert | `invoice_positions.is_valid = false`, `flag_reason` |
-| **Track** | eine der drei unabhängigen Zustandsachsen einer Rechnung: `review` (neu/geprüft), `payment` (offen/bezahlt), `submission` (nicht eingereicht/eingereicht/erstattet). Es gibt keine Status-Spalte, der Zustand ist abgeleitet | `invoice_status_events.track`, `deriveInvoiceStatus`, Kapitel 6.2 |
+| **Klärung** (`clarification`) | die Rückfrage bei der Praxis zu beanstandeten Positionen — außerhalb des Systems gestellt. „In Klärung" heißt, die Antwort steht noch aus; „strittig", die Praxis ändert nichts | `POST /api/invoices/:id/clarification`, `status.asked_on`, Kapitel 6.2 |
+| **Track** | eine der vier unabhängigen Zustandsachsen einer Rechnung: `review` (neu/geprüft), `clarification` (keine Rückfrage/in Klärung/geklärt/strittig), `payment` (offen/bezahlt), `submission` (nicht eingereicht/eingereicht/erstattet). Es gibt keine Status-Spalte, der Zustand ist abgeleitet | `invoice_status_events.track`, `deriveInvoiceStatus`, Kapitel 6.2 |
 | **Einreichung** | die Übergabe einer Rechnung an den Versicherer — außerhalb des Systems (Post, Portal, App). Im Modell ein Übergang des Submission-Tracks plus Kanal und Datum | `submissions`, `POST /api/invoices/:id/submit` |
 | **Erstattung** (`refund_amount`) | der vom Versicherer anerkannte Betrag je Position, vor Abzug des Selbstbehalts; `0` heißt abgelehnt. Ersetzt ab `submission = erstattet` die Schätzung `eligible_amount` in `R_Y` | `invoice_positions.refund_amount`, `PUT /api/invoices/:id/refund` |
 | **Selbst getragener Anteil** (`self_paid_amount`) | Rechnungssumme abzüglich der Auszahlung nach Selbstbehalt — was der Nutzer am Ende bezahlt; serverseitig beim Lesen abgeleitet | `loadInvoiceAmounts`, Kapitel 8.5.1 |

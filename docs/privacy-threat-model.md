@@ -232,6 +232,13 @@ Zero runtime leaks.
   absent from the save payload (§1.5).
 - Only structured, minimally-necessary fields are stored (metadata + GOÄ
   positions needed for the Erstattungs-/Günstigerprüfung).
+- The **question to the practice** (`apps/frontend/src/lib/utils/clarification.ts`,
+  §6.2) is written in the browser and never sent or stored: the app has no mail or
+  messaging path. The text leaves it only when the user presses "Text kopieren"
+  (clipboard, `copy-text.ts`) or "Teilen" (the system's share sheet, where they pick
+  the receiving app). What persists is the state of the question and,
+  once a corrected invoice replaces the old one, the previous invoice number and
+  total as a note in `invoice_status_events`.
 
 ---
 
@@ -382,7 +389,7 @@ and for anyone deploying it for family members.
 | Rechtsgrundlage | Für den Eigengebrauch greift die Haushaltsausnahme (Art. 2 Abs. 2 lit. c DSGVO); bei Verwaltung für Dritte: Einwilligung nach Art. 9 Abs. 2 lit. a. |
 | Verarbeitungsort | Ausschließlich Gerät des Nutzers (Browser) + selbst gehosteter Backend-Server. **Keine Übermittlung an Dritte** (§2.2 Nr. 4). |
 | OCR/KI | 100 % client-seitig; keine serverseitige KI, kein externer LLM-Aufruf (Standard). |
-| Empfänger | Keine. Optional: die eigene Versicherung bei manueller Einreichung durch den Nutzer (außerhalb der App). |
+| Empfänger | Keine. Optional, jeweils durch den Nutzer selbst und außerhalb der App: die eigene Versicherung bei der Einreichung, die Praxis bei einer Rückfrage. |
 | Speicherdauer | Bis zur Löschung durch den Nutzer (Art. 17). Bilder: nie gespeichert — Vollbild direkt nach OCR verworfen, Review-Kopie beim Speichern/Verwerfen der Rechnung. |
 | Betroffenenrechte | Auskunft/Portabilität via DB-Export (Art. 15/20); Löschung via kaskadierendem DELETE je Entität (Art. 17) — siehe §4. |
 | TOMs | Client-seitige OCR; strikte CSP ohne Drittanbieter; HTTPS-Pflicht; Reverse-Proxy-Auth / `X-API-Key`; kaskadierende Löschung; optional Verschlüsselung at rest. |

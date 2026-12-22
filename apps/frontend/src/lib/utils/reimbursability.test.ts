@@ -9,7 +9,14 @@ const invoice = (
   submission: ReimbursabilityInvoice['status']['submission'],
 ): ReimbursabilityInvoice => ({
   eligible_amount,
-  status: { review: 'geprüft', payment: 'offen', submission, paid_on: null },
+  status: {
+    review: 'geprüft',
+    clarification: 'keine_rückfrage',
+    payment: 'offen',
+    submission,
+    asked_on: null,
+    paid_on: null,
+  },
 });
 
 describe('isNonReimbursable', () => {
@@ -36,8 +43,10 @@ describe('isNonReimbursable', () => {
       eligible_amount: 0,
       status: {
         review: 'neu',
+        clarification: 'keine_rückfrage',
         payment: 'bezahlt',
         submission: 'nicht_eingereicht',
+        asked_on: null,
         paid_on: '2026-03-01',
       },
     };

@@ -65,6 +65,8 @@ async function createInvoice(body: unknown = baseInvoice()) {
   return { res, body: await res.json() };
 }
 
+const clarify = (id: string, status: string, extra: object = {}) =>
+  json('POST', `/api/invoices/${id}/clarification`, { status, ...extra });
 const review = (id: string, status = 'geprüft', extra: object = {}) =>
   json('POST', `/api/invoices/${id}/review`, { status, ...extra });
 const pay = (id: string, extra: object = {}) =>
@@ -165,8 +167,10 @@ describe('POST /api/invoices', () => {
     expect(body.positions[1].is_valid).toBe(false);
     expect(body.status).toEqual({
       review: 'neu',
+      clarification: 'keine_rückfrage',
       payment: 'offen',
       submission: 'nicht_eingereicht',
+      asked_on: null,
       paid_on: null,
     });
   });
@@ -485,6 +489,95 @@ describe('POST /api/invoices/:id/review', () => {
     const { body } = await createInvoice();
     const res = await review(body.id, 'neu');
     expect(res.status).toBe(409);
+  });
+});
+
+describe('POST /api/invoices/:id/clarification', () => {
+  it('records the question to the practice with the asking day', async () => {
+    const { body } = await createInvoice();
+    const res = await clarify(body.id, 'in_klärung');
+    expect(res.status).toBe(200);
+    const { status } = await res.json();
+    expect(status.clarification).toBe('in_klärung');
+    expect(status.asked_on).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it.each(['geklärt', 'strittig'])('closes an open question as %s', async (answer) => {
+    const { body } = await createInvoice();
+    await clarify(body.id, 'in_klärung');
+    const res = await clarify(body.id, answer, { note: 'Antwort der Praxis' });
+    expect(res.status).toBe(200);
+    const { status } = await res.json();
+    expect(status.clarification).toBe(answer);
+    expect(status.asked_on).toBeNull();
+  });
+
+  it('rejects an answer without an open question (409)', async () => {
+    const { body } = await createInvoice();
+    expect((await clarify(body.id, 'geklärt')).status).toBe(409);
+  });
+
+  it('rejects the status it already has (409) and an unknown one (400)', async () => {
+    const { body } = await createInvoice();
+    expect((await clarify(body.id, 'keine_rückfrage')).status).toBe(409);
+    expect((await clarify(body.id, 'offen')).status).toBe(400);
+  });
+
+  it('returns 404 for an unknown invoice', async () => {
+    const res = await clarify('00000000-0000-4000-8000-000000000000', 'in_klärung');
+    expect(res.status).toBe(404);
+  });
+
+  it('can be taken back and asked again after an answer', async () => {
+    const { body } = await createInvoice();
+    await clarify(body.id, 'in_klärung');
+    const reverted = await (await clarify(body.id, 'keine_rückfrage')).json();
+    expect(reverted.status.asked_on).toBeNull();
+
+    await clarify(body.id, 'in_klärung');
+    await clarify(body.id, 'strittig');
+    expect((await clarify(body.id, 'in_klärung')).status).toBe(200);
+  });
+
+  it('locks neither payment, submission nor editing', async () => {
+    const { body } = await createInvoice();
+    await review(body.id);
+    await clarify(body.id, 'in_klärung');
+    const edit = await json('PUT', `/api/invoices/${body.id}`, { provider_name: 'Dr. Neu' });
+    expect(edit.status).toBe(200);
+    expect((await pay(body.id)).status).toBe(200);
+    const { status } = await (await app.request(`/api/invoices/${body.id}`)).json();
+    expect(status).toMatchObject({ clarification: 'in_klärung', payment: 'bezahlt' });
+  });
+
+  it('is filterable and part of the list (view and event log agree)', async () => {
+    const { body: asked } = await createInvoice();
+    await createInvoice();
+    await clarify(asked.id, 'in_klärung');
+
+    const list = await (
+      await app.request(`/api/invoices?clarification=${encodeURIComponent('in_klärung')}`)
+    ).json();
+    expect(list).toHaveLength(1);
+    const detail = await (await app.request(`/api/invoices/${asked.id}`)).json();
+    expect(list[0].status).toEqual(detail.status);
+  });
+});
+
+describe('GET /api/invoices/:id/events', () => {
+  it('lists events in recording order, regardless of a back- or future-dated payment', async () => {
+    const { body } = await createInvoice();
+    await review(body.id);
+    await pay(body.id, { paid_on: '2099-01-01' });
+    await clarify(body.id, 'in_klärung');
+
+    const events = await (await app.request(`/api/invoices/${body.id}/events`)).json();
+    expect(events.map((e: { status: string }) => e.status)).toEqual([
+      'in_klärung',
+      'bezahlt',
+      'geprüft',
+      'neu',
+    ]);
   });
 });
 

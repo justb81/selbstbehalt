@@ -3,13 +3,14 @@
 //
 // The invoice lifecycle has no denormalised status column: `invoice_status_events`
 // is the single source of truth, and the current state is *derived* here as the
-// latest event per track. Payment and submission are independent tracks, so the
+// latest event per track. The tracks are independent of each other, so the
 // derived value is a small multivalue object rather than one linear status.
 
 import { z } from 'zod';
 
 import { isoDate } from '../common.js';
 import {
+  clarificationStatusSchema,
   paymentStatusSchema,
   reviewStatusSchema,
   submissionStatusSchema,
@@ -18,15 +19,19 @@ import {
 import type { InvoiceStatusEvent } from '../schemas/invoice-status-event.js';
 
 /**
- * Derived lifecycle state of an invoice — the latest value of each of the three
+ * Derived lifecycle state of an invoice — the latest value of each of the four
  * tracks (server-computed, read-only on the client). `paid_on` is the ISO date of
- * the most recent `bezahlt` payment event, or null while payment is `offen`.
+ * the most recent `bezahlt` payment event, or null while payment is `offen`;
+ * `asked_on` is the day the practice was asked, or null unless an answer is
+ * outstanding (`in_klärung`).
  */
 export const invoiceStatusSchema = z
   .object({
     review: reviewStatusSchema,
+    clarification: clarificationStatusSchema,
     payment: paymentStatusSchema,
     submission: submissionStatusSchema,
+    asked_on: isoDate.nullable(),
     paid_on: isoDate.nullable(),
   })
   .strict();
@@ -35,8 +40,10 @@ export type InvoiceStatus = z.infer<typeof invoiceStatusSchema>;
 /** Ground state of each track (= no event recorded for that track yet). */
 const GROUND_STATE: InvoiceStatus = {
   review: 'neu',
+  clarification: 'keine_rückfrage',
   payment: 'offen',
   submission: 'nicht_eingereicht',
+  asked_on: null,
   paid_on: null,
 };
 
@@ -64,14 +71,22 @@ function latestOfTrack(
  */
 export function deriveInvoiceStatus(events: readonly InvoiceStatusEvent[]): InvoiceStatus {
   const review = latestOfTrack(events, 'review');
+  const clarification = latestOfTrack(events, 'clarification');
   const payment = latestOfTrack(events, 'payment');
   const submission = latestOfTrack(events, 'submission');
 
+  const clarificationStatus =
+    (clarification?.status as InvoiceStatus['clarification']) ?? GROUND_STATE.clarification;
   const paymentStatus = (payment?.status as InvoiceStatus['payment']) ?? GROUND_STATE.payment;
   return {
     review: (review?.status as InvoiceStatus['review']) ?? GROUND_STATE.review,
+    clarification: clarificationStatus,
     payment: paymentStatus,
     submission: (submission?.status as InvoiceStatus['submission']) ?? GROUND_STATE.submission,
+    asked_on:
+      clarificationStatus === 'in_klärung' && clarification
+        ? clarification.changed_at.slice(0, 10)
+        : null,
     paid_on: paymentStatus === 'bezahlt' && payment ? payment.changed_at.slice(0, 10) : null,
   };
 }

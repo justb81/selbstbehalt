@@ -26,7 +26,14 @@ function invoice(overrides: Partial<Invoice> & Pick<Invoice, 'id' | 'insured_per
     total_amount: 100,
     self_paid_amount: 0,
     eligible_amount: null,
-    status: { review: 'neu', payment: 'offen', submission: 'nicht_eingereicht', paid_on: null },
+    status: {
+      review: 'neu',
+      clarification: 'keine_rückfrage',
+      payment: 'offen',
+      submission: 'nicht_eingereicht',
+      asked_on: null,
+      paid_on: null,
+    },
     file_path: null,
     ocr_raw: null,
     notes: null,
@@ -159,6 +166,28 @@ describe('InvoiceList', () => {
       'href',
       '/invoices/new',
     );
+  });
+
+  it('marks an invoice the practice still owes an answer for and offers the Klärung filter', () => {
+    const asked = {
+      ...INVOICE_ALICE,
+      status: {
+        ...INVOICE_ALICE.status,
+        clarification: 'in_klärung' as const,
+        asked_on: '2025-03-20',
+      },
+    };
+    render(InvoiceList, {
+      props: { invoices: [asked, INVOICE_BOB], initialClarification: 'in_klärung' },
+    });
+    expect(screen.getByLabelText('Klärung')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Dr. Arzt' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Zahnarzt Weber' })).not.toBeInTheDocument();
+  });
+
+  it('leaves the Klärung filter out while no invoice raised a question', () => {
+    render(InvoiceList, { props: { invoices: INVOICES } });
+    expect(screen.queryByLabelText('Klärung')).not.toBeInTheDocument();
   });
 
   it('preselects the submission filter from initialSubmission when it matches (dashboard deep link)', () => {

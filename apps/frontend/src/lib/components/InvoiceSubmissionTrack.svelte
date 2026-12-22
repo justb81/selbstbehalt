@@ -1,8 +1,8 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  Track 3 of the invoice lifecycle (docs/architecture.md §5.2): Einreichung / Erstattung,
-  including the step-back control from issue #230 (delete the last submission step) and
+  Submission track of the invoice lifecycle (docs/architecture.md §5.2): Einreichung /
+  Erstattung, including the step-back control from issue #230 (delete the last submission step) and
   the demotion of „Einreichen" for an invoice the tariff reimburses nothing for (#381).
   Runs in parallel to the payment track and unlocks once the invoice is geprüft.
 
@@ -32,6 +32,7 @@
     status,
     isGeprueft,
     nothingToSubmit,
+    clarifyFirst = false,
     busy,
     reverting = $bindable(false),
     onSubmitStep,
@@ -43,6 +44,8 @@
     isGeprueft: boolean;
     /** The tariff reimburses nothing here — submitting stays possible, but has no upside. */
     nothingToSubmit: boolean;
+    /** Something is open with the practice — submitting stays possible, but is not the next step. */
+    clarifyFirst?: boolean;
     busy: boolean;
     reverting?: boolean;
     onSubmitStep: () => void;
@@ -95,7 +98,14 @@
       Trotzdem einreichen …
     </Button>
   {:else if status.submission === 'nicht_eingereicht'}
-    <Button size="sm" onclick={onSubmitStep} disabled={busy}>Einreichen …</Button>
+    <Button
+      variant={clarifyFirst ? 'outline' : 'default'}
+      size="sm"
+      onclick={onSubmitStep}
+      disabled={busy}
+    >
+      {clarifyFirst ? 'Trotzdem einreichen …' : 'Einreichen …'}
+    </Button>
   {:else if status.submission === 'eingereicht'}
     <div class="flex flex-wrap gap-2">
       <Button size="sm" onclick={() => onCaptureRefund('create')} disabled={busy}>

@@ -26,8 +26,10 @@ describe('deriveInvoiceStatus', () => {
   it('returns the ground state for an empty log', () => {
     expect(deriveInvoiceStatus([])).toEqual({
       review: 'neu',
+      clarification: 'keine_rückfrage',
       payment: 'offen',
       submission: 'nicht_eingereicht',
+      asked_on: null,
       paid_on: null,
     });
   });
@@ -54,8 +56,10 @@ describe('deriveInvoiceStatus', () => {
     ]);
     expect(status).toEqual({
       review: 'geprüft',
+      clarification: 'keine_rückfrage',
       payment: 'offen',
       submission: 'erstattet',
+      asked_on: null,
       paid_on: null,
     });
   });
@@ -76,6 +80,19 @@ describe('deriveInvoiceStatus', () => {
     ]);
     expect(status.payment).toBe('offen');
     expect(status.paid_on).toBeNull();
+  });
+
+  it('carries the asking day only while the practice still owes an answer', () => {
+    const asked = ev('clarification', 'in_klärung', '2026-12-22T09:00:00Z');
+    const answered = ev('clarification', 'geklärt', '2026-12-29T09:00:00Z');
+
+    const open = deriveInvoiceStatus([asked]);
+    expect(open.clarification).toBe('in_klärung');
+    expect(open.asked_on).toBe('2026-12-22');
+
+    const closed = deriveInvoiceStatus([asked, answered]);
+    expect(closed.clarification).toBe('geklärt');
+    expect(closed.asked_on).toBeNull();
   });
 
   it('takes the last-recorded event per track by append order, not by changed_at', () => {

@@ -58,6 +58,9 @@
     invoices.filter((i) => i.status.submission === 'eingereicht'),
   );
 
+  /** The practice still owes an answer — whatever else has happened to the invoice. */
+  const awaitingAnswer = $derived(invoices.filter((i) => i.status.clarification === 'in_klärung'));
+
   // Zahlungsziel-Status (issue #288). Base set is every *unpaid* invoice — one
   // already submitted to the insurer still has to be paid to the doctor. A
   // Terminüberweisung is stored as bezahlt with a future Zahlungsdatum and is
@@ -82,9 +85,10 @@
     ].filter((p): p is string => p !== null),
   );
   const year = new Date().getFullYear();
-  // resolve() has no query-string support; appended here once so the "Anzeigen
-  // →" link below can stay a plain, single-line <a>.
+  // resolve() has no query-string support; appended here once so the links below
+  // can stay plain, single-line <a>.
   const pendingSubmissionsHref = `${resolve('/invoices')}?submission=eingereicht`;
+  const awaitingAnswerHref = `${resolve('/invoices')}?clarification=${encodeURIComponent('in_klärung')}`;
   // Shared KPI-tile footer-link style, kept as a const so each <a> stays on one
   // line — the eslint-disable for the pre-resolved href must sit directly above it.
   const tileLinkClass = 'text-sm text-primary hover:underline font-medium';
@@ -272,6 +276,12 @@
             {#if openInvoices.length > 0}
               <a href="#offene-rechnungen" class={tileLinkClass}>Anzeigen →</a>
             {/if}
+            {#if awaitingAnswer.length > 0}
+              <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- query string appended to a resolved path -->
+              <a href={awaitingAnswerHref} class={`block ${tileLinkClass}`}>
+                {awaitingAnswer.length} in Klärung →
+              </a>
+            {/if}
           </div>
         </CardContent>
       </Card>
@@ -336,6 +346,9 @@
                   {formatDate(invoice.invoice_date)}
                 </span>
                 <span class="flex flex-wrap justify-end gap-1 sm:order-4">
+                  {#if invoice.status.clarification === 'in_klärung'}
+                    <InvoiceBadge status={invoice.status.clarification} />
+                  {/if}
                   <InvoiceBadge status={invoice.status.submission} />
                   <PaymentDueBadge
                     {invoice}

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  Track 2 of the invoice lifecycle (docs/architecture.md §5.2): Bezahlung an den Arzt.
+  Payment track of the invoice lifecycle (docs/architecture.md §5.2): Bezahlung an den Arzt.
   Runs in parallel to the submission track and unlocks once the invoice is geprüft.
   „Als bezahlt markieren" opens an inline date field, because the Zahlungsdatum may
   lie in the future for a Terminüberweisung (issue #288).
@@ -21,12 +21,15 @@
   let {
     status,
     isGeprueft,
+    clarifyFirst = false,
     busy,
     onChange,
     onOpenForm,
   }: {
     status: InvoiceStatus;
     isGeprueft: boolean;
+    /** Something is open with the practice — paying stays possible, but is not the next step. */
+    clarifyFirst?: boolean;
     busy: boolean;
     onChange: (to: PaymentStatus, paidOn?: string) => void;
     /** The inline date form opened — a stale error from a previous action is dropped. */
@@ -73,7 +76,14 @@
         </Button>
       </div>
     {:else}
-      <Button size="sm" onclick={openPayForm} disabled={busy}>Als bezahlt markieren</Button>
+      <Button
+        variant={clarifyFirst ? 'outline' : 'default'}
+        size="sm"
+        onclick={openPayForm}
+        disabled={busy}
+      >
+        {clarifyFirst ? 'Trotzdem als bezahlt markieren' : 'Als bezahlt markieren'}
+      </Button>
     {/if}
   {:else}
     <Button variant="outline" size="sm" onclick={() => onChange('offen')} disabled={busy}>

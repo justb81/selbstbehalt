@@ -13,7 +13,8 @@
     filter disappears.
   - Art des Leistungserbringers (provider type) — a select, shown when ≥2
     distinct types are present. The type is also a table column.
-  - Status and free-text search (Leistungserbringer / Rechnungsnummer).
+  - Bezahlung, Einreichung and free-text search (Leistungserbringer / Rechnungsnummer).
+  - Klärung (question to the practice) — a select, shown once any invoice has one.
 
   The whole table row is a link to the invoice detail (stretched-link: a real
   anchor whose ::after overlay covers the positioned row).
@@ -22,12 +23,14 @@
   import { resolve } from '$app/paths';
   import { SvelteSet } from 'svelte/reactivity';
   import {
+    clarificationStatusValues,
     formatDate,
     formatEur,
     paymentStatusValues,
     PROVIDER_TYPE_LABELS,
     providerTypeValues,
     submissionStatusValues,
+    type ClarificationStatus,
     type InsuredPerson,
     type Invoice,
     type PaymentStatus,
@@ -66,6 +69,7 @@
     persons = [],
     insuredPersons = [],
     newInvoiceHref,
+    initialClarification = undefined,
     initialPayment = undefined,
     initialSubmission = undefined,
   }: {
@@ -76,12 +80,20 @@
     insuredPersons?: InsuredPerson[];
     /** When set, the empty state offers a button to create the first invoice. */
     newInvoiceHref?: string;
+    /** Preselects the Klärung filter (e.g. from a `?clarification=` deep link). */
+    initialClarification?: ClarificationStatus;
     /** Preselects the Zahlung filter (e.g. from a `?payment=` deep link). */
     initialPayment?: PaymentStatus;
     /** Preselects the Einreichung filter (e.g. from a `?submission=` deep link, issue #261). */
     initialSubmission?: SubmissionStatus;
   } = $props();
 
+  const CLARIFICATION_LABELS: Record<ClarificationStatus, string> = {
+    keine_rückfrage: 'Keine Rückfrage',
+    in_klärung: 'In Klärung',
+    geklärt: 'Geklärt',
+    strittig: 'Strittig',
+  };
   const PAYMENT_LABELS: Record<PaymentStatus, string> = {
     offen: 'Offen',
     bezahlt: 'Bezahlt',
@@ -115,6 +127,8 @@
   // Deliberately one-time seeds, not live bindings — the initial* props are deep-link
   // defaults; the selects below own the filters once the user touches them.
   // svelte-ignore state_referenced_locally
+  let clarificationFilter = $state<ClarificationStatus | typeof ALL>(initialClarification ?? ALL);
+  // svelte-ignore state_referenced_locally
   let paymentFilter = $state<PaymentStatus | typeof ALL>(initialPayment ?? ALL);
   // svelte-ignore state_referenced_locally
   let submissionFilter = $state<SubmissionFilterValue | typeof ALL>(initialSubmission ?? ALL);
@@ -147,6 +161,17 @@
   });
   const showProviderTypeFilter = $derived(providerTypeOptions.length >= 2);
 
+  // Most invoices never raise a question, so the filter waits for the first one —
+  // unless a deep link has already set it.
+  const showClarificationFilter = $derived(
+    clarificationFilter !== ALL ||
+      invoices.some((inv) => inv.status.clarification !== 'keine_rückfrage'),
+  );
+
+  const clarificationItems = $derived([
+    { value: ALL, label: 'Alle' },
+    ...clarificationStatusValues.map((s) => ({ value: s, label: CLARIFICATION_LABELS[s] })),
+  ]);
   const paymentItems = $derived([
     { value: ALL, label: 'Alle' },
     ...paymentStatusValues.map((s) => ({ value: s, label: PAYMENT_LABELS[s] })),
@@ -167,6 +192,8 @@
         if (showPersonFilter && personFilter !== ALL) {
           if (personIdByInsured.get(inv.insured_person_id) !== personFilter) return false;
         }
+        if (clarificationFilter !== ALL && inv.status.clarification !== clarificationFilter)
+          return false;
         if (paymentFilter !== ALL && inv.status.payment !== paymentFilter) return false;
         if (submissionFilter !== ALL && submissionDisplay(inv) !== submissionFilter) return false;
         if (providerTypeFilter !== ALL && inv.provider_type !== providerTypeFilter) return false;
@@ -244,6 +271,28 @@
           </SelectContent>
         </Select>
       </div>
+
+      {#if showClarificationFilter}
+        <div class="flex flex-col gap-1.5">
+          <Label for="invoice-clarification-filter">Klärung</Label>
+          <Select
+            type="single"
+            value={clarificationFilter}
+            onValueChange={(v: string) =>
+              (clarificationFilter = (v as ClarificationStatus | typeof ALL) || ALL)}
+            items={clarificationItems}
+          >
+            <SelectTrigger id="invoice-clarification-filter" class="w-40">
+              <SelectValue placeholder="Alle" />
+            </SelectTrigger>
+            <SelectContent>
+              {#each clarificationItems as item (item.value)}
+                <SelectItem value={item.value} label={item.label} />
+              {/each}
+            </SelectContent>
+          </Select>
+        </div>
+      {/if}
 
       {#if showProviderTypeFilter}
         <div class="flex flex-col gap-1.5">
@@ -323,6 +372,9 @@
                 </TableCell>
                 <TableCell>
                   <div class="flex flex-wrap gap-1">
+                    {#if invoice.status.clarification === 'in_klärung'}
+                      <InvoiceBadge status={invoice.status.clarification} />
+                    {/if}
                     <InvoiceBadge status={invoice.status.payment} />
                     <InvoiceBadge status={submissionDisplay(invoice)} />
                     <PaymentDueBadge

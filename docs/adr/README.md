@@ -22,7 +22,7 @@ sondern durch ein neues ADR **abgelöst** (Status beider anpassen).
 | [0004](./0004-excludes-und-mutualexclusion.md) | `excludes` und `mutualExclusion` bleiben zwei Formen | akzeptiert |
 | [0005](./0005-kein-steuerterm-in-der-guenstigerpruefung.md) | Kein §33-EStG-Steuervorteil in der Günstigerprüfung | akzeptiert |
 | [0006](./0006-guenstigerpruefung-je-person-und-leistungsjahr.md) | Günstigerprüfung pro versicherter Person × Leistungsjahr | akzeptiert |
-| [0007](./0007-drei-abgeleitete-status-tracks.md) | Drei abgeleitete Status-Tracks statt einer `status`-Spalte | akzeptiert |
+| [0007](./0007-drei-abgeleitete-status-tracks.md) | Drei abgeleitete Status-Tracks statt einer `status`-Spalte | akzeptiert, erweitert durch 0021 |
 | [0008](./0008-ereignisreihenfolge-nach-rowid.md) | Ereignis-Reihenfolge nach `rowid`, nicht nach `changed_at` | akzeptiert |
 | [0009](./0009-hono-und-sqlite.md) | Hono + SQLite, nicht FastAPI/PostgreSQL | akzeptiert |
 | [0010](./0010-single-origin.md) | Single-Origin — das Frontend-nginx proxyt `/api` | akzeptiert |
@@ -36,3 +36,4 @@ sondern durch ein neues ADR **abgelöst** (Status beider anpassen).
 | [0018](./0018-demo-deploy-aus-release-please-mit-build-zeit-basispfad.md) | Die Demo deployt aus dem release-please-Lauf, artefaktbasiert, mit Basispfad zur Build-Zeit | akzeptiert |
 | [0019](./0019-filterzustand-in-der-url.md) | Filterzustand lebt in der URL, ersetzend statt anhängend | akzeptiert |
 | [0020](./0020-mcp-server-im-backend.md) | Der MCP-Server ist eine Route des Backends und darf Rechnungen prüfen | akzeptiert |
+| [0021](./0021-klaerung-als-vierter-status-track.md) | Die Klärung mit der Praxis ist ein vierter Status-Track | akzeptiert |

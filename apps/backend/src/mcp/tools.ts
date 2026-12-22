@@ -7,10 +7,12 @@
 
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
+  clarificationStatusValues,
   contractCreateSchema,
   contractUpdateSchema,
   insuredPersonCreateSchema,
   insuredPersonUpdateSchema,
+  invoiceClarificationChangeSchema,
   invoiceCreatePayloadSchema,
   invoicePaymentChangeSchema,
   invoiceRefundPayloadSchema,
@@ -148,6 +150,7 @@ const REST_TOOLS: RestTool[] = [
     z.object({
       insured_person_id: uuid.optional(),
       review: z.enum(reviewStatusValues).optional(),
+      clarification: z.enum(clarificationStatusValues).optional(),
       payment: z.enum(paymentStatusValues).optional(),
       submission: z.enum(submissionStatusValues).optional(),
       from: isoDate.optional(),
@@ -163,6 +166,13 @@ const REST_TOOLS: RestTool[] = [
     'POST',
     '/review',
     invoiceReviewChangeSchema,
+  ),
+  invoiceId(
+    'set_clarification_status',
+    'Rückfrage bei der Praxis festhalten (in_klärung), ihre Antwort (geklärt, strittig) oder die Rücknahme (keine_rückfrage). Verschickt nichts.',
+    'POST',
+    '/clarification',
+    invoiceClarificationChangeSchema,
   ),
   invoiceId(
     'set_payment_status',
