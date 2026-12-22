@@ -473,8 +473,9 @@
       const tableEntries = await Promise.all(
         [...schedules].map(async (s) => [s, await loadFeeTable(s)] as const),
       );
-      const tables = new Map(tableEntries);
-      const indexes = new Map([...tables.entries()].map(([s, t]) => [s, buildIndex(t)]));
+      const feeTables = new Map(
+        tableEntries.map(([s, table]) => [s, { table, index: buildIndex(table) }]),
+      );
 
       // The looked-up ParsedPosition (indexed by row) for the whole-invoice
       // constraint check that follows — non-fee-schedule rows (Auslagenersatz,
@@ -494,8 +495,7 @@
           return;
         }
         const schedule = categoryToSchedule(pos.goae_category);
-        const table = tables.get(schedule)!;
-        const index = indexes.get(schedule)!;
+        const { table, index } = feeTables.get(schedule)!;
         const raw: RawPosition = {
           ziffer: pos.goae_number,
           quantity: pos.quantity,
@@ -512,7 +512,7 @@
       // into each affected ParsedPosition's isValid/flags by validatePositions —
       // the same channel the §5 per-position checks below use, so a violation
       // persists via is_valid/flag_reason without a separate storage path.
-      const { positions: validated } = validatePositions(parsedByIndex, tables, indexes);
+      const { positions: validated } = validatePositions(parsedByIndex, feeTables);
 
       positions = positions.map((pos, i) => {
         if (

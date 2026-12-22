@@ -1568,8 +1568,7 @@ describe('validatePositions', () => {
     const positions = [pos('1', table), pos('30', table)];
     const { positions: merged, violations } = validatePositions(
       positions,
-      new Map([['GOÄ', table]]),
-      new Map([['GOÄ', buildIndex(table)]]),
+      new Map([['GOÄ', { table, index: buildIndex(table) }]]),
     );
 
     expect(violations).toHaveLength(1);
@@ -1582,8 +1581,7 @@ describe('validatePositions', () => {
     const positions = [pos('1', table)];
     const { positions: merged, violations } = validatePositions(
       positions,
-      new Map([['GOÄ', table]]),
-      new Map([['GOÄ', buildIndex(table)]]),
+      new Map([['GOÄ', { table, index: buildIndex(table) }]]),
     );
 
     expect(violations).toHaveLength(0);
@@ -1596,12 +1594,8 @@ describe('validatePositions', () => {
     const { violations } = validatePositions(
       positions,
       new Map([
-        ['GOÄ', table],
-        ['GOZ', gozTable],
-      ]),
-      new Map([
-        ['GOÄ', buildIndex(table)],
-        ['GOZ', buildIndex(gozTable)],
+        ['GOÄ', { table, index: buildIndex(table) }],
+        ['GOZ', { table: gozTable, index: buildIndex(gozTable) }],
       ]),
     );
 

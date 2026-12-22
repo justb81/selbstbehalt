@@ -31,6 +31,8 @@
 // a caller-provided worker itself, so we own its lifecycle.
 import PdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker';
 
+import { GERMAN_DATE_PLAIN_SRC } from '@selbstbehalt/fee-rules';
+
 import type { OcrResult, ScanPage } from './types';
 
 /**
@@ -318,7 +320,7 @@ const ZIFFER_TOKEN_RE = /\b\d{1,5}[a-zA-Z]?\b/;
 /** A Euro amount marker. */
 const CURRENCY_TOKEN_RE = /€|\bEUR\b/;
 /** A German date, e.g. "07.05.2024". */
-const DATE_TOKEN_RE = /\b\d{1,2}\.\d{1,2}\.\d{2,4}\b/;
+const DATE_TOKEN_RE = new RegExp(String.raw`\b${GERMAN_DATE_PLAIN_SRC}\b`);
 
 /**
  * Quality/usability heuristic (issue #278) deciding text-layer vs. OCR for one
