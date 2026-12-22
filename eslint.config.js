@@ -68,6 +68,11 @@ export default tseslint.config(
     },
   },
 
+  // `svelte/no-navigation-without-resolve` on an already resolved href: put
+  // `<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->` directly
+  // above a single-line `<a {href} …>`. Keep the tag on one line (extract a long class
+  // list to a `const`), else Prettier wraps the href past the directive.
+
   // Must come last: turns off stylistic rules that conflict with Prettier.
   prettier,
 );

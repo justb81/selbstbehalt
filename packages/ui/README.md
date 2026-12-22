@@ -23,6 +23,9 @@ Tailwind has to see the package's classes: every consuming app lists
 
 Components only _one_ app uses stay in that app's own `src/lib/components/ui/`
 (today: `apps/frontend`). Move a folder here the moment a second package needs it.
+When the CLI adds one there, it writes `@selbstbehalt/ui/utils.js` imports — change
+them to the package export `@selbstbehalt/ui/utils` — and tends to add unused
+dependencies (`@internationalized/date`) to the app's `package.json`.
 
 ## Test stubs
 

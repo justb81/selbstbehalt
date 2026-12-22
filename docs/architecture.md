@@ -381,6 +381,13 @@ Selbstbehalt und Schwelle kostet es mehr Beitragsrückerstattung, als es einbrin
 Grund bietet „Wann bezahlt?" (`PaymentDialog`) den direkten Weg zum Einreichen zwischen
 Selbstbehalt und Schwelle nicht an.
 
+Aufgabe ist das Einreichen nur in den Radar-Zuständen `ueber_schwelle` und `bereits_gebrochen`,
+nie in `unter_sb`: Die Seite mahnte sonst dauerhaft etwas an, das nichts bringt. Eine generell
+nicht erstattungsfähige Rechnung (§5.5) steht dort, solange sie unbezahlt ist, wird aber nie zum
+Einreichen vorgeschlagen. Die Radare entstehen über `createRadarLookup` aus
+`api.invoices.listWithPositions()` — ohne Roll-up-Request je Person. Neue Zustände oder Tracks
+gehören in diese Regeltabelle, nicht als weitere Liste oder Kachel auf die Seite.
+
 **Begriffliche Trennung (UI-Labels):**
 
 | Begriff | Bedeutung | Primäre Route |
@@ -568,8 +575,13 @@ Create-/Update-Schemata weisen ihn zurück. Die UI benennt eine versicherte Pers
 sondern über `insuredPersonLabel(...)` aus `packages/shared` (Name → Tarif → KVNR → „Versicherte
 Person").
 
-**Konstante Anzahl Requests je Seite.** Die flache Liste `GET /api/insured` und der
-Parameter `?include=positions` existieren genau dafür (Issue #463): eine Einstiegsseite
+`GET /api/stats/positions/:insuredPersonId` liefert je Leistungsjahr `eligible_amount` (nicht
+erstattete) und `refund_amount` (erstattete Positionen) getrennt: `R_Y` ist ihre Summe,
+`alreadyReimbursed` gleich `refund_amount` (§8.5.1, Issue #239).
+
+**Konstante Anzahl Requests je Seite.** Die flache Liste `GET /api/insured`
+(`api.insured.listAll()`) und der Parameter `?include=positions`
+(`api.invoices.listWithPositions()`) existieren genau dafür (Issue #463): eine Einstiegsseite
 holt die versicherten Personen in *einem* Request und gruppiert client-seitig nach
 `contract_id`, statt `GET /api/contracts/:id/insured` je Vertrag zu rufen; wer die
 Positionen jeder Rechnung braucht — Günstigerprüfung und `aggregatePriorClaims` —
@@ -878,7 +890,15 @@ solange die Rechnung nichts anderes nennt. Nennt sie ein eigenes Ziel, gilt dies
   `paid_on` (der `changed_at` des `bezahlt`-Events), *wann gezahlt wurde*. Eine
   **Terminüberweisung** wird als `payment = bezahlt` mit einem `paid_on` **in der Zukunft** erfasst:
   die Zahlung ist beauftragt, aber noch nicht ausgeführt. Solche Rechnungen sind darum **nie
-  überfällig**; markiert wird nur ein Zahltermin **nach** dem Zahlungsziel.
+  überfällig**; markiert wird nur ein Zahltermin **nach** dem Zahlungsziel (`terminiert_spaet`).
+- **Klassifikation**: Wer das Ziel braucht, liest nicht die Spalte, sondern ruft
+  `resolvePaymentDueDate(invoice, termDays)`; den Zustand (`offen`, `faellig_bald`,
+  `ueberfaellig`, `terminiert`, `terminiert_spaet`, `bezahlt`) liefert `paymentDueState(...)`
+  (beide in `packages/shared`, `utils/payment-due.ts`). Im Frontend verbinden
+  `utils/payment-reminders.ts` und `PaymentDueBadge.svelte` das mit den Einstellungen
+  `defaultPaymentTermDays`, `paymentReminderLeadDays` und `paymentRemindersEnabled`. Sind die
+  Hinweise abgeschaltet (`leadDays = null`), fällt jeder markierende Zustand auf sein neutrales
+  Gegenstück zurück.
 - **UI-Kennzeichnung** ist bewusst *still* (kein Push, keine OS-Benachrichtigung — es gibt keinen
   Server, der sie senden könnte): Badge an der Rechnung und Grund auf „Heute", gesteuert über die
   Einstellungen (Standard-Zahlungsfrist, Hinweis-Schwelle in Tagen, Hinweise ganz abschaltbar, §5.2).
@@ -952,8 +972,11 @@ charged_amount   REAL NOT NULL      -- In Rechnung gestellter Betrag
 eligible_amount  REAL               -- Geschätzt erstattungsfähig (Erstattungs-Engine, §8.4)
 refund_amount    REAL               -- Anerkannt, vor Selbstbehalt (erfasst bei Status 'erstattet'); 0 = abgelehnt
 is_valid         BOOLEAN            -- Verstößt gegen keine GOÄ/GOZ/GOT-Regel (§5 Steigerungsfaktor, Betrag, Ausschlüsse, Höchstwerte, Frequenzlimits, ...)?
-flag_reason      TEXT               -- Begründung bei Auffälligkeit, je Regelverstoß eine Zeile (`joinFlagReasons`)
+flag_reason      TEXT               -- Begründung bei Auffälligkeit, je Regelverstoß eine Zeile
 ```
+
+`flag_reason` hält einen Grund je Zeile. Geschrieben und zerlegt wird er nur über
+`joinFlagReasons`/`splitFlagReasons` (`packages/shared`), nie mit `join(' ')`.
 
 `goae_category` trägt neben den drei Gebührenordnungen drei **Nicht-Gebührenordnungs-Kategorien**:
 
@@ -1002,7 +1025,10 @@ werden trotzdem vollständig erfasst; dafür braucht es **kein** Kennzeichen an 
   `eligible_amount = 0` und `submission = nicht_eingereicht` wird als **„Nicht erstattungsfähig"**
   statt als offene Einreichung angezeigt, und die Einreichen-Aktion tritt hinter eine Erklärung
   zurück (bleibt aber möglich). Der Zustand ist rein **abgeleitet** — es gibt weder eine
-  Rechnungs-Spalte noch einen vierten `submission`-Wert dafür (`isNonReimbursable`).
+  Rechnungs-Spalte noch einen vierten `submission`-Wert dafür (`isNonReimbursable`,
+  `utils/reimbursability.ts`). `InvoiceBadge` zeigt dafür den reinen Anzeigewert
+  `nicht_erstattungsfaehig`, `InvoiceSubmissionTrack` stuft „Einreichen" zu „Trotzdem einreichen"
+  herab.
 
 #### `invoice_status_events`
 
@@ -1238,7 +1264,9 @@ Videoframes abgegriffen und der schärfste behalten.
 Der Zustand einer Rechnung ist **abgeleitet**, nicht gespeichert: jeder Schritt
 schreibt ein Ereignis nach `invoice_status_events`, der aktuelle Zustand je Track
 ist das jüngste Ereignis dieses Tracks (View
-`invoice_current_status`). Es gibt keine `status`-Spalte. Die Tabellenform und die
+`invoice_current_status`, auch für die Einzelabfrage). Es gibt keine `status`-Spalte; das Feld
+`status` im DTO ist das Objekt `{review, clarification, payment, submission, asked_on, paid_on}`,
+die beiden Daten sind aus den Ereignissen abgeleitet. Die Tabellenform und die
 vollständigen Regeln stehen in Kapitel 5.5; hier der Ablauf:
 
 ```mermaid
@@ -1782,7 +1810,12 @@ sich der Leistungsbereich **pro Position manuell
 korrigieren** (`InvoiceReview` mit `showBenefitCategory`): z. B. eine beim Kieferorthopäden
 miterbrachte Zahnreinigung auf `zahnbehandlung`, während die übrigen Positionen
 `kieferorthopaedie` bleiben. Die gewählte `benefit_category` wird je Position persistiert
-(§5.5) und ist beim erneuten Bearbeiten angeheftet (nicht automatisch neu abgeleitet).
+(§5.5) und ist beim erneuten Bearbeiten angeheftet (nicht automatisch neu abgeleitet). Die Anzeigenamen der
+Bereiche stehen einmal in `BENEFIT_CATEGORY_LABELS` (`packages/shared`, `utils/benefit-category.ts`).
+
+Der Wähler erscheint für **jede** `goae_category`, auch die Nicht-Gebührenordnungs-Kategorien.
+Eine manuelle Wahl setzt im Formular `benefit_category_overridden`, sodass die automatische
+Neuprüfung sie nicht überschreibt; die Schaltfläche „↺" hebt das auf und leitet neu ab.
 
 Welchen Leistungsbereich eine Position hat, beantwortet genau ein Helfer,
 `resolveInvoiceBenefitCategories` (`lib/utils/benefit-category.ts`): beim Speichern ebenso wie
@@ -1808,7 +1841,10 @@ gerechnet, als wäre nie etwas erstattet worden (Issue #370). `priorClaims` lief
 Fenster und Kategorie das bereits verbrauchte Volumen — aggregiert aus den **übrigen** Rechnungen
 derselben versicherten Person (`apps/frontend/src/lib/utils/prior-claims.ts`, gespeist aus den
 geladenen Rechnungen mit Positionen; die gerade berechnete Rechnung wird ausgeschlossen, damit sie
-ihre eigene Grenze nicht verbraucht):
+ihre eigene Grenze nicht verbraucht). Beide Aufrufstellen — `InvoiceForm` (Prop
+`invoiceHistory`) und `/invoices/[id]` — laden die Historie über `loadInvoiceHistory`
+(`#lib/api/invoice-form-data.ts`); dasselbe Modul liefert mit `loadInsuredOptions` das
+Geburtsdatum:
 
 | Fenster | gezählte Positionen | Regel |
 |---|---|---|
@@ -1820,7 +1856,7 @@ Je Position zählt der realisierte `refund_amount`, sobald der Versicherer ersta
 (`submission = erstattet`), sonst die Schätzung `eligible_amount` — dieselbe Regel wie in
 `aggregateByYear` (§8.5.1). Ungeprüfte Rechnungen (`review = neu`) bleiben außen vor. Das
 `patientAge` altersabhängiger `limits` wird aus `persons.birth_date` zum Rechnungsdatum
-abgeleitet; ist kein Geburtsdatum hinterlegt, überspringt die Engine diese Grenzen weiterhin
+abgeleitet (`patientAgeAt`); ist kein Geburtsdatum hinterlegt, überspringt die Engine diese Grenzen weiterhin
 mit einem Hinweis.
 
 **Attribution je Position:** Die Engine kappt zwar je Kategorie-Gruppe, muss die erstattungsfähige
@@ -1905,7 +1941,11 @@ zu überweisen. Die Auszahlung wird nicht erfasst, sondern abgeleitet
 erstatteten Rechnungen den Selbstbehalt in der Reihenfolge ihres Erstattungsdatums, ausgezahlt ist,
 was darüber hinausgeht. Daraus folgen der selbst getragene Anteil (Σ `charged_amount` − Auszahlung)
 und „Erstattet" in der Jahresauswertung. Beispiel: 60 € Rechnung, 50 € anerkannt, Selbstbehalt noch
-offen → ausgezahlt 0 €, selbst getragen 60 €.
+offen → ausgezahlt 0 €, selbst getragen 60 €. Der selbst getragene Anteil ist deshalb **nie**
+Σ `charged_amount` − Σ `refund_amount`; `self_paid_amount` und das `refund_amount` der
+Jahresauswertung kommen aus `loadInvoiceAmounts`. `R_Y`, `alreadyReimbursed > S` und der
+Kürzungs-Roll-up verlangen dagegen den anerkannten Betrag — auch dann, wenn er nur angerechnet
+und nichts überwiesen wird.
 
 #### 8.5.2 Variablen
 
@@ -2107,20 +2147,20 @@ bleibt es `true`. Beides ist deshalb getrennt modelliert:
   Route eingeschlossen — beweist, dass das Backend antwortet.
 
 Damit das unter der installierten PWA ehrlich bleibt, **kennzeichnet der Service
-Worker Cache-Antworten**: `networkFirst` liefert einen Cache-Treffer sonst als
+Worker Cache-Antworten** (`lib/pwa/strategies.ts`): `networkFirst` liefert einen Cache-Treffer sonst als
 schlichtes 200 aus, der `fetch` gelingt also, und am Ergebnis allein gemessen
 sähe ein toter Server erreichbar aus — eine `/api/health`-Probe aus dem Cache
 eingeschlossen. Der Fallback trägt darum `X-Selbstbehalt-Stale: 1`, die
 gespeicherte Kopie zusätzlich `X-Selbstbehalt-Cached-At` (ISO-Zeitstempel), und
 der API-Client reicht die Antwort über einen `onResponse`-Hook an den Store
-weiter. Angezeigt wird das als persistenter Toast „Server nicht erreichbar" mit
+weiter. Angezeigt wird das (in `PwaStatus.svelte`) als persistenter Toast „Server nicht erreichbar" mit
 „Stand: …" und Wiederholen-Knopf; ist das Gerät selbst offline, hat der
 bestehende Offline-Toast Vorrang, damit nie zwei Meldungen für dasselbe Ereignis
 nebeneinanderstehen.
 
 Daraus folgt die zweite Regel: **unbekannt wird nie als `0` gerendert.** Ein
 Wert, der nicht geladen werden konnte, erscheint als „—" (mit einer für
-Screenreader ausgeschriebenen Begründung), nicht als Null — dieselbe Trennung,
+Screenreader ausgeschriebenen Begründung, `formatEur(null)`), nicht als Null — dieselbe Trennung,
 die das Datenmodell für `eligible_amount` bereits kennt (Kapitel 5.5). Fächern
 Seiten über mehrere Ressourcen auf, geschieht das über `Promise.allSettled` und
 `#lib/utils/partial-load.ts`: die erfolgreichen Teile werden angezeigt, die
@@ -2128,7 +2168,7 @@ fehlenden benannt — statt sie per `Promise.all` mit zu verlieren oder per
 `.catch(() => …)` zu verschlucken. `settledValues` deckt den gleichförmigen Fall
 (eine Liste desselben Typs) ab, `settledTuple` das `allSettled` über einen festen
 Satz verschieden typisierter Reads, bei dem jeder Platz seinen Typ behält und
-einzeln `null` werden kann.
+einzeln `null` werden kann; die Meldung dazu baut `partialFailureMessage`.
 
 Ein **Teilausfall ist kein Totalausfall** und sieht auch nicht so aus: `ErrorState`
 kennt zwei Schweregrade (Issue #463). `variant="error"` ist die rote

@@ -2,6 +2,10 @@
   import { Switch as SwitchPrimitive } from 'bits-ui';
   import { cn, type WithoutChildrenOrChild } from '@selbstbehalt/ui/utils';
 
+  // bits-ui renders this as <button role="switch">, which a <label for> does not give an
+  // accessible name: pass `aria-labelledby` pointing at the Label, else axe reports
+  // `aria-toggle-field-name`.
+
   let {
     ref = $bindable(null),
     class: className,

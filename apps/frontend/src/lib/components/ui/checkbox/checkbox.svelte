@@ -4,6 +4,10 @@
   import MinusIcon from '@lucide/svelte/icons/minus';
   import { cn, type WithoutChildrenOrChild } from '@selbstbehalt/ui/utils';
 
+  // bits-ui renders this as <button role="checkbox">, which a <label for> does not give an
+  // accessible name: pass `aria-labelledby` pointing at the Label, else axe reports
+  // `aria-toggle-field-name`.
+
   let {
     ref = $bindable(null),
     checked = $bindable(false),
