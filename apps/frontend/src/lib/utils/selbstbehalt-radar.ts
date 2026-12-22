@@ -106,7 +106,7 @@ export function currentLeistungsjahr(asOf: DateInput = new Date()): number {
 
 /**
  * Sort priority for {@link SBRadarState} — lower sorts first. Surfaces the most
- * actionable person first on the dashboard (issue #261): "Einreichen lohnt" must
+ * actionable person first on the start page (issue #261): "Einreichen lohnt" must
  * not sit below two cards where submitting is currently inconsequential.
  * `unter_sb` and `bereits_gebrochen` tie at the lowest priority — one has nothing
  * yet to submit, the other has nothing left to lose, so neither needs attention.

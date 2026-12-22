@@ -57,9 +57,9 @@ Everything shown below runs against your own self-hosted instance — no
 screenshot, model, or asset is loaded from a third party at runtime (see
 [Design principles](#design-principles) below).
 
-| Dashboard                                      | Rechnungen (invoices)                          |
-| ---------------------------------------------- | ---------------------------------------------- |
-| ![Dashboard](assets/screenshots/dashboard.png) | ![Rechnungen](assets/screenshots/invoices.png) |
+| Heute (what to do next)                | Rechnungen (invoices)                          |
+| -------------------------------------- | ---------------------------------------------- |
+| ![Heute](assets/screenshots/today.png) | ![Rechnungen](assets/screenshots/invoices.png) |
 
 | Günstigerprüfung (per-invoice verdict)                         | Verträge (contracts)                          |
 | -------------------------------------------------------------- | --------------------------------------------- |

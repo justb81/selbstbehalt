@@ -32,7 +32,7 @@ vi.mock('$app/state', () => ({
   },
 }));
 
-import Dashboard from './+page.svelte';
+import Today from './+page.svelte';
 import ErrorPage from './+error.svelte';
 import Layout from './+layout.svelte';
 import ContractDetail from './contracts/[id]/+page.svelte';
@@ -50,7 +50,7 @@ import Stats from './stats/+page.svelte';
 
 const pages: Array<{ name: string; Component: Component<Record<string, never>>; heading: string }> =
   [
-    { name: 'Dashboard', Component: Dashboard, heading: 'Dashboard' },
+    { name: 'Heute', Component: Today, heading: 'Heute zu tun' },
     { name: 'Personen', Component: Persons, heading: 'Personen' },
     { name: 'Neue Person', Component: NewPerson, heading: 'Neue Person' },
     { name: 'Personendetail', Component: PersonDetail, heading: 'Personendetail' },

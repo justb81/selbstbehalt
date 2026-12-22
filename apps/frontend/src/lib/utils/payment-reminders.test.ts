@@ -3,11 +3,7 @@
 import type { Invoice, PaymentStatus } from '@selbstbehalt/shared';
 import { describe, expect, it } from 'vitest';
 
-import {
-  classifyInvoiceDue,
-  summarizeDueInvoices,
-  upcomingReminderDate,
-} from './payment-reminders';
+import { classifyInvoiceDue, upcomingReminderDate } from './payment-reminders';
 
 const ASOF = '2026-06-10';
 const OPTIONS = { leadDays: 7, termDays: 30, asOf: ASOF };
@@ -140,60 +136,5 @@ describe('classifyInvoiceDue', () => {
         off,
       ).state,
     ).toBe('terminiert');
-  });
-});
-
-describe('summarizeDueInvoices', () => {
-  const invoices = [
-    invoice({ id: 'a', payment_due_date: '2026-06-08', provider_name: 'Dr. B' }),
-    invoice({ id: 'b', payment_due_date: '2026-06-01', provider_name: 'Dr. A' }),
-    invoice({ id: 'c', payment_due_date: '2026-06-12' }),
-    invoice({ id: 'd', payment_due_date: '2026-08-01' }),
-    invoice({
-      id: 'e',
-      payment_due_date: '2026-06-12',
-      payment: 'bezahlt',
-      paid_on: '2026-06-20',
-    }),
-    invoice({
-      id: 'f',
-      payment_due_date: '2026-06-30',
-      payment: 'bezahlt',
-      paid_on: '2026-06-05',
-    }),
-  ];
-
-  it('buckets invoices by what needs attention', () => {
-    const summary = summarizeDueInvoices(invoices, OPTIONS);
-    expect(summary.overdue.map((d) => d.invoice.id)).toEqual(['b', 'a']);
-    expect(summary.dueSoon.map((d) => d.invoice.id)).toEqual(['c']);
-    expect(summary.scheduledLate.map((d) => d.invoice.id)).toEqual(['e']);
-  });
-
-  it('sorts by Zahlungsziel, then provider', () => {
-    const sameDay = [
-      invoice({ id: 'y', payment_due_date: '2026-06-05', provider_name: 'Dr. Zweit' }),
-      invoice({ id: 'x', payment_due_date: '2026-06-05', provider_name: 'Dr. Erst' }),
-    ];
-    expect(summarizeDueInvoices(sameDay, OPTIONS).overdue.map((d) => d.invoice.id)).toEqual([
-      'x',
-      'y',
-    ]);
-  });
-
-  it('returns nothing when Fälligkeits-Hinweise are off', () => {
-    expect(summarizeDueInvoices(invoices, { ...OPTIONS, leadDays: null })).toEqual({
-      overdue: [],
-      dueSoon: [],
-      scheduledLate: [],
-    });
-  });
-
-  it('handles an empty list', () => {
-    expect(summarizeDueInvoices([], OPTIONS)).toEqual({
-      overdue: [],
-      dueSoon: [],
-      scheduledLate: [],
-    });
   });
 });

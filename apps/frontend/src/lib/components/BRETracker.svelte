@@ -3,9 +3,7 @@
 <!--
   BRETracker (docs/architecture.md §5.2, issue #21): shows the BRE ladder progress for
   one insured person — current streak, projected refund and the next milestone.
-  In compact mode an optional href turns the card into a navigation link. `bare`
-  renders just the streak/progress body with no card wrapper or name header — for
-  composing into `PersonStatusCard` (issue #261).
+  In compact mode an optional href turns the card into a navigation link.
 -->
 <script lang="ts">
   import {
@@ -22,12 +20,10 @@
   let {
     insuredPerson,
     compact = false,
-    bare = false,
     href = undefined,
   }: {
     insuredPerson: InsuredPerson;
     compact?: boolean;
-    bare?: boolean;
     href?: string;
   } = $props();
 
@@ -42,7 +38,7 @@
     return Math.min(100, Math.round((streakYears / target) * 100));
   });
 
-  // Short milestone hint for the compact/bare progress bar (issue #261) — the
+  // Short milestone hint for the compact progress bar (issue #261) — the
   // full variant already spells this out in its own line below the bar.
   const nextLevelHint = $derived(
     !bre
@@ -80,25 +76,6 @@
     aria-valuemin={0}
     aria-valuemax={nextLevel ? nextLevel.level.claim_free_years : streakYears}
   />
-{/snippet}
-
-{#snippet bareInner()}
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <span class="text-sm font-medium text-primary">
-      {streakYears} Jahr{streakYears === 1 ? '' : 'e'} leistungsfrei
-    </span>
-    {#if projectedBRE > 0}
-      <span class="text-sm font-medium text-green-600 dark:text-green-400">
-        BRE: {formatEur(projectedBRE)}
-      </span>
-    {/if}
-  </div>
-  {#if bre}
-    {@render progressBar()}
-    <span class="text-xs text-muted-foreground">{nextLevelHint}</span>
-  {:else}
-    <p class="m-0 text-sm text-muted-foreground italic">Keine BRE-Staffel konfiguriert.</p>
-  {/if}
 {/snippet}
 
 {#snippet inner()}
@@ -156,9 +133,7 @@
   {/if}
 {/snippet}
 
-{#if bare}
-  {@render bareInner()}
-{:else if href && compact}
+{#if href && compact}
   <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href is pre-resolved by caller -->
   <a {href} class={cardClass}>
     {@render inner()}

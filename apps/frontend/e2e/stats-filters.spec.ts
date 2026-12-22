@@ -34,7 +34,7 @@ test.describe('/stats filter state in the URL', () => {
   test('picking a year writes it back without a history entry', async ({ page }) => {
     // A second invoice year, so the year Select has something to switch *to* —
     // choosing the already-selected value is a Select no-op. Overridden here
-    // rather than in the shared fixture, whose single invoice the dashboard and
+    // rather than in the shared fixture, whose single invoice the start page and
     // archive specs count on.
     const priorYear = currentYear - 1;
     await page.route('**/api/invoices', (route) =>
@@ -54,7 +54,7 @@ test.describe('/stats filter state in the URL', () => {
         : route.fallback(),
     );
 
-    // Via the dashboard, so there is a previous page for `goBack` to land on.
+    // Via the start page, so there is a previous page for `goBack` to land on.
     await page.goto('/');
     await page.getByRole('link', { name: 'Auswertung' }).first().click();
     await expect(page.getByText(`Rechnungen ${currentYear}`)).toBeVisible();
@@ -69,6 +69,6 @@ test.describe('/stats filter state in the URL', () => {
     // Filterhistorie — der Filterwechsel hat keinen History-Eintrag erzeugt.
     await page.goBack();
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Heute zu tun' })).toBeVisible();
   });
 });

@@ -49,21 +49,33 @@ test.describe('Backend nicht erreichbar', () => {
     await expect(page.getByText('Selbstbehalt-Ausschöpfung')).toHaveCount(0);
   });
 
-  test('das Dashboard meldet den Ausfall statt eines leeren Zustands', async ({ page }) => {
+  test('die Startseite meldet den Ausfall statt eines leeren Zustands', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await abortApi(page);
 
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Heute zu tun' })).toBeVisible();
 
     // Globaler Hinweis (Toast) …
     await expect(page.getByText('Server nicht erreichbar')).toBeVisible();
-    // … und auf der Seite selbst statt einer Wand aus Nullen.
+    // … und auf der Seite selbst, statt zu behaupten, es gäbe nichts zu tun.
     await expect(page.getByText('Daten konnten nicht geladen werden')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Erneut versuchen' }).first()).toBeVisible();
-    await expect(page.getByText('Offene Rechnungen')).toHaveCount(0);
-    // Kein „alles in Ordnung, nur nichts da"-Eindruck.
+    await expect(page.getByText('Gerade ist nichts zu tun.')).toHaveCount(0);
     await expect(page.getByText('Noch keine Rechnungen erfasst')).toHaveCount(0);
+  });
+
+  test('ohne die versicherten Personen behält die Startseite ihre Aufgaben', async ({ page }) => {
+    await mockBackend(page, { populated: true });
+    await abortApi(page, '/api/insured');
+
+    await page.goto('/');
+    await expect(page.getByRole('link', { name: /^Prüfen: Praxis Dr\. med\./ })).toBeVisible();
+    // Unbekannt ist nicht „lohnt sich nicht" (issue #381).
+    await expect(
+      page.getByText(/Ob sich Einreichen lohnt, steht deshalb nicht hier/),
+    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Lohnt sich Einreichen/ })).toHaveCount(0);
   });
 
   test('ein offline-Gerät zeigt nur den Offline-Hinweis, nicht den Server-Hinweis', async ({

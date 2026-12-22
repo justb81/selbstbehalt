@@ -18,7 +18,7 @@
 
   // Daily-goal items flanking the center FAB.
   const leftItems = [
-    { href: '/', label: 'Dashboard', icon: HouseIcon },
+    { href: '/', label: 'Heute', icon: HouseIcon },
     { href: '/invoices', label: 'Rechnungen', icon: ReceiptIcon },
   ] as const;
 

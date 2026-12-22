@@ -105,8 +105,8 @@ test('Klärung: fragen, Antwort steht aus, korrigierte Rechnung ersetzt die bish
 
   // ── Auf der Startseite und in der gefilterten Liste sichtbar ──────────────
   await page.goto('/');
-  await page.getByRole('link', { name: '1 in Klärung →' }).click();
-  await expect(page).toHaveURL(/\/invoices\?clarification=/);
+  await expect(page.getByRole('link', { name: 'Eintragen: Praxis Dr. Nowak' })).toBeVisible();
+  await page.goto('/invoices?clarification=in_klärung');
   await page.getByRole('link', { name: 'Praxis Dr. Nowak' }).click();
 
   // ── Neue Rechnung aufnehmen: gleiche Rechnung, neuer Inhalt ───────────────
