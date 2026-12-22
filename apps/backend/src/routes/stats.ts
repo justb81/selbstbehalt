@@ -31,10 +31,11 @@ import {
   type ValidationFlagRollupGroup,
   type ValidationRollup,
   type YearStats,
+  uuid,
 } from '@selbstbehalt/shared';
 import { and, asc, eq, gte, isNotNull, lte, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { HTTPException } from 'hono/http-exception';
+import { z } from 'zod';
 
 import type { Database } from '../db/client.js';
 import {
@@ -45,7 +46,9 @@ import {
   invoices,
   submissions,
 } from '../db/schema.js';
+import { assertExists, findById, requireRow } from '../lib/db-helpers.js';
 import { loadInvoiceAmounts, TREATMENT_YEAR } from '../lib/invoice-amounts.js';
+import { pathParams, queryParams } from '../lib/validation.js';
 
 /**
  * Categorises a `flag_reason` string into a {@link ValidationFlagCategory} by
@@ -57,19 +60,19 @@ import { loadInvoiceAmounts, TREATMENT_YEAR } from '../lib/invoice-amounts.js';
  */
 const FLAG_CATEGORY_CASE = sql<ValidationFlagCategory>`
   case
-    when ${invoicePositions.flagReason} like '%Steigerungsfaktor%'
-      or ${invoicePositions.flagReason} like '%festem Gebührensatz%' then 'steigerungsfaktor'
-    when ${invoicePositions.flagReason} like '%nicht nebeneinander berechnungsfähig%' then 'ausschluss'
-    when ${invoicePositions.flagReason} like '%nur zusammen mit%' then 'erfordert'
-    when ${invoicePositions.flagReason} like '%Bestandteil der Leistung%' then 'bestandteil'
-    when ${invoicePositions.flagReason} like '%Höchstwert%' then 'hoechstwert'
-    when ${invoicePositions.flagReason} like '%ist höchstens%' then 'frequenz'
-    when ${invoicePositions.flagReason} like '%Mindestdauer%' then 'dauer'
-    when ${invoicePositions.flagReason} like '%Lebensjahr%'
-      or ${invoicePositions.flagReason} like '%Alter von%' then 'alter'
-    when ${invoicePositions.flagReason} like '%passt nicht zur Ziffer%' then 'betrag'
-    when ${invoicePositions.flagReason} like '%nicht bekannt%'
-      or ${invoicePositions.flagReason} like '%Ziffer erkannt%' then 'unbekannte_ziffer'
+    when ${invoicePositions.flag_reason} like '%Steigerungsfaktor%'
+      or ${invoicePositions.flag_reason} like '%festem Gebührensatz%' then 'steigerungsfaktor'
+    when ${invoicePositions.flag_reason} like '%nicht nebeneinander berechnungsfähig%' then 'ausschluss'
+    when ${invoicePositions.flag_reason} like '%nur zusammen mit%' then 'erfordert'
+    when ${invoicePositions.flag_reason} like '%Bestandteil der Leistung%' then 'bestandteil'
+    when ${invoicePositions.flag_reason} like '%Höchstwert%' then 'hoechstwert'
+    when ${invoicePositions.flag_reason} like '%ist höchstens%' then 'frequenz'
+    when ${invoicePositions.flag_reason} like '%Mindestdauer%' then 'dauer'
+    when ${invoicePositions.flag_reason} like '%Lebensjahr%'
+      or ${invoicePositions.flag_reason} like '%Alter von%' then 'alter'
+    when ${invoicePositions.flag_reason} like '%passt nicht zur Ziffer%' then 'betrag'
+    when ${invoicePositions.flag_reason} like '%nicht bekannt%'
+      or ${invoicePositions.flag_reason} like '%Ziffer erkannt%' then 'unbekannte_ziffer'
     else 'sonstiges'
   end
 `;
@@ -78,41 +81,39 @@ const FLAG_CATEGORY_CASE = sql<ValidationFlagCategory>`
 function reductionGroupColumn(groupBy: ReductionGroupBy) {
   switch (groupBy) {
     case 'tariff':
-      return insuredPersons.tariffName;
+      return insuredPersons.tariff_name;
     case 'provider_name':
-      return invoices.providerName;
+      return invoices.provider_name;
     case 'provider_type':
-      return invoices.providerType;
+      return invoices.provider_type;
     case 'goae_number':
-      return invoicePositions.goaeNumber;
+      return invoicePositions.goae_number;
   }
 }
 
-/** Parse and bounds-check the `:year` path param, throwing 400 on bad input. */
-function parseYear(raw: string): number {
-  const year = Number(raw);
-  if (!Number.isInteger(year) || year < 1900 || year > 2200) {
-    throw new HTTPException(400, { message: `Ungültiges Jahr: '${raw}' (erwartet JJJJ)` });
-  }
-  return year;
-}
+const yearParams = pathParams(z.object({ year: z.coerce.number().int().min(1900).max(2200) }));
+const insuredPersonParams = pathParams(z.object({ insuredPersonId: uuid }));
+const reductionsQuery = queryParams(z.object({ group_by: reductionGroupBySchema }));
 
 export function createStatsRoute(db: Database) {
   return new Hono()
-    .get('/year/:year', (c) => {
-      const year = parseYear(c.req.param('year'));
+    .get('/year/:year', yearParams, (c) => {
+      const { year } = c.req.valid('param');
       const yearStart = `${year}-01-01`;
       const yearEnd = `${year}-12-31`;
 
-      const inYear = and(gte(invoices.invoiceDate, yearStart), lte(invoices.invoiceDate, yearEnd));
+      const inYear = and(
+        gte(invoices.invoice_date, yearStart),
+        lte(invoices.invoice_date, yearEnd),
+      );
 
       // Invoices of the year, summed by invoice_date. COALESCE turns the empty
       // set (and NULL eligible_amount) into 0 instead of NULL.
       const invoiceAgg = db
         .select({
           count: sql<number>`count(*)`,
-          total: sql<number>`coalesce(sum(${invoices.totalAmount}), 0)`,
-          eligible: sql<number>`coalesce(sum(${invoices.eligibleAmount}), 0)`,
+          total: sql<number>`coalesce(sum(${invoices.total_amount}), 0)`,
+          eligible: sql<number>`coalesce(sum(${invoices.eligible_amount}), 0)`,
         })
         .from(invoices)
         .where(inYear)
@@ -129,15 +130,15 @@ export function createStatsRoute(db: Database) {
       // Refunds actually received in the year: what was paid out after the Selbstbehalt
       // on invoices whose submission has its refund_date in this year.
       const payout = db
-        .select({ id: submissions.invoiceId })
+        .select({ id: submissions.invoice_id })
         .from(submissions)
-        .where(and(gte(submissions.refundDate, yearStart), lte(submissions.refundDate, yearEnd)))
+        .where(and(gte(submissions.refund_date, yearStart), lte(submissions.refund_date, yearEnd)))
         .all()
         .reduce((sum, { id }) => sum + (amounts.get(id)?.payout ?? 0), 0);
 
       // Premium refund booked in the year across all insured persons.
       const breAgg = db
-        .select({ bre: sql<number>`coalesce(sum(${brePeriods.breAmount}), 0)` })
+        .select({ bre: sql<number>`coalesce(sum(${brePeriods.bre_amount}), 0)` })
         .from(brePeriods)
         .where(eq(brePeriods.year, year))
         .get();
@@ -153,45 +154,38 @@ export function createStatsRoute(db: Database) {
       };
       return c.json(body);
     })
-    .get('/bre/:insuredPersonId', (c) => {
-      const insuredPersonId = c.req.param('insuredPersonId');
-      const insured = db
-        .select()
-        .from(insuredPersons)
-        .where(eq(insuredPersons.id, insuredPersonId))
-        .get();
-      if (!insured) throw new HTTPException(404, { message: 'Versicherte Person nicht gefunden' });
+    .get('/bre/:insuredPersonId', insuredPersonParams, (c) => {
+      const { insuredPersonId } = c.req.valid('param');
+      const insured = requireRow(
+        () => findById(db, insuredPersons, insuredPersonId),
+        'Versicherte Person nicht gefunden',
+      );
 
       const rows = db
         .select()
         .from(brePeriods)
-        .where(eq(brePeriods.insuredPersonId, insuredPersonId))
+        .where(eq(brePeriods.insured_person_id, insuredPersonId))
         .orderBy(asc(brePeriods.year))
         .all();
 
       const years: BREHistoryYear[] = rows.map((row) => ({
         year: row.year,
-        streak_years: row.streakYears,
-        bre_amount: roundCents(row.breAmount),
+        streak_years: row.streak_years,
+        bre_amount: roundCents(row.bre_amount),
         // Project from the recorded streak via the shared helper (#17). Without a
         // bre_structure there is no ladder to project, so fall back to the stored
         // value (which is itself nullable).
-        projected_bre: insured.breStructure
-          ? projectedBREForStreak(insured.breStructure, insured.monthlyPremium, row.streakYears)
-          : (row.projectedBre ?? null),
+        projected_bre: insured.bre_structure
+          ? projectedBREForStreak(insured.bre_structure, insured.monthly_premium, row.streak_years)
+          : (row.projected_bre ?? null),
       }));
 
       const body: BREHistory = { insured_person_id: insuredPersonId, years };
       return c.json(body);
     })
-    .get('/positions/:insuredPersonId', (c) => {
-      const insuredPersonId = c.req.param('insuredPersonId');
-      const insured = db
-        .select({ id: insuredPersons.id })
-        .from(insuredPersons)
-        .where(eq(insuredPersons.id, insuredPersonId))
-        .get();
-      if (!insured) throw new HTTPException(404, { message: 'Versicherte Person nicht gefunden' });
+    .get('/positions/:insuredPersonId', insuredPersonParams, (c) => {
+      const { insuredPersonId } = c.req.valid('param');
+      assertExists(db, insuredPersons, insuredPersonId, 'Versicherte Person nicht gefunden');
 
       // §8.5.1 status rule: reimbursed (`submission = erstattet`) positions contribute
       // `refund_amount` (actual), all other reviewed positions contribute
@@ -200,16 +194,16 @@ export function createStatsRoute(db: Database) {
       const rows = db
         .select({
           year: TREATMENT_YEAR,
-          charged: sql<number>`coalesce(sum(${invoicePositions.chargedAmount}), 0)`,
-          eligible: sql<number>`coalesce(sum(case when ${invoiceCurrentStatus.submission} != 'erstattet' then ${invoicePositions.eligibleAmount} else 0 end), 0)`,
-          refund: sql<number>`coalesce(sum(case when ${invoiceCurrentStatus.submission} = 'erstattet' then ${invoicePositions.refundAmount} else 0 end), 0)`,
+          charged: sql<number>`coalesce(sum(${invoicePositions.charged_amount}), 0)`,
+          eligible: sql<number>`coalesce(sum(case when ${invoiceCurrentStatus.submission} != 'erstattet' then ${invoicePositions.eligible_amount} else 0 end), 0)`,
+          refund: sql<number>`coalesce(sum(case when ${invoiceCurrentStatus.submission} = 'erstattet' then ${invoicePositions.refund_amount} else 0 end), 0)`,
         })
         .from(invoicePositions)
-        .innerJoin(invoices, eq(invoices.id, invoicePositions.invoiceId))
-        .innerJoin(invoiceCurrentStatus, eq(invoiceCurrentStatus.invoiceId, invoices.id))
+        .innerJoin(invoices, eq(invoices.id, invoicePositions.invoice_id))
+        .innerJoin(invoiceCurrentStatus, eq(invoiceCurrentStatus.invoice_id, invoices.id))
         .where(
           and(
-            eq(invoices.insuredPersonId, insuredPersonId),
+            eq(invoices.insured_person_id, insuredPersonId),
             ne(invoiceCurrentStatus.review, 'neu'),
           ),
         )
@@ -227,14 +221,8 @@ export function createStatsRoute(db: Database) {
       const body: PositionYearRollup = { insured_person_id: insuredPersonId, years };
       return c.json(body);
     })
-    .get('/reductions', (c) => {
-      const parsed = reductionGroupBySchema.safeParse(c.req.query('group_by'));
-      if (!parsed.success) {
-        throw new HTTPException(400, {
-          message: `Ungültige group_by-Dimension: '${c.req.query('group_by') ?? ''}' (erwartet tariff/provider_name/provider_type/goae_number)`,
-        });
-      }
-      const groupBy = parsed.data;
+    .get('/reductions', reductionsQuery, (c) => {
+      const { group_by: groupBy } = c.req.valid('query');
       const groupColumn = reductionGroupColumn(groupBy);
 
       // Only `erstattet` positions have a meaningful eligible-vs-refund gap.
@@ -243,17 +231,17 @@ export function createStatsRoute(db: Database) {
       const rows = db
         .select({
           group: groupColumn,
-          eligible: sql<number>`coalesce(sum(case when ${invoicePositions.refundAmount} is not null then coalesce(${invoicePositions.eligibleAmount}, 0) else 0 end), 0)`,
-          refund: sql<number>`coalesce(sum(case when ${invoicePositions.refundAmount} is not null then ${invoicePositions.refundAmount} else 0 end), 0)`,
-          reduction: sql<number>`coalesce(sum(case when ${invoicePositions.refundAmount} is not null then max(0, coalesce(${invoicePositions.eligibleAmount}, 0) - ${invoicePositions.refundAmount}) else 0 end), 0)`,
-          rejectionCount: sql<number>`coalesce(sum(case when ${invoicePositions.refundAmount} = 0 and coalesce(${invoicePositions.eligibleAmount}, 0) > 0 then 1 else 0 end), 0)`,
-          rejectionAmount: sql<number>`coalesce(sum(case when ${invoicePositions.refundAmount} = 0 and coalesce(${invoicePositions.eligibleAmount}, 0) > 0 then ${invoicePositions.eligibleAmount} else 0 end), 0)`,
-          openCount: sql<number>`coalesce(sum(case when ${invoicePositions.refundAmount} is null then 1 else 0 end), 0)`,
+          eligible: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} is not null then coalesce(${invoicePositions.eligible_amount}, 0) else 0 end), 0)`,
+          refund: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} is not null then ${invoicePositions.refund_amount} else 0 end), 0)`,
+          reduction: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} is not null then max(0, coalesce(${invoicePositions.eligible_amount}, 0) - ${invoicePositions.refund_amount}) else 0 end), 0)`,
+          rejectionCount: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} = 0 and coalesce(${invoicePositions.eligible_amount}, 0) > 0 then 1 else 0 end), 0)`,
+          rejectionAmount: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} = 0 and coalesce(${invoicePositions.eligible_amount}, 0) > 0 then ${invoicePositions.eligible_amount} else 0 end), 0)`,
+          openCount: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} is null then 1 else 0 end), 0)`,
         })
         .from(invoicePositions)
-        .innerJoin(invoices, eq(invoices.id, invoicePositions.invoiceId))
-        .innerJoin(invoiceCurrentStatus, eq(invoiceCurrentStatus.invoiceId, invoices.id))
-        .innerJoin(insuredPersons, eq(insuredPersons.id, invoices.insuredPersonId))
+        .innerJoin(invoices, eq(invoices.id, invoicePositions.invoice_id))
+        .innerJoin(invoiceCurrentStatus, eq(invoiceCurrentStatus.invoice_id, invoices.id))
+        .innerJoin(insuredPersons, eq(insuredPersons.id, invoices.insured_person_id))
         .where(eq(invoiceCurrentStatus.submission, 'erstattet'))
         .groupBy(groupColumn)
         .all();
@@ -276,10 +264,10 @@ export function createStatsRoute(db: Database) {
         .select({
           category: FLAG_CATEGORY_CASE,
           count: sql<number>`count(*)`,
-          charged: sql<number>`coalesce(sum(${invoicePositions.chargedAmount}), 0)`,
+          charged: sql<number>`coalesce(sum(${invoicePositions.charged_amount}), 0)`,
         })
         .from(invoicePositions)
-        .where(eq(invoicePositions.isValid, false))
+        .where(eq(invoicePositions.is_valid, false))
         .groupBy(FLAG_CATEGORY_CASE)
         .all();
 
@@ -294,15 +282,15 @@ export function createStatsRoute(db: Database) {
       // outliers against the whole category's spread).
       const multiplierRows = db
         .select({
-          category: invoicePositions.goaeCategory,
+          category: invoicePositions.goae_category,
           count: sql<number>`count(*)`,
           avg: sql<number>`avg(${invoicePositions.multiplier})`,
           min: sql<number>`min(${invoicePositions.multiplier})`,
           max: sql<number>`max(${invoicePositions.multiplier})`,
         })
         .from(invoicePositions)
-        .where(isNotNull(invoicePositions.goaeCategory))
-        .groupBy(invoicePositions.goaeCategory)
+        .where(isNotNull(invoicePositions.goae_category))
+        .groupBy(invoicePositions.goae_category)
         .all();
 
       const multiplier_distribution: MultiplierDistribution[] = multiplierRows.flatMap((row) =>
@@ -312,7 +300,7 @@ export function createStatsRoute(db: Database) {
               {
                 goae_category: row.category,
                 count: row.count,
-                avg_multiplier: Math.round(row.avg * 100) / 100,
+                avg_multiplier: roundCents(row.avg),
                 min_multiplier: row.min,
                 max_multiplier: row.max,
               },

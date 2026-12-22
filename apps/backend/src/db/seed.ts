@@ -25,6 +25,7 @@ import {
   invoiceStatusEvents,
   invoices,
   persons,
+  schema,
   submissions,
 } from './schema.js';
 
@@ -32,37 +33,31 @@ import {
 export function seed(handle: DbHandle): void {
   const { db } = handle;
 
-  // Clear in FK-safe order (children first). Status events cascade from invoices
-  // but deleting them explicitly keeps the intention readable.
-  db.delete(submissions).run();
-  db.delete(invoiceStatusEvents).run();
-  db.delete(invoicePositions).run();
-  db.delete(invoices).run();
-  db.delete(brePeriods).run();
-  db.delete(insuredPersons).run();
-  db.delete(contracts).run();
-  db.delete(persons).run();
+  // Clear in FK-safe order: `schema` lists parents before children.
+  for (const table of Object.values(schema).reverse()) {
+    db.delete(table).run();
+  }
 
   // Versicherungsnehmer (policyholder) plus a covered family member.
   const person = db
     .insert(persons)
-    .values({ name: 'Erika Mustermann', birthDate: '1985-03-12' })
+    .values({ name: 'Erika Mustermann', birth_date: '1985-03-12' })
     .returning()
     .get();
   const child = db
     .insert(persons)
-    .values({ name: 'Lena Mustermann', birthDate: '2015-09-04' })
+    .values({ name: 'Lena Mustermann', birth_date: '2015-09-04' })
     .returning()
     .get();
 
   const contract = db
     .insert(contracts)
     .values({
-      policyholderId: person.id,
-      insurerName: 'DKV',
-      contractNumber: 'KV-12345678',
+      policyholder_id: person.id,
+      insurer_name: 'DKV',
+      contract_number: 'KV-12345678',
       type: 'vollversicherung',
-      startDate: '2024-01-01',
+      start_date: '2024-01-01',
     })
     .returning()
     .get();
@@ -71,14 +66,14 @@ export function seed(handle: DbHandle): void {
   const insured = db
     .insert(insuredPersons)
     .values({
-      contractId: contract.id,
-      personId: person.id,
+      contract_id: contract.id,
+      person_id: person.id,
       kvnr: 'A123456780',
-      tariffName: 'KomfortSelect',
-      monthlyPremium: 452.3,
-      selfRetention: 600,
-      startDate: '2024-01-01',
-      breStructure: {
+      tariff_name: 'KomfortSelect',
+      monthly_premium: 452.3,
+      self_retention: 600,
+      start_date: '2024-01-01',
+      bre_structure: {
         type: 'staffel',
         levels: [
           { claim_free_years: 1, bre_years: 1, pct_of_premium: 100 },
@@ -87,7 +82,7 @@ export function seed(handle: DbHandle): void {
         ],
         current_streak_start: '2025-07-01',
       },
-      includedBenefits: {
+      included_benefits: {
         benefits: [
           { category: 'ambulant', tiers: [{ up_to: null, pct: 100 }] },
           { category: 'stationaer', tiers: [{ up_to: null, pct: 100 }] },
@@ -102,14 +97,14 @@ export function seed(handle: DbHandle): void {
   // A second insured person (child) on the same contract, own KVNR and tariff.
   db.insert(insuredPersons)
     .values({
-      contractId: contract.id,
-      personId: child.id,
+      contract_id: contract.id,
+      person_id: child.id,
       kvnr: 'A123456781',
-      tariffName: 'KinderSelect',
-      monthlyPremium: 168.5,
-      selfRetention: 0,
-      startDate: '2024-01-01',
-      includedBenefits: {
+      tariff_name: 'KinderSelect',
+      monthly_premium: 168.5,
+      self_retention: 0,
+      start_date: '2024-01-01',
+      included_benefits: {
         benefits: [
           { category: 'ambulant', tiers: [{ up_to: null, pct: 100 }] },
           { category: 'stationaer', tiers: [{ up_to: null, pct: 100 }] },
@@ -126,15 +121,15 @@ export function seed(handle: DbHandle): void {
   const invoice1 = db
     .insert(invoices)
     .values({
-      insuredPersonId: insured.id,
-      invoiceDate: '2026-06-01',
+      insured_person_id: insured.id,
+      invoice_date: '2026-06-01',
       // Zahlungsziel laut Rechnung ("zahlbar innerhalb 14 Tagen") statt der 30-Tage-Regel.
-      paymentDueDate: '2026-06-15',
-      invoiceNumber: 'R-2026-0042',
-      providerName: 'Dr. med. Müller',
-      providerType: 'arzt',
-      totalAmount: 131.01,
-      eligibleAmount: 60.62,
+      payment_due_date: '2026-06-15',
+      invoice_number: 'R-2026-0042',
+      provider_name: 'Dr. med. Müller',
+      provider_type: 'arzt',
+      total_amount: 131.01,
+      eligible_amount: 60.62,
     })
     .returning()
     .get();
@@ -142,52 +137,52 @@ export function seed(handle: DbHandle): void {
   db.insert(invoicePositions)
     .values([
       {
-        invoiceId: invoice1.id,
-        goaeNumber: '0001',
-        goaeCategory: 'GOÄ',
+        invoice_id: invoice1.id,
+        goae_number: '0001',
+        goae_category: 'GOÄ',
         description: 'Beratung, auch mittels Fernsprecher',
         multiplier: 2.3,
-        baseAmount: 4.66,
-        chargedAmount: 10.72,
-        treatmentDate: '2026-06-01',
-        eligibleAmount: 10.72,
-        isValid: true,
+        base_amount: 4.66,
+        charged_amount: 10.72,
+        treatment_date: '2026-06-01',
+        eligible_amount: 10.72,
+        is_valid: true,
       },
       {
-        invoiceId: invoice1.id,
-        goaeNumber: '0340',
-        goaeCategory: 'GOÄ',
+        invoice_id: invoice1.id,
+        goae_number: '0340',
+        goae_category: 'GOÄ',
         description: 'Erörterung (mind. 20 Min.)',
         multiplier: 3.5,
-        baseAmount: 20.11,
-        chargedAmount: 70.39,
-        treatmentDate: '2026-06-01',
-        eligibleAmount: null, // nicht erstattungsfähig (Steigerungsfaktor überschritten)
-        isValid: false,
-        flagReason: 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).',
+        base_amount: 20.11,
+        charged_amount: 70.39,
+        treatment_date: '2026-06-01',
+        eligible_amount: null, // nicht erstattungsfähig (Steigerungsfaktor überschritten)
+        is_valid: false,
+        flag_reason: 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).',
       },
       {
         // Arznei-/Hilfsmittel per Rezept: keine Ziffer, Faktor fix 1, Betrag = Anzahl × Basis.
-        invoiceId: invoice1.id,
-        goaeNumber: '',
-        goaeCategory: 'Arznei-/Hilfsmittel',
+        invoice_id: invoice1.id,
+        goae_number: '',
+        goae_category: 'Arznei-/Hilfsmittel',
         description: 'Orthopädische Einlagen (Sanitätshaus)',
         quantity: 2,
         multiplier: 1,
-        baseAmount: 24.95,
-        chargedAmount: 49.9,
-        treatmentDate: '2026-06-01',
-        eligibleAmount: 49.9, // pauschal 100 % (§8.4)
-        isValid: true,
+        base_amount: 24.95,
+        charged_amount: 49.9,
+        treatment_date: '2026-06-01',
+        eligible_amount: 49.9, // pauschal 100 % (§8.4)
+        is_valid: true,
       },
     ])
     .run();
 
   db.insert(invoiceStatusEvents)
     .values([
-      { invoiceId: invoice1.id, track: 'review', status: 'neu' },
+      { invoice_id: invoice1.id, track: 'review', status: 'neu' },
       {
-        invoiceId: invoice1.id,
+        invoice_id: invoice1.id,
         track: 'review',
         status: 'geprüft',
         note: 'GOÄ-Prüfung abgeschlossen',
@@ -202,14 +197,14 @@ export function seed(handle: DbHandle): void {
   const invoice2 = db
     .insert(invoices)
     .values({
-      insuredPersonId: insured.id,
-      invoiceDate: '2025-11-15',
-      paymentDueDate: '2025-12-15',
-      invoiceNumber: 'R-2025-0089',
-      providerName: 'Zahnarztpraxis Dr. Weber',
-      providerType: 'zahnarzt',
-      totalAmount: 620.0,
-      eligibleAmount: 536.92,
+      insured_person_id: insured.id,
+      invoice_date: '2025-11-15',
+      payment_due_date: '2025-12-15',
+      invoice_number: 'R-2025-0089',
+      provider_name: 'Zahnarztpraxis Dr. Weber',
+      provider_type: 'zahnarzt',
+      total_amount: 620.0,
+      eligible_amount: 536.92,
     })
     .returning()
     .get();
@@ -217,63 +212,63 @@ export function seed(handle: DbHandle): void {
   db.insert(invoicePositions)
     .values([
       {
-        invoiceId: invoice2.id,
-        goaeNumber: '0040',
-        goaeCategory: 'GOZ',
+        invoice_id: invoice2.id,
+        goae_number: '0040',
+        goae_category: 'GOZ',
         description: 'Befundaufnahme und Beratung',
         multiplier: 2.3,
-        baseAmount: 17.79,
-        chargedAmount: 40.92,
-        treatmentDate: '2024-12-10', // ← Leistungsjahr 2024
-        eligibleAmount: 40.92,
-        refundAmount: 40.92,
-        isValid: true,
+        base_amount: 17.79,
+        charged_amount: 40.92,
+        treatment_date: '2024-12-10', // ← Leistungsjahr 2024
+        eligible_amount: 40.92,
+        refund_amount: 40.92,
+        is_valid: true,
       },
       {
-        invoiceId: invoice2.id,
-        goaeNumber: '2060',
-        goaeCategory: 'GOZ',
+        invoice_id: invoice2.id,
+        goae_number: '2060',
+        goae_category: 'GOZ',
         description: 'Versorgung eines Zahnes mit einer Vollkrone',
         multiplier: 3.5,
-        baseAmount: 159.67,
-        chargedAmount: 579.08,
-        treatmentDate: '2025-10-22', // ← Leistungsjahr 2025
-        eligibleAmount: 496.0,
-        refundAmount: 396.8, // 80 % der erstattungsfähigen Menge (Zahnersatz-Tarif)
-        isValid: true,
+        base_amount: 159.67,
+        charged_amount: 579.08,
+        treatment_date: '2025-10-22', // ← Leistungsjahr 2025
+        eligible_amount: 496.0,
+        refund_amount: 396.8, // 80 % der erstattungsfähigen Menge (Zahnersatz-Tarif)
+        is_valid: true,
       },
     ])
     .run();
 
   db.insert(submissions)
     .values({
-      invoiceId: invoice2.id,
-      submittedVia: 'app',
-      expectedRefund: 536.92,
-      submittedAt: '2025-11-20T10:00:00.000Z',
-      refundDate: '2025-12-05',
+      invoice_id: invoice2.id,
+      submitted_via: 'app',
+      expected_refund: 536.92,
+      submitted_at: '2025-11-20T10:00:00.000Z',
+      refund_date: '2025-12-05',
     })
     .run();
 
   db.insert(invoiceStatusEvents)
     .values([
-      { invoiceId: invoice2.id, track: 'review', status: 'neu' },
-      { invoiceId: invoice2.id, track: 'review', status: 'geprüft' },
+      { invoice_id: invoice2.id, track: 'review', status: 'neu' },
+      { invoice_id: invoice2.id, track: 'review', status: 'geprüft' },
       {
-        invoiceId: invoice2.id,
+        invoice_id: invoice2.id,
         track: 'payment',
         status: 'bezahlt',
-        changedAt: '2025-11-25T00:00:00.000Z',
+        changed_at: '2025-11-25T00:00:00.000Z',
         note: 'Eigenanteil überwiesen',
       },
       {
-        invoiceId: invoice2.id,
+        invoice_id: invoice2.id,
         track: 'submission',
         status: 'eingereicht',
         note: 'Per App eingereicht',
       },
       {
-        invoiceId: invoice2.id,
+        invoice_id: invoice2.id,
         track: 'submission',
         status: 'erstattet',
         note: 'Erstattung eingegangen am 05.12.2025',
@@ -283,11 +278,11 @@ export function seed(handle: DbHandle): void {
 
   db.insert(brePeriods)
     .values({
-      insuredPersonId: insured.id,
+      insured_person_id: insured.id,
       year: 2026,
-      streakYears: 0,
-      breAmount: 0,
-      projectedBre: 452.3,
+      streak_years: 0,
+      bre_amount: 0,
+      projected_bre: 452.3,
     })
     .run();
 }

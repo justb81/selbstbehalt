@@ -533,6 +533,9 @@ GET    /api/export/db                 → SQLite-Datenbank-Download (für Backup
 POST   /api/import/db?confirm=true    → Datenbank-Wiederherstellung (roher Binär-Body, kein Formular — §7.3)
 ```
 
+IDs im Pfad (`:id`, `:insuredPersonId`) sind UUIDs: ein anderer Wert wird mit **400** abgewiesen,
+**404** heißt, dass es zu einer gültigen UUID keine Zeile gibt.
+
 Die Lese-Antworten der `insured`-Routen (`GET /api/insured`,
 `GET /api/contracts/:id/insured`, `GET /api/insured/:id` sowie die Rückgaben von `POST`/`PUT`)
 tragen zusätzlich zu den Spalten aus
@@ -580,7 +583,7 @@ Authentifizierung und Zugangsschutz sind Betriebsthemen und stehen in Kapitel 7.
 Zod-Schema mit daraus abgeleiteten Typen, dazu die gemeinsamen Enums und die
 Domänen-Helfer, die Frontend und Backend gleich benutzen müssen — BRE-Staffel
 (`utils/bre.ts`), Leistungsbereich (`utils/benefit-category.ts`), Zahlungsziel
-(`utils/payment-due.ts`) und die Statusableitung (`deriveInvoiceStatus`).
+(`utils/payment-due.ts`).
 
 #### Entitäts-Übersicht
 
@@ -858,8 +861,8 @@ solange die Rechnung nichts anderes nennt. Nennt sie ein eigenes Ziel, gilt dies
 
 Der Lebenszyklus wird nicht als *ein* linearer Status geführt, sondern als **vier unabhängige
 Tracks**, weil Rückfrage bei der Praxis, Bezahlung an den Arzt und Einreichung beim Versicherer real
-**parallel** laufen (die Erstattung trifft meist *vor* der Zahlung ein). Der aktuelle Zustand je Track wird aus dem
-Event-Log `invoice_status_events` **abgeleitet** (jüngstes Event je Track, `deriveInvoiceStatus` /
+**parallel** laufen (die Erstattung trifft meist *vor* der Zahlung ein). Der aktuelle Zustand je Track
+wird aus dem Event-Log `invoice_status_events` **abgeleitet** (jüngstes Event je Track,
 View `invoice_current_status`) — es gibt **keine** denormalisierte `status`-Spalte.
 
 ```
@@ -1207,7 +1210,7 @@ Videoframes abgegriffen und der schärfste behalten.
 
 Der Zustand einer Rechnung ist **abgeleitet**, nicht gespeichert: jeder Schritt
 schreibt ein Ereignis nach `invoice_status_events`, der aktuelle Zustand je Track
-ist das jüngste Ereignis dieses Tracks (`deriveInvoiceStatus` bzw. die View
+ist das jüngste Ereignis dieses Tracks (View
 `invoice_current_status`). Es gibt keine `status`-Spalte. Die Tabellenform und die
 vollständigen Regeln stehen in Kapitel 5.5; hier der Ablauf:
 
@@ -2415,7 +2418,7 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **Fester Gebührensatz** | Ziffern, die nicht gesteigert werden dürfen — der Faktor muss exakt dem vorgegebenen Satz entsprechen | Constraint-Typ `fixedFactor` in der Gebührentabelle ([`data-format.md`](./data-format.md)) |
 | **Regelverstoß / Beanstandung** | eine Position, die eine Regel der Gebührenordnung verletzt: Faktor, Betrag, Ausschluss, fehlende Basisleistung, Höchstwert, Häufigkeit, Dauer, Alter. Wird angezeigt, nie stillschweigend korrigiert | `invoice_positions.is_valid = false`, `flag_reason` |
 | **Klärung** (`clarification`) | die Rückfrage bei der Praxis zu beanstandeten Positionen — außerhalb des Systems gestellt. „In Klärung" heißt, die Antwort steht noch aus; „strittig", die Praxis ändert nichts | `POST /api/invoices/:id/clarification`, `status.asked_on`, Kapitel 6.2 |
-| **Track** | eine der vier unabhängigen Zustandsachsen einer Rechnung: `review` (neu/geprüft), `clarification` (keine Rückfrage/in Klärung/geklärt/strittig), `payment` (offen/bezahlt), `submission` (nicht eingereicht/eingereicht/erstattet). Es gibt keine Status-Spalte, der Zustand ist abgeleitet | `invoice_status_events.track`, `deriveInvoiceStatus`, Kapitel 6.2 |
+| **Track** | eine der vier unabhängigen Zustandsachsen einer Rechnung: `review` (neu/geprüft), `clarification` (keine Rückfrage/in Klärung/geklärt/strittig), `payment` (offen/bezahlt), `submission` (nicht eingereicht/eingereicht/erstattet). Es gibt keine Status-Spalte, der Zustand ist abgeleitet | `invoice_status_events.track`, View `invoice_current_status`, Kapitel 6.2 |
 | **Einreichung** | die Übergabe einer Rechnung an den Versicherer — außerhalb des Systems (Post, Portal, App). Im Modell ein Übergang des Submission-Tracks plus Kanal und Datum | `submissions`, `POST /api/invoices/:id/submit` |
 | **Erstattung** (`refund_amount`) | der vom Versicherer anerkannte Betrag je Position, vor Abzug des Selbstbehalts; `0` heißt abgelehnt. Ersetzt ab `submission = erstattet` die Schätzung `eligible_amount` in `R_Y` | `invoice_positions.refund_amount`, `PUT /api/invoices/:id/refund` |
 | **Selbst getragener Anteil** (`self_paid_amount`) | Rechnungssumme abzüglich der Auszahlung nach Selbstbehalt — was der Nutzer am Ende bezahlt; serverseitig beim Lesen abgeleitet | `loadInvoiceAmounts`, Kapitel 8.5.1 |

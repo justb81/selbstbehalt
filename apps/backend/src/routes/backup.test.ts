@@ -60,31 +60,31 @@ function seedChain(handle: DbHandle, insurer: string): string {
   const contractId = db
     .insert(contracts)
     .values({
-      policyholderId: personId,
-      insurerName: insurer,
+      policyholder_id: personId,
+      insurer_name: insurer,
       type: 'vollversicherung',
-      startDate: '2024-01-01',
+      start_date: '2024-01-01',
     })
     .returning()
     .get().id;
   const insuredPersonId = db
     .insert(insuredPersons)
-    .values({ contractId, personId, monthlyPremium: 200 })
+    .values({ contract_id: contractId, person_id: personId, monthly_premium: 200 })
     .returning()
     .get().id;
   const invoiceId = db
     .insert(invoices)
     .values({
-      insuredPersonId,
-      invoiceDate: '2026-06-01',
-      providerName: 'Dr. Müller',
-      totalAmount: 85,
-      eligibleAmount: 62.5,
+      insured_person_id: insuredPersonId,
+      invoice_date: '2026-06-01',
+      provider_name: 'Dr. Müller',
+      total_amount: 85,
+      eligible_amount: 62.5,
     })
     .returning()
     .get().id;
   db.insert(invoiceStatusEvents)
-    .values({ invoiceId, track: 'review', status: 'neu', note: 'angelegt' })
+    .values({ invoice_id: invoiceId, track: 'review', status: 'neu', note: 'angelegt' })
     .run();
   return contractId;
 }

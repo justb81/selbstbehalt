@@ -32,13 +32,14 @@ function setStatus(
   status: 'geprüft' | 'bezahlt' | 'eingereicht' | 'erstattet',
 ) {
   const events: (typeof invoiceStatusEvents.$inferInsert)[] = [
-    { invoiceId, track: 'review', status: 'geprüft' },
+    { invoice_id: invoiceId, track: 'review', status: 'geprüft' },
   ];
   if (status === 'bezahlt' || status === 'eingereicht' || status === 'erstattet')
-    events.push({ invoiceId, track: 'payment', status: 'bezahlt' });
+    events.push({ invoice_id: invoiceId, track: 'payment', status: 'bezahlt' });
   if (status === 'eingereicht' || status === 'erstattet')
-    events.push({ invoiceId, track: 'submission', status: 'eingereicht' });
-  if (status === 'erstattet') events.push({ invoiceId, track: 'submission', status: 'erstattet' });
+    events.push({ invoice_id: invoiceId, track: 'submission', status: 'eingereicht' });
+  if (status === 'erstattet')
+    events.push({ invoice_id: invoiceId, track: 'submission', status: 'erstattet' });
   db.insert(invoiceStatusEvents).values(events).run();
 }
 
@@ -67,16 +68,21 @@ beforeEach(() => {
   const contractId = db
     .insert(contracts)
     .values({
-      policyholderId: personId,
-      insurerName: 'DKV',
+      policyholder_id: personId,
+      insurer_name: 'DKV',
       type: 'vollversicherung',
-      startDate: '2024-01-01',
+      start_date: '2024-01-01',
     })
     .returning()
     .get().id;
   insuredPersonId = db
     .insert(insuredPersons)
-    .values({ contractId, personId, monthlyPremium: 200, breStructure: ladder })
+    .values({
+      contract_id: contractId,
+      person_id: personId,
+      monthly_premium: 200,
+      bre_structure: ladder,
+    })
     .returning()
     .get().id;
 
@@ -84,42 +90,42 @@ beforeEach(() => {
   const inv2025a = db
     .insert(invoices)
     .values({
-      insuredPersonId,
-      invoiceDate: '2025-03-01',
-      providerName: 'Dr. A',
-      totalAmount: 100,
-      eligibleAmount: 80,
+      insured_person_id: insuredPersonId,
+      invoice_date: '2025-03-01',
+      provider_name: 'Dr. A',
+      total_amount: 100,
+      eligible_amount: 80,
     })
     .returning()
     .get();
   setStatus(db, inv2025a.id, 'erstattet');
   db.insert(invoices)
     .values({
-      insuredPersonId,
-      invoiceDate: '2025-07-01',
-      providerName: 'Dr. B',
-      totalAmount: 200,
-      eligibleAmount: 150,
+      insured_person_id: insuredPersonId,
+      invoice_date: '2025-07-01',
+      provider_name: 'Dr. B',
+      total_amount: 200,
+      eligible_amount: 150,
     })
     .run();
   const inv2026c = db
     .insert(invoices)
     .values({
-      insuredPersonId,
-      invoiceDate: '2026-02-01',
-      providerName: 'Dr. C',
-      totalAmount: 300,
-      eligibleAmount: 250,
+      insured_person_id: insuredPersonId,
+      invoice_date: '2026-02-01',
+      provider_name: 'Dr. C',
+      total_amount: 300,
+      eligible_amount: 250,
     })
     .returning()
     .get();
   setStatus(db, inv2026c.id, 'erstattet');
   db.insert(invoices)
     .values({
-      insuredPersonId,
-      invoiceDate: '2026-09-01',
-      providerName: 'Dr. D',
-      totalAmount: 120,
+      insured_person_id: insuredPersonId,
+      invoice_date: '2026-09-01',
+      provider_name: 'Dr. D',
+      total_amount: 120,
       // eligibleAmount omitted (NULL) — must COALESCE to 0 in the sum.
     })
     .run();
@@ -127,37 +133,37 @@ beforeEach(() => {
   // Positions with per-position refund amounts (source of truth).
   db.insert(invoicePositions)
     .values({
-      invoiceId: inv2025a.id,
-      goaeNumber: '0001',
-      treatmentDate: '2025-03-01',
+      invoice_id: inv2025a.id,
+      goae_number: '0001',
+      treatment_date: '2025-03-01',
       multiplier: 1,
-      baseAmount: 100,
-      chargedAmount: 100,
-      refundAmount: 80,
+      base_amount: 100,
+      charged_amount: 100,
+      refund_amount: 80,
     })
     .run();
   db.insert(invoicePositions)
     .values({
-      invoiceId: inv2026c.id,
-      goaeNumber: '0001',
-      treatmentDate: '2026-02-01',
+      invoice_id: inv2026c.id,
+      goae_number: '0001',
+      treatment_date: '2026-02-01',
       multiplier: 1,
-      baseAmount: 300,
-      chargedAmount: 300,
-      refundAmount: 250,
+      base_amount: 300,
+      charged_amount: 300,
+      refund_amount: 250,
     })
     .run();
 
   // Submissions carry the refund_date; per-position refund_amount is the source of truth.
-  db.insert(submissions).values({ invoiceId: inv2025a.id, refundDate: '2025-04-01' }).run();
-  db.insert(submissions).values({ invoiceId: inv2026c.id, refundDate: '2026-03-15' }).run();
+  db.insert(submissions).values({ invoice_id: inv2025a.id, refund_date: '2025-04-01' }).run();
+  db.insert(submissions).values({ invoice_id: inv2026c.id, refund_date: '2026-03-15' }).run();
 
   // BRE ladder progression across three years.
   db.insert(brePeriods)
     .values([
-      { insuredPersonId, year: 2024, streakYears: 0, breAmount: 0 },
-      { insuredPersonId, year: 2025, streakYears: 1, breAmount: 200 },
-      { insuredPersonId, year: 2026, streakYears: 2, breAmount: 400 },
+      { insured_person_id: insuredPersonId, year: 2024, streak_years: 0, bre_amount: 0 },
+      { insured_person_id: insuredPersonId, year: 2025, streak_years: 1, bre_amount: 200 },
+      { insured_person_id: insuredPersonId, year: 2026, streak_years: 2, bre_amount: 400 },
     ])
     .run();
 });
@@ -195,7 +201,7 @@ describe('GET /api/stats/year/:year', () => {
   });
 
   it('counts as refund only what was paid out after the Selbstbehalt', async () => {
-    handle.db.update(insuredPersons).set({ selfRetention: 100 }).run();
+    handle.db.update(insuredPersons).set({ self_retention: 100 }).run();
 
     // 2025: anerkannt 80 € < 100 € Selbstbehalt — nothing was transferred.
     expect(await (await app.request('/api/stats/year/2025')).json()).toMatchObject({
@@ -241,16 +247,16 @@ describe('GET /api/stats/bre/:insuredPersonId', () => {
     const contractId = db
       .insert(contracts)
       .values({
-        policyholderId: personId,
-        insurerName,
+        policyholder_id: personId,
+        insurer_name: insurerName,
         type: 'zusatztarif',
-        startDate: '2024-01-01',
+        start_date: '2024-01-01',
       })
       .returning()
       .get().id;
     return db
       .insert(insuredPersons)
-      .values({ contractId, personId, ...values })
+      .values({ contract_id: contractId, person_id: personId, ...values })
       .returning()
       .get().id;
   }
@@ -273,11 +279,17 @@ describe('GET /api/stats/bre/:insuredPersonId', () => {
 
   it('falls back to the stored projection when the insured person has no bre_structure', async () => {
     const db = handle.db;
-    const bareId = makeInsured(db, 'Max', 'Allianz', { monthlyPremium: 50 });
+    const bareId = makeInsured(db, 'Max', 'Allianz', { monthly_premium: 50 });
     db.insert(brePeriods)
       .values([
-        { insuredPersonId: bareId, year: 2025, streakYears: 1, breAmount: 0, projectedBre: 99 },
-        { insuredPersonId: bareId, year: 2026, streakYears: 2, breAmount: 0 },
+        {
+          insured_person_id: bareId,
+          year: 2025,
+          streak_years: 1,
+          bre_amount: 0,
+          projected_bre: 99,
+        },
+        { insured_person_id: bareId, year: 2026, streak_years: 2, bre_amount: 0 },
       ])
       .run();
 
@@ -291,7 +303,7 @@ describe('GET /api/stats/bre/:insuredPersonId', () => {
 
   it('returns an empty history for an insured person without BRE periods', async () => {
     const db = handle.db;
-    const freshId = makeInsured(db, 'Lea', 'Barmenia', { monthlyPremium: 300 });
+    const freshId = makeInsured(db, 'Lea', 'Barmenia', { monthly_premium: 300 });
     const res = await app.request(`/api/stats/bre/${freshId}`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ insured_person_id: freshId, years: [] });
@@ -311,23 +323,23 @@ describe('GET /api/stats/positions/:insuredPersonId', () => {
     const invGepruft = db
       .insert(invoices)
       .values({
-        insuredPersonId,
-        invoiceDate: '2026-05-01',
-        providerName: 'Dr. E',
-        totalAmount: 50,
+        insured_person_id: insuredPersonId,
+        invoice_date: '2026-05-01',
+        provider_name: 'Dr. E',
+        total_amount: 50,
       })
       .returning()
       .get();
     setStatus(db, invGepruft.id, 'geprüft');
     db.insert(invoicePositions)
       .values({
-        invoiceId: invGepruft.id,
-        goaeNumber: '0002',
-        treatmentDate: '2026-05-01',
+        invoice_id: invGepruft.id,
+        goae_number: '0002',
+        treatment_date: '2026-05-01',
         multiplier: 1,
-        baseAmount: 50,
-        chargedAmount: 50,
-        eligibleAmount: 40,
+        base_amount: 50,
+        charged_amount: 50,
+        eligible_amount: 40,
       })
       .run();
 
@@ -335,22 +347,22 @@ describe('GET /api/stats/positions/:insuredPersonId', () => {
     const invNeu = db
       .insert(invoices)
       .values({
-        insuredPersonId,
-        invoiceDate: '2026-08-01',
-        providerName: 'Dr. F',
-        totalAmount: 999,
+        insured_person_id: insuredPersonId,
+        invoice_date: '2026-08-01',
+        provider_name: 'Dr. F',
+        total_amount: 999,
       })
       .returning()
       .get();
     db.insert(invoicePositions)
       .values({
-        invoiceId: invNeu.id,
-        goaeNumber: '0003',
-        treatmentDate: '2026-08-01',
+        invoice_id: invNeu.id,
+        goae_number: '0003',
+        treatment_date: '2026-08-01',
         multiplier: 1,
-        baseAmount: 999,
-        chargedAmount: 999,
-        eligibleAmount: 999,
+        base_amount: 999,
+        charged_amount: 999,
+        eligible_amount: 999,
       })
       .run();
 
@@ -374,16 +386,16 @@ describe('GET /api/stats/positions/:insuredPersonId', () => {
     const contractId = db
       .insert(contracts)
       .values({
-        policyholderId: personId,
-        insurerName: 'Barmenia',
+        policyholder_id: personId,
+        insurer_name: 'Barmenia',
         type: 'zusatztarif',
-        startDate: '2024-01-01',
+        start_date: '2024-01-01',
       })
       .returning()
       .get().id;
     const freshId = db
       .insert(insuredPersons)
-      .values({ contractId, personId, monthlyPremium: 300 })
+      .values({ contract_id: contractId, person_id: personId, monthly_premium: 300 })
       .returning()
       .get().id;
 
@@ -406,20 +418,20 @@ describe('GET /api/stats/reductions', () => {
     const contractA = db
       .insert(contracts)
       .values({
-        policyholderId: personA,
-        insurerName: 'DKV',
+        policyholder_id: personA,
+        insurer_name: 'DKV',
         type: 'vollversicherung',
-        startDate: '2024-01-01',
+        start_date: '2024-01-01',
       })
       .returning()
       .get().id;
     const insuredA = db
       .insert(insuredPersons)
       .values({
-        contractId: contractA,
-        personId: personA,
-        monthlyPremium: 200,
-        tariffName: 'Komfort',
+        contract_id: contractA,
+        person_id: personA,
+        monthly_premium: 200,
+        tariff_name: 'Komfort',
       })
       .returning()
       .get().id;
@@ -428,20 +440,20 @@ describe('GET /api/stats/reductions', () => {
     const contractB = db
       .insert(contracts)
       .values({
-        policyholderId: personB,
-        insurerName: 'Allianz',
+        policyholder_id: personB,
+        insurer_name: 'Allianz',
         type: 'vollversicherung',
-        startDate: '2024-01-01',
+        start_date: '2024-01-01',
       })
       .returning()
       .get().id;
     const insuredB = db
       .insert(insuredPersons)
       .values({
-        contractId: contractB,
-        personId: personB,
-        monthlyPremium: 150,
-        tariffName: 'Basis',
+        contract_id: contractB,
+        person_id: personB,
+        monthly_premium: 150,
+        tariff_name: 'Basis',
       })
       .returning()
       .get().id;
@@ -449,11 +461,11 @@ describe('GET /api/stats/reductions', () => {
     const invA = db
       .insert(invoices)
       .values({
-        insuredPersonId: insuredA,
-        invoiceDate: '2026-02-01',
-        providerName: 'Dr. Kürzung',
-        providerType: 'arzt',
-        totalAmount: 180,
+        insured_person_id: insuredA,
+        invoice_date: '2026-02-01',
+        provider_name: 'Dr. Kürzung',
+        provider_type: 'arzt',
+        total_amount: 180,
       })
       .returning()
       .get();
@@ -461,35 +473,35 @@ describe('GET /api/stats/reductions', () => {
     db.insert(invoicePositions)
       .values([
         {
-          invoiceId: invA.id,
-          goaeNumber: '5',
-          treatmentDate: '2026-02-01',
+          invoice_id: invA.id,
+          goae_number: '5',
+          treatment_date: '2026-02-01',
           multiplier: 2.3,
-          baseAmount: 100,
-          chargedAmount: 100,
-          eligibleAmount: 100,
-          refundAmount: 80,
+          base_amount: 100,
+          charged_amount: 100,
+          eligible_amount: 100,
+          refund_amount: 80,
         },
         {
           // A rejection: refund_amount = 0 while eligible_amount > 0.
-          invoiceId: invA.id,
-          goaeNumber: '5',
-          treatmentDate: '2026-02-01',
+          invoice_id: invA.id,
+          goae_number: '5',
+          treatment_date: '2026-02-01',
           multiplier: 2.3,
-          baseAmount: 50,
-          chargedAmount: 50,
-          eligibleAmount: 50,
-          refundAmount: 0,
+          base_amount: 50,
+          charged_amount: 50,
+          eligible_amount: 50,
+          refund_amount: 0,
         },
         {
           // Still open: refund_amount is null, not 0 — must not count as a rejection.
-          invoiceId: invA.id,
-          goaeNumber: '6',
-          treatmentDate: '2026-02-01',
+          invoice_id: invA.id,
+          goae_number: '6',
+          treatment_date: '2026-02-01',
           multiplier: 1,
-          baseAmount: 30,
-          chargedAmount: 30,
-          eligibleAmount: 30,
+          base_amount: 30,
+          charged_amount: 30,
+          eligible_amount: 30,
         },
       ])
       .run();
@@ -497,25 +509,25 @@ describe('GET /api/stats/reductions', () => {
     const invB = db
       .insert(invoices)
       .values({
-        insuredPersonId: insuredB,
-        invoiceDate: '2026-03-01',
-        providerName: 'Dr. Andere',
-        providerType: 'zahnarzt',
-        totalAmount: 200,
+        insured_person_id: insuredB,
+        invoice_date: '2026-03-01',
+        provider_name: 'Dr. Andere',
+        provider_type: 'zahnarzt',
+        total_amount: 200,
       })
       .returning()
       .get();
     setStatus(db, invB.id, 'erstattet');
     db.insert(invoicePositions)
       .values({
-        invoiceId: invB.id,
-        goaeNumber: '5',
-        treatmentDate: '2026-03-01',
+        invoice_id: invB.id,
+        goae_number: '5',
+        treatment_date: '2026-03-01',
         multiplier: 1,
-        baseAmount: 200,
-        chargedAmount: 200,
-        eligibleAmount: 200,
-        refundAmount: 200,
+        base_amount: 200,
+        charged_amount: 200,
+        eligible_amount: 200,
+        refund_amount: 200,
       })
       .run();
 
@@ -523,24 +535,24 @@ describe('GET /api/stats/reductions', () => {
     const invGepruft = db
       .insert(invoices)
       .values({
-        insuredPersonId: insuredA,
-        invoiceDate: '2026-04-01',
-        providerName: 'Dr. Kürzung',
-        providerType: 'arzt',
-        totalAmount: 40,
+        insured_person_id: insuredA,
+        invoice_date: '2026-04-01',
+        provider_name: 'Dr. Kürzung',
+        provider_type: 'arzt',
+        total_amount: 40,
       })
       .returning()
       .get();
     setStatus(db, invGepruft.id, 'geprüft');
     db.insert(invoicePositions)
       .values({
-        invoiceId: invGepruft.id,
-        goaeNumber: '5',
-        treatmentDate: '2026-04-01',
+        invoice_id: invGepruft.id,
+        goae_number: '5',
+        treatment_date: '2026-04-01',
         multiplier: 1,
-        baseAmount: 40,
-        chargedAmount: 40,
-        eligibleAmount: 40,
+        base_amount: 40,
+        charged_amount: 40,
+        eligible_amount: 40,
       })
       .run();
   });
@@ -632,99 +644,99 @@ describe('GET /api/stats/validations', () => {
     const inv = db
       .insert(invoices)
       .values({
-        insuredPersonId,
-        invoiceDate: '2026-05-01',
-        providerName: 'Dr. Prüf',
-        totalAmount: 0,
+        insured_person_id: insuredPersonId,
+        invoice_date: '2026-05-01',
+        provider_name: 'Dr. Prüf',
+        total_amount: 0,
       })
       .returning()
       .get();
 
     const flagged = [
       {
-        goaeNumber: '1',
-        flagReason: 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).',
-        chargedAmount: 100,
+        goae_number: '1',
+        flag_reason: 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).',
+        charged_amount: 100,
       },
       {
-        goaeNumber: '5',
-        flagReason:
+        goae_number: '5',
+        flag_reason:
           'Position 5 ist nur mit festem Gebührensatz (1) berechnungsfähig, abgerechnet wurde Faktor 1,5.',
-        chargedAmount: 60,
+        charged_amount: 60,
       },
       {
-        goaeNumber: '2',
-        flagReason: 'Die Ziffern 2 und 3 sind nicht nebeneinander berechnungsfähig.',
-        chargedAmount: 50,
+        goae_number: '2',
+        flag_reason: 'Die Ziffern 2 und 3 sind nicht nebeneinander berechnungsfähig.',
+        charged_amount: 50,
       },
       {
-        goaeNumber: '4',
-        flagReason:
+        goae_number: '4',
+        flag_reason:
           'Die Ziffer 4 ist ein Zuschlag und nur zusammen mit einer der Basisleistungen 1 berechnungsfähig.',
-        chargedAmount: 20,
+        charged_amount: 20,
       },
       {
-        goaeNumber: '6',
-        flagReason:
+        goae_number: '6',
+        flag_reason:
           'Die Ziffer 6 ist Bestandteil der Leistung nach 1 und nicht separat berechnungsfähig.',
-        chargedAmount: 10,
+        charged_amount: 10,
       },
       {
-        goaeNumber: '7',
-        flagReason:
+        goae_number: '7',
+        flag_reason:
           'Der Höchstwert von 100,00 € (1,0-fach) für die Nummern 7, 8 ist überschritten (Summe: 150,00 €).',
-        chargedAmount: 150,
+        charged_amount: 150,
       },
       {
-        goaeNumber: '9',
-        flagReason: 'Die Ziffer 9 ist höchstens 1× je Sitzung berechnungsfähig, abgerechnet 2×.',
-        chargedAmount: 40,
+        goae_number: '9',
+        flag_reason: 'Die Ziffer 9 ist höchstens 1× je Sitzung berechnungsfähig, abgerechnet 2×.',
+        charged_amount: 40,
       },
       {
-        goaeNumber: '10',
-        flagReason: 'Die Ziffer 10 setzt eine Mindestdauer von 10 Minuten voraus (angegeben: 5).',
-        chargedAmount: 30,
+        goae_number: '10',
+        flag_reason: 'Die Ziffer 10 setzt eine Mindestdauer von 10 Minuten voraus (angegeben: 5).',
+        charged_amount: 30,
       },
       {
-        goaeNumber: '11',
-        flagReason:
+        goae_number: '11',
+        flag_reason:
           'Die Ziffer 11 ist nur bis zum vollendeten 18. Lebensjahr berechnungsfähig (Patientenalter: 30).',
-        chargedAmount: 25,
+        charged_amount: 25,
       },
       {
-        goaeNumber: '1256',
-        flagReason: 'Betrag 18,41 € passt nicht zur Ziffer: 5,83 € × 2,3 ergeben 13,41 €.',
-        chargedAmount: 18.41,
+        goae_number: '1256',
+        flag_reason: 'Betrag 18,41 € passt nicht zur Ziffer: 5,83 € × 2,3 ergeben 13,41 €.',
+        charged_amount: 18.41,
       },
       {
-        goaeNumber: '12',
-        flagReason: 'Ziffer 12 ist in der GOÄ-Tabelle nicht bekannt.',
-        chargedAmount: 15,
+        goae_number: '12',
+        flag_reason: 'Ziffer 12 ist in der GOÄ-Tabelle nicht bekannt.',
+        charged_amount: 15,
       },
       {
-        goaeNumber: '',
-        flagReason:
+        goae_number: '',
+        flag_reason:
           'Keine GOÄ-Ziffer erkannt (OCR) – bitte Position manuell prüfen und Ziffer ergänzen.',
-        chargedAmount: 5,
+        charged_amount: 5,
       },
       {
-        goaeNumber: '13',
-        flagReason: 'Unbekannter Sonderfall, manuell prüfen.',
-        chargedAmount: 8,
+        goae_number: '13',
+        flag_reason: 'Unbekannter Sonderfall, manuell prüfen.',
+        charged_amount: 8,
       },
     ];
 
     for (const f of flagged) {
       db.insert(invoicePositions)
         .values({
-          invoiceId: inv.id,
-          goaeNumber: f.goaeNumber,
-          treatmentDate: '2026-05-01',
+          invoice_id: inv.id,
+          goae_number: f.goae_number,
+          treatment_date: '2026-05-01',
           multiplier: 1,
-          baseAmount: f.chargedAmount,
-          chargedAmount: f.chargedAmount,
-          isValid: false,
-          flagReason: f.flagReason,
+          base_amount: f.charged_amount,
+          charged_amount: f.charged_amount,
+          is_valid: false,
+          flag_reason: f.flag_reason,
         })
         .run();
     }
@@ -732,13 +744,13 @@ describe('GET /api/stats/validations', () => {
     // A valid position must not appear in the flags roll-up.
     db.insert(invoicePositions)
       .values({
-        invoiceId: inv.id,
-        goaeNumber: '99',
-        treatmentDate: '2026-05-01',
+        invoice_id: inv.id,
+        goae_number: '99',
+        treatment_date: '2026-05-01',
         multiplier: 1,
-        baseAmount: 10,
-        chargedAmount: 10,
-        isValid: true,
+        base_amount: 10,
+        charged_amount: 10,
+        is_valid: true,
       })
       .run();
 
@@ -746,40 +758,40 @@ describe('GET /api/stats/validations', () => {
     db.insert(invoicePositions)
       .values([
         {
-          invoiceId: inv.id,
-          goaeNumber: '20',
-          treatmentDate: '2026-05-01',
+          invoice_id: inv.id,
+          goae_number: '20',
+          treatment_date: '2026-05-01',
           multiplier: 1,
-          baseAmount: 10,
-          chargedAmount: 10,
-          goaeCategory: 'GOÄ',
+          base_amount: 10,
+          charged_amount: 10,
+          goae_category: 'GOÄ',
         },
         {
-          invoiceId: inv.id,
-          goaeNumber: '21',
-          treatmentDate: '2026-05-01',
+          invoice_id: inv.id,
+          goae_number: '21',
+          treatment_date: '2026-05-01',
           multiplier: 2.3,
-          baseAmount: 10,
-          chargedAmount: 23,
-          goaeCategory: 'GOÄ',
+          base_amount: 10,
+          charged_amount: 23,
+          goae_category: 'GOÄ',
         },
         {
-          invoiceId: inv.id,
-          goaeNumber: '22',
-          treatmentDate: '2026-05-01',
+          invoice_id: inv.id,
+          goae_number: '22',
+          treatment_date: '2026-05-01',
           multiplier: 1.5,
-          baseAmount: 10,
-          chargedAmount: 15,
-          goaeCategory: 'GOZ',
+          base_amount: 10,
+          charged_amount: 15,
+          goae_category: 'GOZ',
         },
         {
           // No goae_category — must be excluded from the distribution.
-          invoiceId: inv.id,
-          goaeNumber: '23',
-          treatmentDate: '2026-05-01',
+          invoice_id: inv.id,
+          goae_number: '23',
+          treatment_date: '2026-05-01',
           multiplier: 5,
-          baseAmount: 10,
-          chargedAmount: 50,
+          base_amount: 10,
+          charged_amount: 50,
         },
       ])
       .run();

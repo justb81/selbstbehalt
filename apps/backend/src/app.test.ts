@@ -68,4 +68,23 @@ describe('createApp', () => {
     );
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
   });
+
+  it.each([
+    ['GET', '/api/persons/x'],
+    ['GET', '/api/contracts/x'],
+    ['DELETE', '/api/contracts/x'],
+    ['GET', '/api/contracts/x/insured'],
+    ['GET', '/api/insured/x'],
+    ['DELETE', '/api/insured/x'],
+    ['GET', '/api/invoices/x'],
+    ['DELETE', '/api/invoices/x'],
+    ['GET', '/api/invoices/x/events'],
+    ['GET', '/api/invoices/x/submission'],
+    ['GET', '/api/stats/bre/x'],
+    ['GET', '/api/stats/positions/x'],
+  ])('rejects %s %s with 400 because the id is not a UUID', async (method, path) => {
+    const res = await app().request(path, { method });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toContain('UUID');
+  });
 });

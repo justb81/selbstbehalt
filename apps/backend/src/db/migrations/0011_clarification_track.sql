@@ -1,4 +1,4 @@
--- Migration 0010: clarification track.
+-- Migration 0011: clarification track.
 --
 -- Asking the practice about flagged positions becomes a fourth lifecycle track next to
 -- review / payment / submission. Like the others it lives in `invoice_status_events`

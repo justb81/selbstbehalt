@@ -23,7 +23,7 @@ import {
 } from '../db/schema.js';
 
 /** Leistungsjahr extracted from `treatment_date` (`YYYY-MM-DD` → `YYYY`). */
-export const TREATMENT_YEAR = sql<number>`cast(substr(${invoicePositions.treatmentDate}, 1, 4) as integer)`;
+export const TREATMENT_YEAR = sql<number>`cast(substr(${invoicePositions.treatment_date}, 1, 4) as integer)`;
 
 /** The anerkannte sum of one reimbursed invoice within one Leistungsjahr. */
 export interface RecognisedShare {
@@ -72,27 +72,27 @@ export function loadInvoiceAmounts(
   db: Database,
   insuredPersonId?: string,
 ): Map<string, InvoiceAmounts> {
-  const ofPerson = insuredPersonId ? eq(invoices.insuredPersonId, insuredPersonId) : undefined;
+  const ofPerson = insuredPersonId ? eq(invoices.insured_person_id, insuredPersonId) : undefined;
 
   const shares = db
     .select({
       invoiceId: invoices.id,
-      insuredPersonId: invoices.insuredPersonId,
+      insuredPersonId: invoices.insured_person_id,
       year: TREATMENT_YEAR,
-      amount: sql<number>`coalesce(sum(${invoicePositions.refundAmount}), 0)`,
-      selfRetention: insuredPersons.selfRetention,
+      amount: sql<number>`coalesce(sum(${invoicePositions.refund_amount}), 0)`,
+      selfRetention: insuredPersons.self_retention,
     })
     .from(invoicePositions)
-    .innerJoin(invoices, eq(invoices.id, invoicePositions.invoiceId))
-    .innerJoin(insuredPersons, eq(insuredPersons.id, invoices.insuredPersonId))
-    .innerJoin(invoiceCurrentStatus, eq(invoiceCurrentStatus.invoiceId, invoices.id))
-    .leftJoin(submissions, eq(submissions.invoiceId, invoices.id))
+    .innerJoin(invoices, eq(invoices.id, invoicePositions.invoice_id))
+    .innerJoin(insuredPersons, eq(insuredPersons.id, invoices.insured_person_id))
+    .innerJoin(invoiceCurrentStatus, eq(invoiceCurrentStatus.invoice_id, invoices.id))
+    .leftJoin(submissions, eq(submissions.invoice_id, invoices.id))
     .where(and(eq(invoiceCurrentStatus.submission, 'erstattet'), ofPerson))
     .groupBy(invoices.id, TREATMENT_YEAR)
     .orderBy(
-      sql`coalesce(${submissions.refundDate}, ${invoices.invoiceDate})`,
-      invoices.invoiceDate,
-      invoices.createdAt,
+      sql`coalesce(${submissions.refund_date}, ${invoices.invoice_date})`,
+      invoices.invoice_date,
+      invoices.created_at,
       invoices.id,
     )
     .all();
@@ -100,13 +100,13 @@ export function loadInvoiceAmounts(
 
   const charged = db
     .select({
-      invoiceId: invoicePositions.invoiceId,
-      amount: sql<number>`sum(${invoicePositions.chargedAmount})`,
+      invoiceId: invoicePositions.invoice_id,
+      amount: sql<number>`sum(${invoicePositions.charged_amount})`,
     })
     .from(invoicePositions)
-    .innerJoin(invoices, eq(invoices.id, invoicePositions.invoiceId))
+    .innerJoin(invoices, eq(invoices.id, invoicePositions.invoice_id))
     .where(ofPerson)
-    .groupBy(invoicePositions.invoiceId)
+    .groupBy(invoicePositions.invoice_id)
     .all();
 
   return new Map(

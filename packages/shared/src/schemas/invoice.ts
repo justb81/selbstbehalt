@@ -8,9 +8,28 @@ import {
   paymentStatusSchema,
   providerTypeSchema,
   reviewStatusSchema,
+  submissionStatusSchema,
 } from '../enums.js';
-import { invoiceStatusSchema } from '../utils/derive-invoice-status.js';
 import { invoicePositionInputSchema, invoicePositionSchema } from './invoice-position.js';
+
+/**
+ * Derived lifecycle state of an invoice — the latest value of each of the four
+ * tracks (read from the `invoice_current_status` view, read-only on the client).
+ * `paid_on` is the ISO date of the most recent `bezahlt` payment event, or null
+ * while payment is `offen`; `asked_on` is the day the practice was asked, or null
+ * unless an answer is outstanding (`in_klärung`).
+ */
+export const invoiceStatusSchema = z
+  .object({
+    review: reviewStatusSchema,
+    clarification: clarificationStatusSchema,
+    payment: paymentStatusSchema,
+    submission: submissionStatusSchema,
+    asked_on: isoDate.nullable(),
+    paid_on: isoDate.nullable(),
+  })
+  .strict();
+export type InvoiceStatus = z.infer<typeof invoiceStatusSchema>;
 
 /**
  * Client-settable fields on invoice create/update.

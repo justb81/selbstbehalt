@@ -21,7 +21,6 @@ export * from './schemas/bre-period.js';
 export * from './utils/benefit-category.js';
 export * from './utils/contract-type.js';
 export * from './utils/bre.js';
-export * from './utils/derive-invoice-status.js';
 export * from './utils/flag-reasons.js';
 export * from './utils/included-benefits.js';
 export * from './utils/insured-person-label.js';

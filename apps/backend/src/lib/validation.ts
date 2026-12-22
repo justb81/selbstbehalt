@@ -1,20 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Request-validation middleware shared by the route modules. Bodies and query
-// strings are validated against the shared Zod schemas (#10) by the official
+// Request-validation middleware shared by the route modules. Bodies, query
+// strings and path parameters are validated against the shared Zod schemas (#10) by the official
 // `@hono/zod-validator`; its hook turns a failure into a 400 with a
 // human-readable German message, normalised by the central error handler into
 // `{ error: { status, message } }`. Validated input is read type-safely from
-// `c.req.valid('json' | 'query')`.
+// `c.req.valid('json' | 'query' | 'param')`.
 //
 // As middleware the check runs *before* the handler, so no guard can read a
 // stale state between its check and an `await` on the request body (#407).
 
+import { uuid } from '@selbstbehalt/shared';
 import { zValidator } from '@hono/zod-validator';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import type { z } from 'zod';
+import { z } from 'zod';
 
 /** Flatten a ZodError into a single `field: message; field: message` string. */
 function formatZodError(error: z.core.$ZodError): string {
@@ -57,3 +58,15 @@ export function queryParams<T extends z.ZodType>(schema: T) {
     }
   });
 }
+
+/** Validate the path parameters against a schema, throwing a 400 on bad ones. */
+export function pathParams<T extends z.ZodType>(schema: T) {
+  return zValidator('param', schema, (result) => {
+    if (!result.success) {
+      throw new HTTPException(400, { message: formatZodError(result.error) });
+    }
+  });
+}
+
+/** The `:id` segment of an item route must be a UUID. */
+export const idParam = pathParams(z.object({ id: uuid }));

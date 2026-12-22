@@ -22,7 +22,7 @@ Der Zustand besteht aus drei unabhängigen Tracks — `review`
 (`nicht_eingereicht → eingereicht → erstattet`) — und wird **abgeleitet**:
 jeder Übergang schreibt ein Ereignis nach `invoice_status_events` (mit
 `track`), der aktuelle Zustand je Track ist das jüngste Ereignis
-(`deriveInvoiceStatus`, View `invoice_current_status`). Es gibt keine
+(View `invoice_current_status`). Es gibt keine
 denormalisierte `status`-Spalte. Payment und Submission öffnen sich erst ab
 `review = geprüft`; bezahlt **oder** eingereicht sperrt die Bearbeitung.
 

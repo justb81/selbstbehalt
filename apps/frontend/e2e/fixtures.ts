@@ -114,7 +114,7 @@ export const INVOICE_LIST_ITEM = {
 
 export const INVOICE = { ...INVOICE_LIST_ITEM, positions: POSITIONS };
 
-/** The three derived status tracks of the invoice DTO (see CLAUDE.md). */
+/** The derived status tracks of the invoice DTO (see CLAUDE.md). */
 export type InvoiceStatusFixture = typeof INVOICE_LIST_ITEM.status;
 
 // `GET /api/invoices/:id/submission` — only reached once the invoice is

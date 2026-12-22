@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { defineConfig } from 'drizzle-kit';
 
+import { loadConfig } from './src/config';
+
 // Used by `drizzle-kit generate` (and `studio`). Runtime migration is applied
 // programmatically via src/db/migrate.ts so the same code path is exercised by
 // the integration tests.
@@ -10,6 +12,6 @@ export default defineConfig({
   schema: './src/db/schema.ts',
   out: './src/db/migrations',
   dbCredentials: {
-    url: process.env.DATABASE_PATH ?? 'data/db/pkv.sqlite',
+    url: loadConfig().databasePath,
   },
 });

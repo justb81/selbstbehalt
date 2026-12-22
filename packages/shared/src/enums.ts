@@ -38,7 +38,7 @@ export type ProviderType = z.infer<typeof providerTypeSchema>;
  * linear status, because asking the practice, paying it and submitting to the insurer
  * run in parallel (the reimbursement often arrives before the invoice is paid). The current
  * state per track is **derived** from the append-only `invoice_status_events` log
- * (latest event per track, see `deriveInvoiceStatus`); these tuples are only the
+ * (latest event per track, the `invoice_current_status` view); these tuples are only the
  * value *vocabulary* — there is no denormalised status column on `invoices`.
  *
  * - **`review`** — Anlage/Prüfung gate. In the Günstigerprüfung only `neu` is ignored.

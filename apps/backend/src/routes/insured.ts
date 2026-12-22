@@ -26,15 +26,13 @@ import { z } from 'zod';
 
 import type { Database } from '../db/client.js';
 import { contracts, insuredPersons, persons } from '../db/schema.js';
-import { assertFkExists, requireRow, updateOrReturn } from '../lib/db-helpers.js';
-import {
-  serializeInsuredPerson,
-  toInsuredPersonInsert,
-  toInsuredPersonUpdate,
-} from '../lib/serialize.js';
-import { jsonBody, queryParams } from '../lib/validation.js';
+import { assertFkExists, deleteOr404, requireRow, updateOrReturn } from '../lib/db-helpers.js';
+import { serializeInsuredPerson } from '../lib/serialize.js';
+import { idParam, jsonBody, pathParams, queryParams } from '../lib/validation.js';
 
 const listQuerySchema = z.object({ contract_id: uuid.optional() });
+
+const contractParams = pathParams(z.object({ contractId: uuid }));
 
 // The nested create takes its contract from the path, so the body omits it.
 const nestedCreateSchema = insuredPersonCreateSchema.omit({ contract_id: true });
@@ -46,9 +44,9 @@ const nestedCreateSchema = insuredPersonCreateSchema.omit({ contract_id: true })
 // row and the name is always present.
 function selectInsuredWithName(db: Database) {
   return db
-    .select({ ...getTableColumns(insuredPersons), personName: persons.name })
+    .select({ ...getTableColumns(insuredPersons), person_name: persons.name })
     .from(insuredPersons)
-    .innerJoin(persons, eq(insuredPersons.personId, persons.id));
+    .innerJoin(persons, eq(insuredPersons.person_id, persons.id));
 }
 
 function findInsured(db: Database, id: string) {
@@ -73,8 +71,8 @@ function assertNoDuplicateInsured(
   exceptId?: string,
 ): void {
   const where = and(
-    eq(insuredPersons.contractId, contractId),
-    eq(insuredPersons.personId, personId),
+    eq(insuredPersons.contract_id, contractId),
+    eq(insuredPersons.person_id, personId),
     ...(exceptId ? [ne(insuredPersons.id, exceptId)] : []),
   );
   const row = db.select({ id: insuredPersons.id }).from(insuredPersons).where(where).get();
@@ -95,45 +93,40 @@ export function createInsuredRoute(db: Database) {
         const { contract_id } = c.req.valid('query');
         const query = selectInsuredWithName(db);
         const rows = contract_id
-          ? query.where(eq(insuredPersons.contractId, contract_id)).all()
+          ? query.where(eq(insuredPersons.contract_id, contract_id)).all()
           : query.all();
-        const body: InsuredPerson[] = rows.map(serializeInsuredPerson);
+        const body: InsuredPerson[] = rows;
         return c.json(body);
       })
-      .get('/contracts/:contractId/insured', (c) => {
-        const contractId = c.req.param('contractId');
+      .get('/contracts/:contractId/insured', contractParams, (c) => {
+        const { contractId } = c.req.valid('param');
         assertFkExists(db, contracts, contractId, `Vertrag ${contractId} existiert nicht`);
         const rows = selectInsuredWithName(db)
-          .where(eq(insuredPersons.contractId, contractId))
+          .where(eq(insuredPersons.contract_id, contractId))
           .all();
-        const body: InsuredPerson[] = rows.map(serializeInsuredPerson);
+        const body: InsuredPerson[] = rows;
         return c.json(body);
       })
-      .post('/contracts/:contractId/insured', jsonBody(nestedCreateSchema), (c) => {
-        const contractId = c.req.param('contractId');
+      .post('/contracts/:contractId/insured', contractParams, jsonBody(nestedCreateSchema), (c) => {
+        const { contractId } = c.req.valid('param');
         assertFkExists(db, contracts, contractId, `Vertrag ${contractId} existiert nicht`);
         const input = c.req.valid('json');
         assertFkExists(db, persons, input.person_id, `Person ${input.person_id} existiert nicht`);
         assertNoDuplicateInsured(db, contractId, input.person_id);
         const row = db
           .insert(insuredPersons)
-          .values(toInsuredPersonInsert({ ...input, contract_id: contractId }))
+          .values({ ...input, contract_id: contractId })
           .returning()
           .get();
-        return c.json(
-          serializeInsuredPerson({ ...row, personName: personNameOf(db, row.personId) }),
-          201,
-        );
+        return c.json(serializeInsuredPerson(row, personNameOf(db, row.person_id)), 201);
       })
-      .get('/insured/:id', (c) => {
-        const row = requireRow(
-          () => findInsured(db, c.req.param('id')),
-          'Versicherte Person nicht gefunden',
-        );
-        return c.json(serializeInsuredPerson(row));
+      .get('/insured/:id', idParam, (c) => {
+        const { id } = c.req.valid('param');
+        const row = requireRow(() => findInsured(db, id), 'Versicherte Person nicht gefunden');
+        return c.json(row);
       })
-      .put('/insured/:id', jsonBody(insuredPersonUpdateSchema), (c) => {
-        const id = c.req.param('id');
+      .put('/insured/:id', idParam, jsonBody(insuredPersonUpdateSchema), (c) => {
+        const { id } = c.req.valid('param');
         const existing = requireRow(() => findInsured(db, id), 'Versicherte Person nicht gefunden');
         const input = c.req.valid('json');
         if (input.contract_id !== undefined)
@@ -150,40 +143,36 @@ export function createInsuredRoute(db: Database) {
         if (input.contract_id !== undefined || input.person_id !== undefined) {
           assertNoDuplicateInsured(
             db,
-            input.contract_id ?? existing.contractId,
-            input.person_id ?? existing.personId,
+            input.contract_id ?? existing.contract_id,
+            input.person_id ?? existing.person_id,
             id,
           );
         }
 
-        const changes = toInsuredPersonUpdate(input);
         const row = updateOrReturn(
-          changes,
+          input,
           () => {
             const updated = db
               .update(insuredPersons)
-              .set(changes)
+              .set(input)
               .where(eq(insuredPersons.id, id))
               .returning()
               .get()!;
             // Re-pointing the row at another person changes the display name too.
-            return { ...updated, personName: personNameOf(db, updated.personId) };
+            return serializeInsuredPerson(updated, personNameOf(db, updated.person_id));
           },
           existing,
         );
-        return c.json(serializeInsuredPerson(row));
+        return c.json(row);
       })
-      .delete('/insured/:id', (c) => {
+      .delete('/insured/:id', idParam, (c) => {
+        const { id } = c.req.valid('param');
         // Cascades to the insured person's invoices (and their positions and
         // submissions) and BRE periods (FK ON DELETE CASCADE, §5.5).
-        const deleted = db
-          .delete(insuredPersons)
-          .where(eq(insuredPersons.id, c.req.param('id')))
-          .returning()
-          .get();
-        if (!deleted)
-          throw new HTTPException(404, { message: 'Versicherte Person nicht gefunden' });
-        return c.body(null, 204);
+        return c.body(
+          deleteOr404(db, insuredPersons, id, 'Versicherte Person nicht gefunden'),
+          204,
+        );
       })
   );
 }
