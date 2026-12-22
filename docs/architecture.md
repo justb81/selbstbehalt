@@ -526,6 +526,9 @@ GET    /api/export/db                 → SQLite-Datenbank-Download (für Backup
 POST   /api/import/db?confirm=true    → Datenbank-Wiederherstellung (roher Binär-Body, kein Formular — §7.3)
 ```
 
+IDs im Pfad (`:id`, `:insuredPersonId`) sind UUIDs: ein anderer Wert wird mit **400** abgewiesen,
+**404** heißt, dass es zu einer gültigen UUID keine Zeile gibt.
+
 Die Lese-Antworten der `insured`-Routen (`GET /api/insured`,
 `GET /api/contracts/:id/insured`, `GET /api/insured/:id` sowie die Rückgaben von `POST`/`PUT`)
 tragen zusätzlich zu den Spalten aus

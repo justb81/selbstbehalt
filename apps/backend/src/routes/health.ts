@@ -1,12 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
 import type { HealthBody } from '@selbstbehalt/shared';
+import { sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 
 import type { Database } from '../db/client.js';
-import { pingDatabase } from '../db/health.js';
 
 const SERVICE = 'selbstbehalt-backend';
+
+/** Whether the database answers a trivial query. Never throws. */
+function pingDatabase(db: Database): boolean {
+  try {
+    db.get(sql`SELECT 1`);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Liveness/readiness probe. Returns 200 when the database answers, 503 when it

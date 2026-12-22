@@ -81,9 +81,16 @@ describe('/api/persons CRUD', () => {
   });
 
   it('returns 404 for an unknown person on GET, PUT and DELETE', async () => {
-    expect((await json('GET', '/api/persons/does-not-exist')).status).toBe(404);
-    expect((await json('PUT', '/api/persons/does-not-exist', { name: 'X' })).status).toBe(404);
-    expect((await json('DELETE', '/api/persons/does-not-exist')).status).toBe(404);
+    const path = `/api/persons/${crypto.randomUUID()}`;
+    expect((await json('GET', path)).status).toBe(404);
+    expect((await json('PUT', path, { name: 'X' })).status).toBe(404);
+    expect((await json('DELETE', path)).status).toBe(404);
+  });
+
+  it('returns 400 for an id that is not a UUID on GET, PUT and DELETE', async () => {
+    expect((await json('GET', '/api/persons/does-not-exist')).status).toBe(400);
+    expect((await json('PUT', '/api/persons/does-not-exist', { name: 'X' })).status).toBe(400);
+    expect((await json('DELETE', '/api/persons/does-not-exist')).status).toBe(400);
   });
 });
 

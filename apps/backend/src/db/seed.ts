@@ -25,6 +25,7 @@ import {
   invoiceStatusEvents,
   invoices,
   persons,
+  schema,
   submissions,
 } from './schema.js';
 
@@ -32,16 +33,10 @@ import {
 export function seed(handle: DbHandle): void {
   const { db } = handle;
 
-  // Clear in FK-safe order (children first). Status events cascade from invoices
-  // but deleting them explicitly keeps the intention readable.
-  db.delete(submissions).run();
-  db.delete(invoiceStatusEvents).run();
-  db.delete(invoicePositions).run();
-  db.delete(invoices).run();
-  db.delete(brePeriods).run();
-  db.delete(insuredPersons).run();
-  db.delete(contracts).run();
-  db.delete(persons).run();
+  // Clear in FK-safe order: `schema` lists parents before children.
+  for (const table of Object.values(schema).reverse()) {
+    db.delete(table).run();
+  }
 
   // Versicherungsnehmer (policyholder) plus a covered family member.
   const person = db

@@ -31,10 +31,11 @@ import {
   type ValidationFlagRollupGroup,
   type ValidationRollup,
   type YearStats,
+  uuid,
 } from '@selbstbehalt/shared';
 import { and, asc, eq, gte, isNotNull, lte, ne, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { HTTPException } from 'hono/http-exception';
+import { z } from 'zod';
 
 import type { Database } from '../db/client.js';
 import {
@@ -45,7 +46,9 @@ import {
   invoices,
   submissions,
 } from '../db/schema.js';
+import { assertExists, findById, requireRow } from '../lib/db-helpers.js';
 import { loadInvoiceAmounts, TREATMENT_YEAR } from '../lib/invoice-amounts.js';
+import { pathParams, queryParams } from '../lib/validation.js';
 
 /**
  * Categorises a `flag_reason` string into a {@link ValidationFlagCategory} by
@@ -88,19 +91,14 @@ function reductionGroupColumn(groupBy: ReductionGroupBy) {
   }
 }
 
-/** Parse and bounds-check the `:year` path param, throwing 400 on bad input. */
-function parseYear(raw: string): number {
-  const year = Number(raw);
-  if (!Number.isInteger(year) || year < 1900 || year > 2200) {
-    throw new HTTPException(400, { message: `Ungültiges Jahr: '${raw}' (erwartet JJJJ)` });
-  }
-  return year;
-}
+const yearParams = pathParams(z.object({ year: z.coerce.number().int().min(1900).max(2200) }));
+const insuredPersonParams = pathParams(z.object({ insuredPersonId: uuid }));
+const reductionsQuery = queryParams(z.object({ group_by: reductionGroupBySchema }));
 
 export function createStatsRoute(db: Database) {
   return new Hono()
-    .get('/year/:year', (c) => {
-      const year = parseYear(c.req.param('year'));
+    .get('/year/:year', yearParams, (c) => {
+      const { year } = c.req.valid('param');
       const yearStart = `${year}-01-01`;
       const yearEnd = `${year}-12-31`;
 
@@ -156,14 +154,12 @@ export function createStatsRoute(db: Database) {
       };
       return c.json(body);
     })
-    .get('/bre/:insuredPersonId', (c) => {
-      const insuredPersonId = c.req.param('insuredPersonId');
-      const insured = db
-        .select()
-        .from(insuredPersons)
-        .where(eq(insuredPersons.id, insuredPersonId))
-        .get();
-      if (!insured) throw new HTTPException(404, { message: 'Versicherte Person nicht gefunden' });
+    .get('/bre/:insuredPersonId', insuredPersonParams, (c) => {
+      const { insuredPersonId } = c.req.valid('param');
+      const insured = requireRow(
+        () => findById(db, insuredPersons, insuredPersonId),
+        'Versicherte Person nicht gefunden',
+      );
 
       const rows = db
         .select()
@@ -187,14 +183,9 @@ export function createStatsRoute(db: Database) {
       const body: BREHistory = { insured_person_id: insuredPersonId, years };
       return c.json(body);
     })
-    .get('/positions/:insuredPersonId', (c) => {
-      const insuredPersonId = c.req.param('insuredPersonId');
-      const insured = db
-        .select({ id: insuredPersons.id })
-        .from(insuredPersons)
-        .where(eq(insuredPersons.id, insuredPersonId))
-        .get();
-      if (!insured) throw new HTTPException(404, { message: 'Versicherte Person nicht gefunden' });
+    .get('/positions/:insuredPersonId', insuredPersonParams, (c) => {
+      const { insuredPersonId } = c.req.valid('param');
+      assertExists(db, insuredPersons, insuredPersonId, 'Versicherte Person nicht gefunden');
 
       // §8.5.1 status rule: reimbursed (`submission = erstattet`) positions contribute
       // `refund_amount` (actual), all other reviewed positions contribute
@@ -230,14 +221,8 @@ export function createStatsRoute(db: Database) {
       const body: PositionYearRollup = { insured_person_id: insuredPersonId, years };
       return c.json(body);
     })
-    .get('/reductions', (c) => {
-      const parsed = reductionGroupBySchema.safeParse(c.req.query('group_by'));
-      if (!parsed.success) {
-        throw new HTTPException(400, {
-          message: `Ungültige group_by-Dimension: '${c.req.query('group_by') ?? ''}' (erwartet tariff/provider_name/provider_type/goae_number)`,
-        });
-      }
-      const groupBy = parsed.data;
+    .get('/reductions', reductionsQuery, (c) => {
+      const { group_by: groupBy } = c.req.valid('query');
       const groupColumn = reductionGroupColumn(groupBy);
 
       // Only `erstattet` positions have a meaningful eligible-vs-refund gap.
@@ -315,7 +300,7 @@ export function createStatsRoute(db: Database) {
               {
                 goae_category: row.category,
                 count: row.count,
-                avg_multiplier: Math.round(row.avg * 100) / 100,
+                avg_multiplier: roundCents(row.avg),
                 min_multiplier: row.min,
                 max_multiplier: row.max,
               },

@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import type { GoaeCategory } from '@selbstbehalt/shared';
-import { eq } from 'drizzle-orm';
+import { eq, getTableName } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createDb, type DbHandle } from './client.js';
@@ -24,6 +24,7 @@ import {
   invoiceStatusEvents,
   invoices,
   persons,
+  schema,
   submissions,
 } from './schema.js';
 
@@ -39,21 +40,12 @@ afterEach(() => {
 });
 
 describe('migrations', () => {
-  it('create all eight tables', () => {
+  it('create every table of the schema', () => {
     const rows = handle.sqlite
       .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
       .all() as { name: string }[];
     const names = rows.map((r) => r.name);
-    for (const table of [
-      'persons',
-      'contracts',
-      'insured_persons',
-      'invoices',
-      'invoice_positions',
-      'invoice_status_events',
-      'submissions',
-      'bre_periods',
-    ]) {
+    for (const table of Object.values(schema).map(getTableName)) {
       expect(names).toContain(table);
     }
   });

@@ -16,20 +16,20 @@ import {
 } from '@selbstbehalt/shared';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 
 import type { Database } from '../db/client.js';
 import { contracts, persons } from '../db/schema.js';
-import { assertFkExists, requireRow, updateOrReturn } from '../lib/db-helpers.js';
-import { jsonBody, queryParams } from '../lib/validation.js';
+import {
+  assertFkExists,
+  deleteOr404,
+  findById,
+  requireRow,
+  updateOrReturn,
+} from '../lib/db-helpers.js';
+import { idParam, jsonBody, queryParams } from '../lib/validation.js';
 
 const listQuerySchema = z.object({ policyholder_id: uuid.optional() });
-
-/** Look up a contract by id, or `undefined` if it does not exist. */
-function findContract(db: Database, id: string) {
-  return db.select().from(contracts).where(eq(contracts.id, id)).get();
-}
 
 export function createContractsRoute(db: Database) {
   return new Hono()
@@ -54,13 +54,14 @@ export function createContractsRoute(db: Database) {
       const row = db.insert(contracts).values(input).returning().get();
       return c.json(row, 201);
     })
-    .get('/:id', (c) => {
-      const row = requireRow(() => findContract(db, c.req.param('id')), 'Vertrag nicht gefunden');
+    .get('/:id', idParam, (c) => {
+      const { id } = c.req.valid('param');
+      const row = requireRow(() => findById(db, contracts, id), 'Vertrag nicht gefunden');
       return c.json(row);
     })
-    .put('/:id', jsonBody(contractUpdateSchema), (c) => {
-      const id = c.req.param('id');
-      const existing = requireRow(() => findContract(db, id), 'Vertrag nicht gefunden');
+    .put('/:id', idParam, jsonBody(contractUpdateSchema), (c) => {
+      const { id } = c.req.valid('param');
+      const existing = requireRow(() => findById(db, contracts, id), 'Vertrag nicht gefunden');
       const input = c.req.valid('json');
       if (input.policyholder_id !== undefined)
         assertFkExists(
@@ -77,13 +78,11 @@ export function createContractsRoute(db: Database) {
       );
       return c.json(row);
     })
-    .delete('/:id', (c) => {
-      const id = c.req.param('id');
+    .delete('/:id', idParam, (c) => {
+      const { id } = c.req.valid('param');
       // Deleting a contract cascades to its insured persons and, through them,
       // to their invoices, positions, submissions and BRE periods (FK ON DELETE
       // CASCADE, §5.5) — the defined behaviour for dependent records.
-      const deleted = db.delete(contracts).where(eq(contracts.id, id)).returning().get();
-      if (!deleted) throw new HTTPException(404, { message: 'Vertrag nicht gefunden' });
-      return c.body(null, 204);
+      return c.body(deleteOr404(db, contracts, id, 'Vertrag nicht gefunden'), 204);
     });
 }

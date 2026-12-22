@@ -288,8 +288,9 @@ row and invoice survive untouched (no over-deletion).
   `application/x-sqlite3`) — never a multipart form, the one shape a cross-site
   `<form>` could produce (§6.3, #404).
 
-**Completeness guard.** The reload's `APP_TABLES` list must name every
-application table, `invoice_status_events` included: leaving the audit trail out
+**Completeness guard.** The reload's `APP_TABLES` list is derived from the
+Drizzle `schema` and so names every application table. `invoice_status_events`
+matters in particular: leaving the audit trail out
 would silently drop it on import (an Art. 20 completeness gap against the export,
 which does include it) and leave the target's own status-event rows dangling
 once their parent invoices are re-inserted, so the final `foreign_key_check`

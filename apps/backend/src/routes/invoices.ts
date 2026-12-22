@@ -46,7 +46,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 
-import type { Database } from '../db/client.js';
+import type { Database, Executor } from '../db/client.js';
 import {
   insuredPersons,
   invoiceCurrentStatus,
@@ -55,10 +55,10 @@ import {
   invoices,
   submissions,
 } from '../db/schema.js';
-import { assertFkExists, requireRow, updateOrReturn } from '../lib/db-helpers.js';
+import { assertFkExists, deleteOr404, requireRow, updateOrReturn } from '../lib/db-helpers.js';
 import { loadInvoiceAmounts } from '../lib/invoice-amounts.js';
 import { serializeInvoice, toPositionInsert } from '../lib/serialize.js';
-import { jsonBody, queryParams } from '../lib/validation.js';
+import { idParam, jsonBody, queryParams } from '../lib/validation.js';
 
 const listQuerySchema = z.object({
   insured_person_id: uuid.optional(),
@@ -75,7 +75,7 @@ const listQuerySchema = z.object({
 });
 
 /** Invoices joined with their derived lifecycle state from `invoice_current_status`. */
-function selectInvoicesWithStatus(db: Database) {
+function selectInvoicesWithStatus(db: Executor) {
   return db
     .select({
       invoice: invoices,
@@ -90,12 +90,12 @@ function selectInvoicesWithStatus(db: Database) {
     .innerJoin(invoiceCurrentStatus, eq(invoiceCurrentStatus.invoice_id, invoices.id));
 }
 
-function findInvoice(db: Database, id: string) {
+function findInvoice(db: Executor, id: string) {
   return selectInvoicesWithStatus(db).where(eq(invoices.id, id)).get();
 }
 
 /** The most recent submission of an invoice, or undefined if it was never submitted. */
-function findLatestSubmission(db: Database, invoiceId: string) {
+function findLatestSubmission(db: Executor, invoiceId: string) {
   return db
     .select()
     .from(submissions)
@@ -107,7 +107,7 @@ function findLatestSubmission(db: Database, invoiceId: string) {
 
 /** Append an immutable status event for a track transition. */
 function appendEvent(
-  db: Database,
+  db: Executor,
   invoiceId: string,
   track: InvoiceStatusEvent['track'],
   status: InvoiceStatusEvent['status'],
@@ -160,7 +160,7 @@ function invoiceWithPositions(db: Database, id: string): InvoiceWithPositions {
  * Recompute and persist `eligible_amount` = Σ positions.eligible_amount after a
  * position change. Must be called inside the same transaction that modified positions.
  */
-function recalcEligibleAmount(db: Database, invoiceId: string): void {
+function recalcEligibleAmount(db: Executor, invoiceId: string): void {
   db.run(sql`
     UPDATE ${invoices}
     SET eligible_amount = (
@@ -245,12 +245,12 @@ export function createInvoicesRoute(db: Database) {
                 .all()
             : [];
         if (insertedPositions.length > 0) {
-          recalcEligibleAmount(tx as unknown as Database, invoice.id);
+          recalcEligibleAmount(tx, invoice.id);
         }
         // Record the initial review event so the Statusverlauf reflects creation
         // (the ground state derives correctly with or without it).
-        appendEvent(tx as unknown as Database, invoice.id, 'review', 'neu');
-        return { invoice: findInvoice(tx as unknown as Database, invoice.id)!, insertedPositions };
+        appendEvent(tx, invoice.id, 'review', 'neu');
+        return { invoice: findInvoice(tx, invoice.id)!, insertedPositions };
       });
 
       const body: InvoiceWithPositions = {
@@ -259,8 +259,8 @@ export function createInvoicesRoute(db: Database) {
       };
       return c.json(body, 201);
     })
-    .get('/:id/events', (c) => {
-      const id = c.req.param('id');
+    .get('/:id/events', idParam, (c) => {
+      const { id } = c.req.valid('param');
       requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       const rows = db
         .select()
@@ -270,9 +270,9 @@ export function createInvoicesRoute(db: Database) {
         .all();
       return c.json(rows);
     })
-    .get('/:id', (c) => c.json(invoiceWithPositions(db, c.req.param('id'))))
-    .put('/:id', jsonBody(invoiceUpdatePayloadSchema), (c) => {
-      const id = c.req.param('id');
+    .get('/:id', idParam, (c) => c.json(invoiceWithPositions(db, c.req.valid('param').id)))
+    .put('/:id', idParam, jsonBody(invoiceUpdatePayloadSchema), (c) => {
+      const { id } = c.req.valid('param');
       const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
 
       // Editier-Sperre: once paid or submitted, the invoice is immutable.
@@ -304,25 +304,20 @@ export function createInvoicesRoute(db: Database) {
               .values(positions.map((p) => toPositionInsert(id, p)))
               .run();
           }
-          recalcEligibleAmount(tx as unknown as Database, id);
+          recalcEligibleAmount(tx, id);
         });
       } else if (Object.keys(changes).length > 0) {
         db.update(invoices).set(changes).where(eq(invoices.id, id)).run();
       }
       return c.json(invoiceWithPositions(db, id));
     })
-    .delete('/:id', (c) => {
+    .delete('/:id', idParam, (c) => {
+      const { id } = c.req.valid('param');
       // Cascades to positions, status events, and the submission (FK ON DELETE CASCADE).
-      const deleted = db
-        .delete(invoices)
-        .where(eq(invoices.id, c.req.param('id')))
-        .returning()
-        .get();
-      if (!deleted) throw new HTTPException(404, { message: 'Rechnung nicht gefunden' });
-      return c.body(null, 204);
+      return c.body(deleteOr404(db, invoices, id, 'Rechnung nicht gefunden'), 204);
     })
-    .post('/:id/review', jsonBody(invoiceReviewChangeSchema), (c) => {
-      const id = c.req.param('id');
+    .post('/:id/review', idParam, jsonBody(invoiceReviewChangeSchema), (c) => {
+      const { id } = c.req.valid('param');
       const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       const input = c.req.valid('json');
       if (status.review === input.status) {
@@ -342,8 +337,8 @@ export function createInvoicesRoute(db: Database) {
       appendEvent(db, id, 'review', input.status, input.note);
       return c.json(invoiceDto(db, findInvoice(db, id)!));
     })
-    .post('/:id/payment', jsonBody(invoicePaymentChangeSchema), (c) => {
-      const id = c.req.param('id');
+    .post('/:id/payment', idParam, jsonBody(invoicePaymentChangeSchema), (c) => {
+      const { id } = c.req.valid('param');
       const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       const input = c.req.valid('json');
       if (status.payment === input.status) {
@@ -361,8 +356,8 @@ export function createInvoicesRoute(db: Database) {
       appendEvent(db, id, 'payment', input.status, input.note, changedAt);
       return c.json(invoiceDto(db, findInvoice(db, id)!));
     })
-    .post('/:id/submit', jsonBody(submissionInputSchema), (c) => {
-      const id = c.req.param('id');
+    .post('/:id/submit', idParam, jsonBody(submissionInputSchema), (c) => {
+      const { id } = c.req.valid('param');
       const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       if (status.review !== 'geprüft') {
         throw new HTTPException(409, {
@@ -386,14 +381,14 @@ export function createInvoicesRoute(db: Database) {
           })
           .returning()
           .get();
-        appendEvent(tx as unknown as Database, id, 'submission', 'eingereicht');
+        appendEvent(tx, id, 'submission', 'eingereicht');
         return row;
       });
 
       return c.json(submission, 201);
     })
-    .get('/:id/submission', (c) => {
-      const id = c.req.param('id');
+    .get('/:id/submission', idParam, (c) => {
+      const { id } = c.req.valid('param');
       requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       const submission = requireRow(
         () => findLatestSubmission(db, id),
@@ -401,10 +396,10 @@ export function createInvoicesRoute(db: Database) {
       );
       return c.json(submission);
     })
-    .put('/:id/submission', jsonBody(submissionUpdateSchema), (c) => {
+    .put('/:id/submission', idParam, jsonBody(submissionUpdateSchema), (c) => {
       // Corrects the submission captured by /submit in place (issue #230
       // "Bearbeiten") — the submission track stays 'eingereicht', no new event.
-      const id = c.req.param('id');
+      const { id } = c.req.valid('param');
       const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       if (status.submission !== 'eingereicht') {
         throw new HTTPException(409, {
@@ -430,8 +425,8 @@ export function createInvoicesRoute(db: Database) {
       );
       return c.json(updated);
     })
-    .put('/:id/refund', jsonBody(invoiceRefundPayloadSchema), (c) => {
-      const id = c.req.param('id');
+    .put('/:id/refund', idParam, jsonBody(invoiceRefundPayloadSchema), (c) => {
+      const { id } = c.req.valid('param');
       const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       // From 'eingereicht' this captures the refund for the first time and advances
       // the submission track to 'erstattet'; from 'erstattet' it corrects the
@@ -455,7 +450,7 @@ export function createInvoicesRoute(db: Database) {
         }
         // Update submission refund_date if provided.
         if (input.refund_date) {
-          const latest = findLatestSubmission(tx as unknown as Database, id);
+          const latest = findLatestSubmission(tx, id);
           if (latest) {
             tx.update(submissions)
               .set({ refund_date: input.refund_date })
@@ -464,16 +459,16 @@ export function createInvoicesRoute(db: Database) {
           }
         }
         if (isFirstCapture) {
-          appendEvent(tx as unknown as Database, id, 'submission', 'erstattet', input.note);
+          appendEvent(tx, id, 'submission', 'erstattet', input.note);
         }
       });
 
       return c.json(invoiceWithPositions(db, id));
     })
-    .post('/:id/submission/revert', jsonBody(invoiceRevertSchema), (c) => {
+    .post('/:id/submission/revert', idParam, jsonBody(invoiceRevertSchema), (c) => {
       // Steps the submission track back one level (issue #230 "Löschen"),
       // discarding the data that step captured.
-      const id = c.req.param('id');
+      const { id } = c.req.valid('param');
       const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
       if (status.submission === 'nicht_eingereicht') {
         throw new HTTPException(409, {
@@ -493,11 +488,11 @@ export function createInvoicesRoute(db: Database) {
             .set({ refund_date: null })
             .where(eq(submissions.invoice_id, id))
             .run();
-          appendEvent(tx as unknown as Database, id, 'submission', 'eingereicht', input.note);
+          appendEvent(tx, id, 'submission', 'eingereicht', input.note);
         } else {
           // eingereicht → nicht_eingereicht: discard the submission row entirely.
           tx.delete(submissions).where(eq(submissions.invoice_id, id)).run();
-          appendEvent(tx as unknown as Database, id, 'submission', 'nicht_eingereicht', input.note);
+          appendEvent(tx, id, 'submission', 'nicht_eingereicht', input.note);
         }
       });
 

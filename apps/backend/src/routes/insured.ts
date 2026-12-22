@@ -26,11 +26,13 @@ import { z } from 'zod';
 
 import type { Database } from '../db/client.js';
 import { contracts, insuredPersons, persons } from '../db/schema.js';
-import { assertFkExists, requireRow, updateOrReturn } from '../lib/db-helpers.js';
+import { assertFkExists, deleteOr404, requireRow, updateOrReturn } from '../lib/db-helpers.js';
 import { serializeInsuredPerson } from '../lib/serialize.js';
-import { jsonBody, queryParams } from '../lib/validation.js';
+import { idParam, jsonBody, pathParams, queryParams } from '../lib/validation.js';
 
 const listQuerySchema = z.object({ contract_id: uuid.optional() });
+
+const contractParams = pathParams(z.object({ contractId: uuid }));
 
 // The nested create takes its contract from the path, so the body omits it.
 const nestedCreateSchema = insuredPersonCreateSchema.omit({ contract_id: true });
@@ -96,8 +98,8 @@ export function createInsuredRoute(db: Database) {
         const body: InsuredPerson[] = rows;
         return c.json(body);
       })
-      .get('/contracts/:contractId/insured', (c) => {
-        const contractId = c.req.param('contractId');
+      .get('/contracts/:contractId/insured', contractParams, (c) => {
+        const { contractId } = c.req.valid('param');
         assertFkExists(db, contracts, contractId, `Vertrag ${contractId} existiert nicht`);
         const rows = selectInsuredWithName(db)
           .where(eq(insuredPersons.contract_id, contractId))
@@ -105,8 +107,8 @@ export function createInsuredRoute(db: Database) {
         const body: InsuredPerson[] = rows;
         return c.json(body);
       })
-      .post('/contracts/:contractId/insured', jsonBody(nestedCreateSchema), (c) => {
-        const contractId = c.req.param('contractId');
+      .post('/contracts/:contractId/insured', contractParams, jsonBody(nestedCreateSchema), (c) => {
+        const { contractId } = c.req.valid('param');
         assertFkExists(db, contracts, contractId, `Vertrag ${contractId} existiert nicht`);
         const input = c.req.valid('json');
         assertFkExists(db, persons, input.person_id, `Person ${input.person_id} existiert nicht`);
@@ -118,15 +120,13 @@ export function createInsuredRoute(db: Database) {
           .get();
         return c.json(serializeInsuredPerson(row, personNameOf(db, row.person_id)), 201);
       })
-      .get('/insured/:id', (c) => {
-        const row = requireRow(
-          () => findInsured(db, c.req.param('id')),
-          'Versicherte Person nicht gefunden',
-        );
+      .get('/insured/:id', idParam, (c) => {
+        const { id } = c.req.valid('param');
+        const row = requireRow(() => findInsured(db, id), 'Versicherte Person nicht gefunden');
         return c.json(row);
       })
-      .put('/insured/:id', jsonBody(insuredPersonUpdateSchema), (c) => {
-        const id = c.req.param('id');
+      .put('/insured/:id', idParam, jsonBody(insuredPersonUpdateSchema), (c) => {
+        const { id } = c.req.valid('param');
         const existing = requireRow(() => findInsured(db, id), 'Versicherte Person nicht gefunden');
         const input = c.req.valid('json');
         if (input.contract_id !== undefined)
@@ -165,17 +165,14 @@ export function createInsuredRoute(db: Database) {
         );
         return c.json(row);
       })
-      .delete('/insured/:id', (c) => {
+      .delete('/insured/:id', idParam, (c) => {
+        const { id } = c.req.valid('param');
         // Cascades to the insured person's invoices (and their positions and
         // submissions) and BRE periods (FK ON DELETE CASCADE, §5.5).
-        const deleted = db
-          .delete(insuredPersons)
-          .where(eq(insuredPersons.id, c.req.param('id')))
-          .returning()
-          .get();
-        if (!deleted)
-          throw new HTTPException(404, { message: 'Versicherte Person nicht gefunden' });
-        return c.body(null, 204);
+        return c.body(
+          deleteOr404(db, insuredPersons, id, 'Versicherte Person nicht gefunden'),
+          204,
+        );
       })
   );
 }

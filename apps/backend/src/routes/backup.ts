@@ -30,16 +30,7 @@ import { HTTPException } from 'hono/http-exception';
 
 import type { Config } from '../config.js';
 import type { Database } from '../db/client.js';
-import {
-  brePeriods,
-  contracts,
-  insuredPersons,
-  invoicePositions,
-  invoiceStatusEvents,
-  invoices,
-  persons,
-  submissions,
-} from '../db/schema.js';
+import { schema } from '../db/schema.js';
 
 /** The 16-byte SQLite file header: the ASCII "SQLite format 3" plus a NUL. */
 const SQLITE_MAGIC = Buffer.from('SQLite format 3\0', 'latin1');
@@ -48,8 +39,8 @@ const SQLITE_MAGIC = Buffer.from('SQLite format 3\0', 'latin1');
 const MAX_IMPORT_BYTES = 256 * 1024 * 1024; // 256 MiB
 
 /**
- * Application tables eligible for restore, in parent-before-child order. This
- * must cover *every* user-data table so an import fully round-trips the export
+ * Application tables eligible for restore, in the parent-before-child order of
+ * the Drizzle `schema`. This must cover *every* user-data table so an import fully round-trips the export
  * (Art. 20) and leaves no orphaned child rows: the reload clears and reloads
  * exactly these tables, so any table left out would keep its stale rows while
  * its parent is replaced — dangling references the final `foreign_key_check`
@@ -57,16 +48,7 @@ const MAX_IMPORT_BYTES = 256 * 1024 * 1024; // 256 MiB
  * deliberately excluded: the live database keeps its own migration state, we
  * only reload user data.
  */
-const APP_TABLES = [
-  persons,
-  contracts,
-  insuredPersons,
-  invoices,
-  invoicePositions,
-  invoiceStatusEvents,
-  submissions,
-  brePeriods,
-].map(getTableName);
+const APP_TABLES = Object.values(schema).map(getTableName);
 
 interface BackupDeps {
   db: Database;
