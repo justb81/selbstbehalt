@@ -5,28 +5,9 @@
   import { page } from '$app/state';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
   import { cn } from '@selbstbehalt/ui/utils';
+  import { isActive, overflowItems, primaryItems } from '#lib/nav-items.js';
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
   import ScanLineIcon from '@lucide/svelte/icons/scan-line';
-
-  // Primary items shown directly in the top bar.
-  const primaryItems = [
-    { href: '/', label: 'Dashboard' },
-    { href: '/invoices', label: 'Rechnungen' },
-    { href: '/stats', label: 'Auswertung' },
-  ] as const;
-
-  // Seldom-visited sections moved to the overflow dropdown.
-  const overflowItems = [
-    { href: '/persons', label: 'Personen' },
-    { href: '/contracts', label: 'Verträge' },
-    { href: '/insured', label: 'Versicherte' },
-    { href: '/settings', label: 'Einstellungen' },
-  ] as const;
-
-  function isActive(href: string, pathname: string): boolean {
-    if (href === '/') return pathname === '/';
-    return pathname === href || pathname.startsWith(`${href}/`);
-  }
 
   const overflowActive = $derived(
     overflowItems.some((item) => isActive(item.href, page.url.pathname)),

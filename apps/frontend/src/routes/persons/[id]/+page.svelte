@@ -12,7 +12,7 @@
   import { api, ApiError } from '#lib/api/index.js';
   import { formatDate, type Person } from '@selbstbehalt/shared';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
-  import { destructiveOutlineClass } from '#lib/utils/button-variants.js';
+  import { destructiveOutlineClass } from '#lib/utils/variant-classes.js';
   import LoadingState from '#lib/components/LoadingState.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';
   import { Button } from '@selbstbehalt/ui/button';
@@ -118,7 +118,7 @@
   {#if loading}
     <LoadingState label="Person wird geladen …" />
   {:else if loadError}
-    <ErrorState title="Fehler beim Laden" message={loadError} onRetry={load} />
+    <ErrorState message={loadError} onRetry={load} />
   {:else if person}
     {#if editing}
       <form

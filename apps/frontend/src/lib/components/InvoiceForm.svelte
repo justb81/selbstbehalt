@@ -24,10 +24,8 @@
     isNonScheduleCategory,
     roundCents,
     todayIso,
-    type BenefitCategory,
     type InvoicePositionInput,
     type InvoiceWithPositions,
-    type InsuredPerson,
     type ProviderType,
   } from '@selbstbehalt/shared';
   import {
@@ -37,8 +35,7 @@
   } from '@selbstbehalt/medic-invoice-check';
   import { settings } from '#lib/stores/settings.js';
   import { computeErstattung, type ErstattungPosition } from '#lib/utils/erstattungs-engine.js';
-  import { type AuslagenDerivationPosition } from '#lib/utils/auslagen-benefit-category.js';
-  import { resolveBenefitCategory } from '#lib/utils/benefit-category.js';
+  import { resolveInvoiceBenefitCategories } from '#lib/utils/benefit-category.js';
   import {
     aggregatePriorClaims,
     patientAgeAt,
@@ -49,6 +46,7 @@
   import { Label } from '@selbstbehalt/ui/label';
   import { Textarea } from '@selbstbehalt/ui/textarea';
   import OptionSelect from '#lib/components/OptionSelect.svelte';
+  import type { InsuredOption } from '#lib/api/invoice-form-data.js';
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
   import { Checkbox } from '#lib/components/ui/checkbox/index.js';
   import ErrorState from '#lib/components/ErrorState.svelte';
@@ -94,12 +92,8 @@
      * `persons.birth_date` — it feeds the Erstattungs-Engine's age-bound limits and
      * may legitimately be absent (the engine then skips them with a note).
      */
-    insuredOptions: {
-      id: string;
-      label: string;
-      insuredPerson?: InsuredPerson;
-      birthDate?: string | null;
-    }[];
+    insuredOptions: (Pick<InsuredOption, 'id' | 'label'> &
+      Partial<Pick<InsuredOption, 'insuredPerson' | 'birthDate'>>)[];
     /** Snippet rendered next to the submit button — typically a cancel link from the parent. */
     cancel?: Snippet;
     disabled?: boolean;
@@ -196,19 +190,11 @@
 
   /**
    * The tariff benefit category resolved and persisted for each position — via the
-   * shared {@link resolveBenefitCategory} helper (fee-table lookup, or Auslagen honorar
-   * dominance for the Sammelpositionen, issue #251). Also fed to the Erstattungs-Engine
-   * and stored on the position so the per-category refund entry can group without a
-   * fee-table re-lookup.
+   * shared {@link resolveInvoiceBenefitCategories} helper. Also fed to the
+   * Erstattungs-Engine and stored on the position so the per-category refund entry can
+   * group without a fee-table re-lookup.
    */
-  const benefitCategories = $derived.by((): BenefitCategory[] => {
-    const honorarPositions: AuslagenDerivationPosition[] = positions.map((p) => ({
-      goaeCategory: p.goae_category,
-      benefitCategory: p.benefit_category,
-      chargedAmount: p.charged_amount,
-    }));
-    return positions.map((p) => resolveBenefitCategory(p, honorarPositions, providerType));
-  });
+  const benefitCategories = $derived(resolveInvoiceBenefitCategories(positions, providerType));
 
   const selectedOption = $derived(insuredOptions.find((o) => o.id === insuredPersonId));
   const selectedInsuredPerson = $derived(selectedOption?.insuredPerson);

@@ -6,36 +6,13 @@
   import { page } from '$app/state';
   import * as Sheet from '#lib/components/ui/sheet/index.js';
   import { cn } from '@selbstbehalt/ui/utils';
-  import ChartBarIcon from '@lucide/svelte/icons/chart-bar';
+  import { isActive, overflowItems, primaryItems } from '#lib/nav-items.js';
   import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-  import FileBadgeIcon from '@lucide/svelte/icons/file-badge';
-  import HouseIcon from '@lucide/svelte/icons/house';
-  import ReceiptIcon from '@lucide/svelte/icons/receipt';
   import ScanLineIcon from '@lucide/svelte/icons/scan-line';
-  import SettingsIcon from '@lucide/svelte/icons/settings';
-  import UserCheckIcon from '@lucide/svelte/icons/user-check';
-  import UsersIcon from '@lucide/svelte/icons/users';
 
-  // Daily-goal items flanking the center FAB.
-  const leftItems = [
-    { href: '/', label: 'Dashboard', icon: HouseIcon },
-    { href: '/invoices', label: 'Rechnungen', icon: ReceiptIcon },
-  ] as const;
-
-  const rightItems = [{ href: '/stats', label: 'Auswertung', icon: ChartBarIcon }] as const;
-
-  // Seldom-visited sections surfaced via the bottom sheet.
-  const overflowItems = [
-    { href: '/persons', label: 'Personen', icon: UsersIcon },
-    { href: '/contracts', label: 'Verträge', icon: FileBadgeIcon },
-    { href: '/insured', label: 'Versicherte', icon: UserCheckIcon },
-    { href: '/settings', label: 'Einstellungen', icon: SettingsIcon },
-  ] as const;
-
-  function isActive(href: string, pathname: string): boolean {
-    if (href === '/') return pathname === '/';
-    return pathname === href || pathname.startsWith(`${href}/`);
-  }
+  // The primary sections flank the center FAB, two on its left.
+  const leftItems = primaryItems.slice(0, 2);
+  const rightItems = primaryItems.slice(2);
 
   let sheetOpen = $state(false);
 

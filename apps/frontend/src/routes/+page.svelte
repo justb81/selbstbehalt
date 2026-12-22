@@ -15,15 +15,15 @@
     formatDate,
     formatEur,
     insuredPersonLabel,
+    leistungsjahrOf,
     rollupYearToRY,
     type InsuredPerson,
     type Invoice,
-    type PositionYearRollup,
   } from '@selbstbehalt/shared';
   import { resolvePaymentReminderLeadDays, settings } from '#lib/stores/settings.js';
-  import { ampelPriority, computeSelbstbehaltRadar } from '#lib/utils/selbstbehalt-radar.js';
+  import { ampelPriority, radarForPerson } from '#lib/utils/selbstbehalt-radar.js';
   import { summarizeDueInvoices } from '#lib/utils/payment-reminders.js';
-  import { partialFailureMessage, settledValues } from '#lib/utils/partial-load.js';
+  import { loadPersonRollups, type PersonRollups } from '#lib/api/person-rollups.js';
   import PersonStatusCard from '#lib/components/PersonStatusCard.svelte';
   import InvoiceBadge from '#lib/components/InvoiceBadge.svelte';
   import PaymentDueBadge from '#lib/components/PaymentDueBadge.svelte';
@@ -38,7 +38,7 @@
   let insuredPersons = $state<InsuredPerson[]>([]);
   // `rollup: null` = did not load, kept apart from a loaded roll-up with no row
   // for the year (which genuinely is zero) — issue #381.
-  let rollupResults = $state<{ id: string; rollup: PositionYearRollup | null }[]>([]);
+  let rollups = $state<PersonRollups['rollups']>(new Map());
   let contractCount = $state(0);
   let yearInvoiceCount = $state(0);
   let totalAmount = $state(0);
@@ -84,7 +84,8 @@
         : null,
     ].filter((p): p is string => p !== null),
   );
-  const year = new Date().getFullYear();
+  const asOf = new Date();
+  const year = leistungsjahrOf(asOf);
   // resolve() has no query-string support; appended here once so the links below
   // can stay plain, single-line <a>.
   const pendingSubmissionsHref = `${resolve('/invoices')}?submission=eingereicht`;
@@ -124,16 +125,7 @@
       }
 
       // Positions roll-up per person (architecture §8.5.1, #239) for the Selbstbehalt radar.
-      const rollupSettled = await Promise.allSettled(
-        insuredPersons.map((ip) => api.stats.positions(ip.id)),
-      );
-      const rollups = settledValues(rollupSettled);
-      rollupResults = insuredPersons.map((ip, i) => ({ id: ip.id, rollup: rollups[i] ?? null }));
-      rollupWarning = partialFailureMessage(
-        rollups.filter((r) => r === null).length,
-        rollups.length,
-        'Selbstbehalt-Werte',
-      );
+      ({ rollups, warning: rollupWarning } = await loadPersonRollups(insuredPersons));
     } catch {
       hasError = true;
     } finally {
@@ -164,23 +156,20 @@
   // Forward-looking Selbstbehalt/Einreich-Ampel per person for the current year (#234).
   const personRadars = $derived(
     insuredPersons.flatMap((ip) => {
-      const rollup = rollupResults.find((r) => r.id === ip.id)?.rollup;
+      const rollup = rollups.get(ip.id);
       // Unknown is not zero: without a roll-up, no Ampel at all (issue #381).
       if (!rollup) return [];
       const row = rollup.years.find((y) => y.year === year);
       return {
         ip,
-        radar: computeSelbstbehaltRadar({
-          year,
+        radar: radarForPerson(
+          ip,
           // Safe now: a missing row on a *loaded* roll-up genuinely is R_Y = 0.
-          R_Y: rollupYearToRY(row),
-          alreadyReimbursed: row?.refund_amount ?? 0,
-          selbstbehalt: ip.self_retention,
-          breStructure: ip.bre_structure ?? null,
-          monthlyPremium: ip.monthly_premium,
-          discountRate: $settings.discountRate,
-          claimFreeProbability: $settings.claimFreeProbability,
-        }),
+          { R_Y: rollupYearToRY(row), alreadyReimbursed: row?.refund_amount ?? 0 },
+          year,
+          $settings,
+          asOf,
+        ),
       };
     }),
   );

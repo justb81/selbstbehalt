@@ -16,15 +16,16 @@
   import {
     formatEur,
     insuredPersonLabel,
+    leistungsjahrOf,
     rollupYearToRY,
     type BREHistory,
     type InsuredPerson,
-    type PositionYearRollup,
     type YearStats,
   } from '@selbstbehalt/shared';
   import { settings } from '#lib/stores/settings.js';
-  import { computeSelbstbehaltRadar } from '#lib/utils/selbstbehalt-radar.js';
+  import { radarForPerson } from '#lib/utils/selbstbehalt-radar.js';
   import { partialFailureMessage, settledTuple, settledValues } from '#lib/utils/partial-load.js';
+  import { loadPersonRollups, type PersonRollups } from '#lib/api/person-rollups.js';
   import { readNumberParam, readParam, withParam } from '#lib/utils/url-state.js';
   import CostsRefundsChart from '#lib/components/CostsRefundsChart.svelte';
   import BreProgressionChart from '#lib/components/BreProgressionChart.svelte';
@@ -39,7 +40,8 @@
 
   type PersonOption = { id: string; label: string };
 
-  const currentYear = new Date().getFullYear();
+  const asOf = new Date();
+  const currentYear = leistungsjahrOf(asOf);
 
   // ---- Base data (contracts, invoices, insured persons) ----
   let loading = $state(true);
@@ -48,9 +50,10 @@
   let hasInvoiceYears = $state(false);
   let personOptions = $state<PersonOption[]>([]);
   let insuredPersons = $state<InsuredPerson[]>([]);
-  // `rollup: null` means "did not load" — kept apart from a loaded roll-up that
+  // A `null` roll-up means "did not load" — kept apart from a loaded roll-up that
   // simply has no row for the year, which genuinely is R_Y = 0 (issue #381).
-  let rollupResults = $state<{ id: string; rollup: PositionYearRollup | null }[]>([]);
+  let rollups = $state<PersonRollups['rollups']>(new Map());
+  let rollupWarning = $state<string | null>(null);
   let availableYears = $state<number[]>([currentYear]);
 
   // Filterzustand lebt in der URL (issue #461): Reload und Zurück-Navigation
@@ -143,15 +146,7 @@
         };
       });
 
-      // Positions roll-up per person (architecture §8.5.1, #239) for the Selbstbehalt radar.
-      // Settled, not `all`: one person's failure must not lose the others — and
-      // must not be swallowed either, or a missing roll-up renders as a green
-      // "Einreichen folgenlos" Ampel (issue #381).
-      const rollupSettled = await Promise.allSettled(
-        insuredPersons.map((ip) => api.stats.positions(ip.id)),
-      );
-      const values = settledValues(rollupSettled);
-      rollupResults = insuredPersons.map((ip, i) => ({ id: ip.id, rollup: values[i] ?? null }));
+      ({ rollups, warning: rollupWarning } = await loadPersonRollups(insuredPersons));
     } finally {
       loading = false;
     }
@@ -197,7 +192,7 @@
   // (issue #234) — always the current year, independent of the retrospective year selector.
   const personRadars = $derived(
     insuredPersons.flatMap((ip) => {
-      const rollup = rollupResults.find((r) => r.id === ip.id)?.rollup;
+      const rollup = rollups.get(ip.id);
       // No roll-up means the value is unknown, not zero — render nothing rather
       // than a confident "nothing claimed yet" verdict (issue #381).
       if (!rollup) return [];
@@ -205,27 +200,16 @@
       return {
         ip,
         label: personOptions.find((o) => o.id === ip.id)?.label ?? insuredPersonLabel(ip),
-        radar: computeSelbstbehaltRadar({
-          year: currentYear,
+        radar: radarForPerson(
+          ip,
           // Safe now: a missing row on a *loaded* roll-up genuinely is R_Y = 0.
-          R_Y: rollupYearToRY(row),
-          alreadyReimbursed: row?.refund_amount ?? 0,
-          selbstbehalt: ip.self_retention,
-          breStructure: ip.bre_structure ?? null,
-          monthlyPremium: ip.monthly_premium,
-          discountRate: $settings.discountRate,
-          claimFreeProbability: $settings.claimFreeProbability,
-        }),
+          { R_Y: rollupYearToRY(row), alreadyReimbursed: row?.refund_amount ?? 0 },
+          currentYear,
+          $settings,
+          asOf,
+        ),
       };
     }),
-  );
-
-  const rollupWarning = $derived(
-    partialFailureMessage(
-      rollupResults.filter((r) => r.rollup === null).length,
-      rollupResults.length,
-      'Selbstbehalt-Werte',
-    ),
   );
 
   onMount(loadBase);

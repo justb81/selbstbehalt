@@ -11,6 +11,7 @@
   import { formatDate, type Invoice, type PaymentDueState } from '@selbstbehalt/shared';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { cn } from '@selbstbehalt/ui/utils';
+  import { badgeTintClass } from '#lib/utils/variant-classes.js';
   import { resolvePaymentReminderLeadDays, settings } from '#lib/stores/settings.js';
   import { classifyInvoiceDue, type PaymentDueOptions } from '#lib/utils/payment-reminders.js';
 
@@ -38,10 +39,6 @@
     }),
   );
 
-  /** Amber = needs attention soon, destructive = already missed. */
-  const ATTENTION =
-    'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300';
-
   const label = $derived.by(() => {
     const { state, days, dueDate } = due;
     switch (state) {
@@ -60,9 +57,10 @@
     }
   });
 
+  /** Amber = needs attention soon, destructive = already missed. */
   const CLASSES: Partial<Record<PaymentDueState, string>> = {
-    faellig_bald: ATTENTION,
-    terminiert_spaet: ATTENTION,
+    faellig_bald: badgeTintClass.amber,
+    terminiert_spaet: badgeTintClass.amber,
   };
 
   const variant = $derived(due.state === 'ueberfaellig' ? 'destructive' : 'outline');

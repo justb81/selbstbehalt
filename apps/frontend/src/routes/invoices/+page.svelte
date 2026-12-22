@@ -84,7 +84,7 @@
   {#if loading}
     <LoadingState label="Rechnungen werden geladen …" />
   {:else if error}
-    <ErrorState title="Fehler beim Laden" message={error} onRetry={load} />
+    <ErrorState message={error} onRetry={load} />
   {:else}
     {#if filterWarning}
       <ErrorState

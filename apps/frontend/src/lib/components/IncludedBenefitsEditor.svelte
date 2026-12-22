@@ -18,6 +18,7 @@
 -->
 <script lang="ts">
   import {
+    BENEFIT_LIMIT_SCOPE_LABELS,
     BENEFIT_CATEGORY_LABELS,
     benefitCategoryValues,
     benefitLimitScopeValues,
@@ -50,12 +51,6 @@
   };
 
   let { value, onchange, disabled = false, idPrefix = 'benefits' }: Props = $props();
-
-  const BENEFIT_LIMIT_SCOPE_LABELS: Record<BenefitLimitScope, string> = {
-    behandlung: 'Je Behandlungsfall',
-    jahr: 'Pro Kalenderjahr',
-    lebenslang: 'Lebenslang',
-  };
 
   type UiTier = { up_to: number | undefined; pct: number | undefined };
   type UiLimit = {

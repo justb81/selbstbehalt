@@ -14,6 +14,7 @@
   import { api, ApiError } from '#lib/api/index.js';
   import type { InvoiceStatus } from '@selbstbehalt/shared';
   import InvoiceBadge from './InvoiceBadge.svelte';
+  import { destructiveOutlineClass } from '#lib/utils/variant-classes.js';
   import { Button } from '@selbstbehalt/ui/button';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 
@@ -49,8 +50,6 @@
     erstattet:
       'Die erfassten Erstattungsbeträge werden gelöscht; der Status wird auf „Eingereicht" zurückgesetzt.',
   };
-
-  const destructiveOutline = 'border-destructive text-destructive hover:bg-destructive/10';
 
   let confirmRevert = $state(false);
   let revertError = $state<string | null>(null);
@@ -107,7 +106,7 @@
       <Button
         variant="outline"
         size="sm"
-        class={destructiveOutline}
+        class={destructiveOutlineClass}
         onclick={() => (confirmRevert = true)}
         disabled={busy}
       >
@@ -122,7 +121,7 @@
       <Button
         variant="outline"
         size="sm"
-        class={destructiveOutline}
+        class={destructiveOutlineClass}
         onclick={() => (confirmRevert = true)}
         disabled={busy}
       >

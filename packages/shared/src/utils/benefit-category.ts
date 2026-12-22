@@ -8,7 +8,7 @@
  * per-position picker) and the reimbursement wiring in `apps/frontend` derive and
  * label categories the same way, without duplicating the mapping. See architecture §8.4.
  */
-import type { BenefitCategory, ProviderType } from '../enums.js';
+import type { BenefitCategory, BenefitLimitScope, ProviderType } from '../enums.js';
 
 /**
  * Provider type → its default benefit area, used as the whole-invoice fallback when
@@ -58,4 +58,11 @@ export const BENEFIT_CATEGORY_LABELS: Record<BenefitCategory, string> = {
   hilfsmittel: 'Hilfsmittel',
   wahlleistung: 'Wahlleistung',
   sonstiges: 'Sonstiges',
+};
+
+/** German display names for the scope of a tariff `limits` entry (`benefitLimitScopeValues`). */
+export const BENEFIT_LIMIT_SCOPE_LABELS: Record<BenefitLimitScope, string> = {
+  behandlung: 'Je Behandlungsfall',
+  jahr: 'Pro Leistungsjahr',
+  lebenslang: 'Lebenslang',
 };

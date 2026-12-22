@@ -6,15 +6,8 @@
   per affected service year. Links to the full year verdict on the insured person's page.
   Replaces the standalone GCPCard on the invoice detail page.
 -->
-<script lang="ts">
-  import { resolve } from '$app/paths';
-  import { formatEur } from '@selbstbehalt/shared';
-  import { cn } from '@selbstbehalt/ui/utils';
-  import { Card, CardContent, CardHeader } from '@selbstbehalt/ui/card';
-  import { Badge } from '#lib/components/ui/badge/index.js';
-  import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
-
-  interface YearContribution {
+<script module lang="ts">
+  export interface YearContribution {
     /** Service year Y (from treatment_date). */
     year: number;
     /** This invoice's share of R_Y for year Y. */
@@ -29,6 +22,15 @@
      */
     alreadyBroken: boolean;
   }
+</script>
+
+<script lang="ts">
+  import { resolve } from '$app/paths';
+  import { formatEur } from '@selbstbehalt/shared';
+  import { cn } from '@selbstbehalt/ui/utils';
+  import { Card, CardContent, CardHeader } from '@selbstbehalt/ui/card';
+  import { Badge } from '#lib/components/ui/badge/index.js';
+  import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 
   let {
     contributions,
