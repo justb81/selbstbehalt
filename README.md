@@ -143,7 +143,7 @@ Tooling is shared from the repo root to stay DRY: a single [`tsconfig.base.json`
 
 ### Continuous integration & branch protection
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push to `main` and every pull request, with a per-ref concurrency group that cancels superseded runs. It executes lint → format check → typecheck → test (with coverage) → build (matrixed over the active Node LTS), plus a separate Playwright E2E job that uploads its report on failure.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push to `main` and every pull request (docs- and asset-only changes are skipped), with a per-ref concurrency group that cancels superseded runs. It executes lint → format check → typecheck → test (with coverage) → build (matrixed over the active Node LTS), plus a separate Playwright E2E job that uploads its report on failure.
 
 `main` should be protected so these checks are **required** before merge. In **Settings → Branches → Branch protection rules** for `main`, enable _Require status checks to pass before merging_ and select **`Lint · Typecheck · Test · Build`** and **`E2E (Playwright)`**.
 
@@ -155,41 +155,10 @@ The cooldown is also enforced **against the committed lockfile**: pnpm 11 verifi
 
 ### Security & supply-chain automation
 
-Because the app handles Art. 9 DSGVO health data and forbids runtime third-party
-dependencies, vulnerabilities and license/supply-chain risks are caught
-automatically. Two workflows run on every push to `main` and every pull request
-(plus a weekly schedule):
-
-- [`codeql.yml`](.github/workflows/codeql.yml) — GitHub **CodeQL** static analysis
-  for JavaScript/TypeScript (`security-and-quality` query suite); results appear
-  under the repository's **Security → Code scanning** tab.
-- [`security.yml`](.github/workflows/security.yml) — one job, three checks:
-  - **Dependency audit** — `pnpm audit --prod --audit-level high` fails the build
-    on any high/critical advisory in a production dependency (`pnpm audit` locally).
-  - **License compliance** — [`scripts/check-licenses.mjs`](scripts/check-licenses.mjs)
-    enforces an OSI-compatible allowlist over all production dependencies
-    (`pnpm licenses:check` locally); see [`docs/architecture.md`](docs/architecture.md) §11.
-  - **SBOM** — a [CycloneDX](https://cyclonedx.org/) SBOM (`sbom.cdx.json`) is
-    generated per build and uploaded as the `sbom-cyclonedx` artifact.
-
-[Dependabot](.github/dependabot.yml) keeps npm packages, GitHub Actions and
-container base images (Dockerfiles, reverse-proxy compose files) patched with
-grouped, cooldown-gated PRs (see above). It only bumps image tags — what an image
-contains (apt packages, embedded binaries) needs an image scanner. Every action is pinned to a
-full commit SHA with its version as a trailing comment — a re-pointed upstream
-tag can therefore not change what a workflow runs, and Dependabot keeps the pins
-current. Each workflow also declares the minimal `permissions:` it needs
-(`contents: read` unless it has to write).
-
-**GitHub-side settings** (enable once, in **Settings → Code security**):
-**Secret scanning** and **Push protection** should be on so credentials cannot be
-committed or pushed. Report vulnerabilities via [`SECURITY.md`](SECURITY.md).
-
-The privacy-by-design and DSGVO review — the documented proof that invoice images
-never leave the device, that nothing third-party loads at runtime, and that
-erasure/portability work for every entity, plus the threat model and Art.-9
-processing overview — lives in
-[`docs/privacy-threat-model.md`](docs/privacy-threat-model.md).
+CodeQL, a dependency audit, a license check, an SBOM, Dependabot and pinned
+GitHub Actions guard the code and its supply chain; [`SECURITY.md`](SECURITY.md#automated-security-tooling)
+describes them and how to report a vulnerability. The privacy review and threat
+model are in [`docs/privacy-threat-model.md`](docs/privacy-threat-model.md).
 
 ### License headers
 
@@ -225,62 +194,19 @@ for the JSON and binary files — is not a goal.
 
 ## Running with Docker (self-hosting)
 
-The stack ships as two lean, non-root container images orchestrated by
-[`docker-compose.yml`](docker-compose.yml) — a Hono/SQLite backend and an
-nginx-served static PWA — sized for a home network (Proxmox LXC / NAS /
-Coolify / Portainer). Prerequisite: Docker with the Compose v2 plugin.
+With Docker and the Compose v2 plugin:
 
 ```bash
-cp .env.example .env          # then edit .env for your host (see below)
-docker compose up -d --build  # build images and start both services
+cp .env.example .env          # then edit .env for your host
+docker compose up -d --build
 ```
 
-Prefer not to build locally? Every [release](https://github.com/justb81/selbstbehalt/releases)
-publishes multi-arch (amd64/arm64) images to GHCR — use
-[`docker-compose.release.yml`](docker-compose.release.yml) instead:
-
-```bash
-cp .env.example .env
-SELBSTBEHALT_VERSION=1.2.3 docker compose -f docker-compose.release.yml up -d
-```
-
-- The services **do not publish host ports**. They are meant to sit behind a
-  reverse proxy (e.g. Coolify/Traefik), which routes to them over the Docker
-  network; the internal ports are documented via `expose` (frontend `3000`,
-  backend `8080`). In the default **single-origin** setup you only route the
-  reverse proxy to the **frontend** — its nginx proxies `/api` to the backend
-  over the Docker network, so the browser only ever talks to one origin and the
-  proxy's Basic Auth covers the API too (no CORS, no separate backend route).
-  Add a `ports:` mapping locally if you want to reach a service directly.
-- SQLite and any saved invoice files live in bind-mounted volumes
-  (`./data/db`, `./data/files`), so data survives `docker compose restart`,
-  `down`/`up`, and image rebuilds. The backend entrypoint repairs the
-  ownership of these directories on startup (they are created root-owned by
-  the Docker daemon) and then runs the server as the unprivileged `node`
-  user, so no manual `chown` is needed.
-- Leave **`PUBLIC_API_URL`** empty for the single-origin setup above. Set it
-  only to point the browser at a **separate** backend origin (e.g.
-  `https://api.example.com`); it is baked into the frontend bundle at build
-  time, so re-run `docker compose build frontend` after changing it (or override
-  it at runtime in the app's settings). A separate origin also requires
-  `PKV_API_KEY` (the SPA does not send Basic Auth cross-origin) and
-  `CORS_ORIGINS`.
-- Set **`PKV_API_KEY`** to require an `X-API-Key` header (for external/VPN
-  access, or a separate backend origin); leave it empty when relying on the
-  reverse proxy's auth in the single-origin setup.
-
-The backend exposes an unauthenticated `/api/health` endpoint that drives the
-container healthcheck; the frontend only starts once the backend reports
-healthy (`depends_on: service_healthy`). For HTTPS + HTTP Basic Auth in front
-of the app, the CSP/security headers already baked into both services, and
-when you actually need `PKV_API_KEY`, see [`docs/hardening.md`](docs/hardening.md)
-and the checklist in [`SECURITY.md`](SECURITY.md#hardening-checklist).
-
-**[`docs/self-hosting.md`](docs/self-hosting.md)** is the full guide: Proxmox
-LXC/NAS deployment notes, the complete `.env` reference, VPN/Tailscale remote
-access, backup/restore (including the `/api/export/db` + `/api/import/db`
-endpoints), updating, and a troubleshooting/FAQ section (OCR/WebGPU, the
-handwriting limitation, camera/HTTPS requirements).
+The containers publish no host ports and belong behind an HTTPS reverse proxy.
+**[`docs/self-hosting.md`](docs/self-hosting.md)** is the full guide: pre-built
+release images, the `.env` reference, reverse proxy and remote access,
+backup/restore, updating and troubleshooting. For the security side see
+[`docs/hardening.md`](docs/hardening.md) and the checklist in
+[`SECURITY.md`](SECURITY.md#hardening-checklist).
 
 ## Releases
 

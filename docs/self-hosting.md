@@ -85,7 +85,7 @@ and never committed — it's gitignored). Variables map into
 | --- | --- | --- |
 | `DATABASE_PATH` | `data/db/pkv.sqlite` (container: `/app/db/pkv.sqlite`) | Path to the SQLite file, inside the bind-mounted `./data/db` volume. |
 | `PORT` | `8080` | Backend HTTP port (inside the container; not published by default). |
-| `CORS_ORIGINS` | `*` | Allowed CORS origins **and** the CSRF write allow-list. Irrelevant for the default single-origin setup; you *must* set it to the frontend's exact origin if you use a separate backend origin (see `X-API-Key` below), because `*` never permits cross-site writes. |
+| `CORS_ORIGINS` | `*` | Allowed CORS origins **and** the [CSRF write allow-list](hardening.md#csrf-protection). Irrelevant for the default single-origin setup; a [separate backend origin](hardening.md#external-access-x-api-key-vpn--tailscale) needs the frontend's exact origin here. |
 | `PKV_API_KEY` | _(empty)_ | Wires into the backend as `API_KEY`. Enables `X-API-Key` auth for a **separate backend origin** (VPN/Tailscale case). Leave empty when the reverse proxy's Basic Auth already covers everything (default). |
 | `PUBLIC_API_URL` | _(empty)_ | Base URL the **browser** uses to reach the backend. Leave empty for the recommended single-origin setup (frontend's nginx proxies `/api`). Baked into the frontend bundle at *build time* — changing it requires `docker compose build frontend`. |
 
@@ -93,8 +93,8 @@ Two directories are bind-mounted so data survives restarts, `down`/`up`, and
 image rebuilds:
 
 - `./data/db` — the SQLite database file.
-- `./data/files` — optional saved invoice files (only if you opt in to
-  keeping them; OCR itself never uploads images, see
+- `./data/files` — mounted for invoice files; the app currently writes nothing
+  there (OCR never uploads images, see
   [Privacy by design](../README.md#design-principles)).
 
 The backend container's entrypoint fixes the ownership of these
@@ -118,34 +118,10 @@ unprivileged `node` user — no manual `chown` needed.
 
 ## Reverse proxy & HTTPS
 
-**HTTPS is mandatory** (§7.3), even on a LAN-only deployment — use a
-self-signed certificate rather than plain HTTP, since HTTP Basic Auth
-credentials are only as safe as the transport they travel over.
-
-Three ready-to-use override examples route only the **frontend** container
-(the recommended single-origin setup: its own nginx proxies `/api` to the
-backend over the Compose network, so one Basic Auth prompt covers the whole
-app, including the API, with no CORS to configure):
-
-- [`deploy/reverse-proxy/traefik/`](../deploy/reverse-proxy/traefik/) —
-  Traefik with automatic Let's Encrypt (or a static self-signed cert) and a
-  Basic Auth middleware via Docker labels.
-- [`deploy/reverse-proxy/nginx/`](../deploy/reverse-proxy/nginx/) — a
-  standalone nginx `server` block with the same Basic Auth, using `certbot`
-  for Let's Encrypt.
-- [`deploy/reverse-proxy/caddy/`](../deploy/reverse-proxy/caddy/) — Caddy,
-  configured statically so it needs no access to the Docker socket. Adds a
-  **DNS-01** option: a publicly trusted certificate for a host that is not
-  reachable from the internet, which is the usual case here since this guide
-  advises against port-forwarding.
-
-Each example's own README covers generating the Basic Auth credentials and its
-TLS options in detail — public Let's Encrypt, a locally-trusted or self-signed
-certificate for a LAN-only host, and, in the Caddy example, DNS-01 for a host
-with no inbound ports.
-See [`docs/hardening.md`](hardening.md) for the full rationale, the CSP/
-security headers both services ship with, and the hardening checklist in
-[`SECURITY.md`](../SECURITY.md#hardening-checklist).
+[HTTPS is mandatory](hardening.md#reverse-proxy-https--http-basic-auth), even on a
+LAN. Override examples with their own READMEs for Traefik, nginx and Caddy are
+in [`deploy/reverse-proxy/`](../deploy/reverse-proxy/); before exposing the app,
+work through the [hardening checklist](../SECURITY.md#hardening-checklist).
 
 ## Remote access: VPN / Tailscale
 
@@ -156,26 +132,9 @@ WireGuard/OpenVPN of your choice) and browse to it via its Tailscale
 IP/MagicDNS name. The reverse proxy's Basic Auth still applies unchanged —
 this is the recommended way to use the app from a phone away from home.
 
-`X-API-Key` auth is for the one case that doesn't cover: publishing the
-**backend** under its own hostname/origin, separate from the frontend (e.g. a
-remote frontend build calling a Tailscale-only backend). If you need that:
-
-1. Set `PUBLIC_API_URL` to the backend's public origin — must be reachable
-   directly by the browser (never the in-Compose service name `backend`).
-   Rebuild the frontend image after changing it.
-2. Set `PKV_API_KEY` (backend `API_KEY`) to a long random secret, e.g.
-   `openssl rand -hex 32`. Every `/api/*` route then requires the matching
-   `X-API-Key` header, except the unauthenticated `/api/health` probe.
-3. Set `CORS_ORIGINS` to the frontend's exact origin — never `*` here, since
-   that would let any website call your API with a stolen/brute-forced key.
-   With a separate origin this is *required*, not just advisable: the backend
-   rejects cross-site writes (CSRF protection) unless the calling origin is
-   named here, and `*` deliberately does not count as naming it.
-4. Give the backend's own route HTTPS too — `X-API-Key` is a bearer secret
-   and must never travel over plain HTTP.
-
-See [`docs/hardening.md`](hardening.md#external-access-x-api-key-vpn--tailscale)
-for the full explanation of when you actually need this.
+Only a **backend on its own origin**, separate from the frontend, needs
+`X-API-Key`: see
+[External access](hardening.md#external-access-x-api-key-vpn--tailscale).
 
 ## MCP server
 
@@ -259,8 +218,7 @@ The **Gemini app** (web and mobile) is not supported: it expects OAuth.
 
 ## Backup & restore
 
-The database is the entire application state (no server-side files beyond
-the optional saved invoices). Two options:
+The database is the entire application state. Two options:
 
 **Volume-level (recommended, no downtime):** back up the bind-mounted
 `./data/db` and `./data/files` directories directly with whatever host-level
@@ -279,9 +237,8 @@ backend exposes a consistent-snapshot download and a validated restore:
 curl -u <user>:<password> https://pkv.example.com/api/export/db -o backup.sqlite
 
 # Import: uploads a database file to replace the current one, as a raw body
-# (no multipart form — that shape is refused so no foreign web page can reach
-# this endpoint). The backend backs up the existing DB before overwriting and
-# rejects schema-incompatible files with a clear error.
+# (multipart is refused). The backend backs up the existing DB before
+# overwriting and rejects schema-incompatible files with a clear error.
 curl -u <user>:<password> \
   -H 'Content-Type: application/octet-stream' \
   --data-binary @backup.sqlite \
@@ -312,7 +269,7 @@ them, so avoid `-v` unless you mean to wipe local data.
 
 ## Troubleshooting & FAQ
 
-**Frontend shows "Verbindung fehlgeschlagen" / can't reach the API.**
+**Frontend shows "Server nicht erreichbar" / can't reach the API.**
 Check `docker compose ps` — the frontend only starts once the backend
 reports healthy (`depends_on: service_healthy` on `/api/health`). If the
 backend is unhealthy, check `docker compose logs backend`; a common cause is

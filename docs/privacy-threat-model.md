@@ -152,18 +152,10 @@ base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none';
 upgrade-insecure-requests
 ```
 
-- `connect-src 'self'` — the decisive line: no `fetch`/XHR/WebSocket to any
-  external origin is permitted at runtime.
-- `font-src 'self'`, `default-src 'self'` — no external fonts or fallback
-  origins.
-- Documented, minimal relaxations only: `'wasm-unsafe-eval'` for the on-device
-  OCR's WebAssembly runtime (not the broader `'unsafe-eval'`); a build-generated
-  SHA-256 hash for SvelteKit's own inline init script (not `'unsafe-inline'`,
-  not a wildcard); `'unsafe-inline'` in `style-src` only for a couple of
-  shadcn-svelte primitives' dynamic inline `style` attributes; `data:`/`blob:`
-  in `img-src` for canvas-rendered previews. Each is annotated in the file
-  itself. `Permissions-Policy` grants `camera=(self)` for the scanner and
-  disables everything else (including `interest-cohort=()`).
+`connect-src 'self'` is the decisive line: no `fetch`/XHR/WebSocket to any
+external origin is permitted at runtime, and `default-src`/`font-src 'self'` allow
+no external fallback origin. The few relaxations are justified in
+[`security-headers.conf`](../apps/frontend/security-headers.conf) itself.
 
 Backend (`apps/backend/src/app.ts`, `hono/secure-headers`): `default-src 'none'`
 (API is JSON-only). `Cross-Origin-Resource-Policy: cross-origin` is relaxed

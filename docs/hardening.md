@@ -11,48 +11,19 @@ how to report a vulnerability.
 
 ## Content Security Policy & security headers
 
-Both services set their own security headers — no reverse-proxy configuration
-is required for this part; it's defense in depth on top of whatever the proxy
-adds.
+Both services set their own headers, so the reverse proxy needs no configuration
+for this part:
 
-- **Frontend** ([`apps/frontend/security-headers.conf`](../apps/frontend/security-headers.conf),
-  `include`d by every `location` in [`nginx.conf`](../apps/frontend/nginx.conf)):
-  a strict `Content-Security-Policy` (no third-party scripts/styles/connects —
-  everything is `'self'`, matching the "no CDN, no third-party dependencies"
-  rule in `docs/architecture.md` §2.2/§8.1), plus `Strict-Transport-Security`,
-  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and
-  `Permissions-Policy`. The file documents, directive by directive, exactly
-  which app feature needs each relaxation from a maximally strict policy
-  (`wasm-unsafe-eval` for the on-device OCR's WebAssembly runtime, a
-  build-generated script hash for SvelteKit's own inline init script,
-  `unsafe-inline` for a couple of shadcn-svelte components' dynamic inline
-  `style` attributes, `camera=(self)` for the invoice scanner) — read it there
-  rather than here, so the rationale can never drift out of sync with the
-  policy itself.
-- **Backend** ([`apps/backend/src/app.ts`](../apps/backend/src/app.ts), via
-  [`hono/secure-headers`](https://hono.dev/docs/middleware/builtin/secure-headers)):
-  a locked-down `default-src 'none'` CSP plus the standard header set, tuned
-  so `Cross-Origin-Resource-Policy` doesn't accidentally block the documented
-  separate-origin `X-API-Key` deployment below.
+- **Frontend:** [`apps/frontend/security-headers.conf`](../apps/frontend/security-headers.conf)
+  (included by [`nginx.conf`](../apps/frontend/nginx.conf)) — a `'self'`-only CSP
+  plus the usual security headers; every relaxation is justified in the file.
+- **Backend:** [`apps/backend/src/app.ts`](../apps/backend/src/app.ts)
+  (`hono/secure-headers`) — `default-src 'none'`.
 
-**How this was verified** (issue #31's "App lädt unter strikter CSP ohne
-externe Requests" acceptance criterion): the built frontend was served by a
-real nginx binary running the shipped config, confirming the headers render
-on every route (including error responses) and that a headless Chromium
-instance loads the start page plus five other routes directly and opens the
-OCR scanner (which instantiates the same-origin module worker) without a
-single `securitypolicyviolation` event.
-The one fragile-looking part — the CSP hash that allowlists SvelteKit's inline
-init script — isn't a value hardcoded at authoring time: that script embeds
-Vite's content-hashed chunk filenames, which are *not* stable across builds or
-even machines (e.g. they can shift with the absolute build path), so a
-hardcoded hash would eventually go stale and silently break the app under this
-CSP. [`scripts/generate-frontend-security-headers.mjs`](../scripts/generate-frontend-security-headers.mjs)
-computes it fresh from the actual built `index.html` as part of the frontend
-Docker build, and [`apps/frontend/e2e/csp.spec.ts`](../apps/frontend/e2e/csp.spec.ts)
-exercises that same script in CI. The WebGPU execution path itself was verified
-in a real browser separately (issue #317, PR #327) — an OCR-correctness concern
-rather than a CSP one.
+The CSP hash for SvelteKit's inline init script differs per build, so
+[`scripts/generate-frontend-security-headers.mjs`](../scripts/generate-frontend-security-headers.mjs)
+computes it during the frontend Docker build;
+[`e2e/csp.spec.ts`](../apps/frontend/e2e/csp.spec.ts) runs the same script in CI.
 
 ## Reverse proxy: HTTPS + HTTP Basic Auth
 
@@ -132,38 +103,15 @@ exempting the path from Basic Auth: [self-hosting.md](./self-hosting.md#mcp-serv
 
 ## CSRF protection
 
-Nothing to configure, but worth knowing why a misconfigured `CORS_ORIGINS`
-now produces 403s instead of silently working.
+Nothing to configure. If a write fails with **403**, the request came from a web
+page on another origin than the API's own, and that origin is not named in
+`CORS_ORIGINS` (`*` lets any origin read, never write). Name the frontend's exact
+origin there. Scripts and `curl` send no browser origin and pass.
 
-Two of the three auth modes authenticate *ambiently*: with `API_KEY` unset
-(the default) the API asks for nothing at all, and behind reverse-proxy Basic
-Auth the browser attaches the cached credentials to every request to that
-origin — no matter which page triggered it. CORS does not help there: a
-`multipart/form-data` POST is a CORS "simple request", so an auto-submitting
-`<form>` on a foreign page reaches the API without a preflight and
-`CORS_ORIGINS` never sees it. That was enough to replace the entire database
-through `POST /api/import/db`.
-
-The backend therefore checks every state-changing request
-(`apps/backend/src/middleware/csrf.ts`):
-
-- `hono/csrf` rejects the form-shaped content types
-  (`multipart/form-data`, `application/x-www-form-urlencoded`, `text/plain`)
-  unless `Origin`/`Sec-Fetch-Site` vouch for the request.
-- A `Sec-Fetch-Site` guard covers every other unsafe method — the JSON writes
-  a preflight would otherwise wave through under `CORS_ORIGINS=*`.
-- Allowed are the API's own origin (`X-Forwarded-Proto` is honoured, so a
-  TLS-terminating proxy is fine) and the origins `CORS_ORIGINS` names
-  **explicitly**. `*` deliberately does not widen this — "any origin may
-  read" is not "any web page may write".
-- Requests with neither `Origin` nor `Sec-Fetch-Site` are not
-  browser-initiated (curl, scripts, your backup cron) and pass through.
-
-Two content-type rules make the endpoints unreachable for a form at all: JSON
-write routes require `Content-Type: application/json`, and
-`POST /api/import/db` takes only a raw binary body
-(`application/octet-stream` or `application/x-sqlite3`) — see the `curl`
-example in [`self-hosting.md`](self-hosting.md#backup--restore).
+Write requests also need the right `Content-Type` (415 otherwise):
+`application/json`, or a raw binary body for `POST /api/import/db` (see
+[Backup & restore](self-hosting.md#backup--restore)). How the check works and why:
+[`architecture.md` §7.3](architecture.md#73-reverse-proxy-https-und-authentifizierung).
 
 ## Client-side document parsing: pdf.js
 
