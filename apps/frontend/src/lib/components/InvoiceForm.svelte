@@ -48,13 +48,7 @@
   import { Button } from '@selbstbehalt/ui/button';
   import { Label } from '@selbstbehalt/ui/label';
   import { Textarea } from '@selbstbehalt/ui/textarea';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@selbstbehalt/ui/select';
+  import OptionSelect from '#lib/components/OptionSelect.svelte';
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
   import { Checkbox } from '#lib/components/ui/checkbox/index.js';
   import ErrorState from '#lib/components/ErrorState.svelte';
@@ -395,22 +389,14 @@
     <Label for="field-insured">
       Versicherte Person <span class="text-destructive">*</span>
     </Label>
-    <Select
-      type="single"
+    <OptionSelect
+      id="field-insured"
       value={insuredPersonId}
-      onValueChange={(v: string) => (insuredPersonId = v ?? '')}
+      onValueChange={(v) => (insuredPersonId = v)}
       disabled={disabled || insuredOptions.length === 0}
       items={insuredOptions.map((o) => ({ value: o.id, label: o.label }))}
-    >
-      <SelectTrigger id="field-insured" class="w-full">
-        <SelectValue placeholder="Bitte wählen …" />
-      </SelectTrigger>
-      <SelectContent>
-        {#each insuredOptions as opt (opt.id)}
-          <SelectItem value={opt.id} label={opt.label} />
-        {/each}
-      </SelectContent>
-    </Select>
+      placeholder="Bitte wählen …"
+    />
   </div>
 
   <!-- Rechnungskopf + Positionen + OCR scan (shared review component) -->

@@ -46,13 +46,7 @@
   import { Button } from '@selbstbehalt/ui/button';
   import { Input } from '@selbstbehalt/ui/input';
   import { Label } from '@selbstbehalt/ui/label';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@selbstbehalt/ui/select';
+  import OptionSelect from '#lib/components/OptionSelect.svelte';
   import { Tabs, TabsList, TabsTrigger } from '#lib/components/ui/tabs/index.js';
   import {
     Table,
@@ -230,84 +224,54 @@
     <div class="flex flex-wrap items-end gap-3">
       <div class="flex flex-col gap-1.5">
         <Label for="invoice-payment-filter">Bezahlung</Label>
-        <Select
-          type="single"
+        <OptionSelect
+          id="invoice-payment-filter"
+          triggerClass="w-40"
           value={paymentFilter}
-          onValueChange={(v: string) => (paymentFilter = (v as PaymentStatus | typeof ALL) || ALL)}
+          onValueChange={(v) => (paymentFilter = (v as PaymentStatus | typeof ALL) || ALL)}
           items={paymentItems}
-        >
-          <SelectTrigger id="invoice-payment-filter" class="w-40">
-            <SelectValue placeholder="Alle" />
-          </SelectTrigger>
-          <SelectContent>
-            {#each paymentItems as item (item.value)}
-              <SelectItem value={item.value} label={item.label} />
-            {/each}
-          </SelectContent>
-        </Select>
+          placeholder="Alle"
+        />
       </div>
 
       <div class="flex flex-col gap-1.5">
         <Label for="invoice-submission-filter">Einreichung</Label>
-        <Select
-          type="single"
+        <OptionSelect
+          id="invoice-submission-filter"
+          triggerClass="w-44"
           value={submissionFilter}
-          onValueChange={(v: string) =>
-            (submissionFilter = (v as SubmissionStatus | typeof ALL) || ALL)}
+          onValueChange={(v) => (submissionFilter = (v as SubmissionStatus | typeof ALL) || ALL)}
           items={submissionItems}
-        >
-          <SelectTrigger id="invoice-submission-filter" class="w-44">
-            <SelectValue placeholder="Alle" />
-          </SelectTrigger>
-          <SelectContent>
-            {#each submissionItems as item (item.value)}
-              <SelectItem value={item.value} label={item.label} />
-            {/each}
-          </SelectContent>
-        </Select>
+          placeholder="Alle"
+        />
       </div>
 
       {#if showClarificationFilter}
         <div class="flex flex-col gap-1.5">
           <Label for="invoice-clarification-filter">Klärung</Label>
-          <Select
-            type="single"
+          <OptionSelect
+            id="invoice-clarification-filter"
+            triggerClass="w-40"
             value={clarificationFilter}
-            onValueChange={(v: string) =>
+            onValueChange={(v) =>
               (clarificationFilter = (v as ClarificationStatus | typeof ALL) || ALL)}
             items={clarificationItems}
-          >
-            <SelectTrigger id="invoice-clarification-filter" class="w-40">
-              <SelectValue placeholder="Alle" />
-            </SelectTrigger>
-            <SelectContent>
-              {#each clarificationItems as item (item.value)}
-                <SelectItem value={item.value} label={item.label} />
-              {/each}
-            </SelectContent>
-          </Select>
+            placeholder="Alle"
+          />
         </div>
       {/if}
 
       {#if showProviderTypeFilter}
         <div class="flex flex-col gap-1.5">
           <Label for="invoice-type-filter">Art</Label>
-          <Select
-            type="single"
+          <OptionSelect
+            id="invoice-type-filter"
+            triggerClass="w-48"
             value={providerTypeFilter}
-            onValueChange={(v: string) =>
-              (providerTypeFilter = (v as ProviderType | typeof ALL) || ALL)}
+            onValueChange={(v) => (providerTypeFilter = (v as ProviderType | typeof ALL) || ALL)}
             items={providerTypeItems}
-          >
-            <SelectTrigger id="invoice-type-filter" class="w-48">
-              <SelectValue placeholder="Alle" />
-            </SelectTrigger>
-            <SelectContent>
-              {#each providerTypeItems as item (item.value)}
-                <SelectItem value={item.value} label={item.label} />
-              {/each}
-            </SelectContent>
-          </Select>
+            placeholder="Alle"
+          />
         </div>
       {/if}
 

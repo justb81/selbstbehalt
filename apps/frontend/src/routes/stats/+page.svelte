@@ -35,13 +35,7 @@
   import { Button } from '@selbstbehalt/ui/button';
   import { Skeleton } from '#lib/components/ui/skeleton/index.js';
   import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@selbstbehalt/ui/card';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@selbstbehalt/ui/select';
+  import OptionSelect from '#lib/components/OptionSelect.svelte';
 
   type PersonOption = { id: string; label: string };
 
@@ -293,23 +287,15 @@
     {/if}
     <div class="flex items-center gap-3 flex-wrap">
       <span class="text-sm font-medium text-muted-foreground" id="stats-year-label">Jahr</span>
-      <Select
-        type="single"
+      <OptionSelect
+        aria-labelledby="stats-year-label"
+        triggerClass="w-28"
         value={String(selectedYear)}
-        onValueChange={(v: string) => {
+        onValueChange={(v) => {
           if (v) setFilter('year', v);
         }}
         items={availableYears.map((y) => ({ value: String(y), label: String(y) }))}
-      >
-        <SelectTrigger aria-labelledby="stats-year-label" class="w-28">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {#each availableYears as year (year)}
-            <SelectItem value={String(year)} label={String(year)} />
-          {/each}
-        </SelectContent>
-      </Select>
+      />
     </div>
 
     <!-- Jahres-Kennzahlen. Die Kacheln hingen früher nur an `!loading` und
@@ -445,23 +431,16 @@
         </CardDescription>
         {#if personOptions.length > 0}
           <div class="pt-2">
-            <Select
-              type="single"
+            <OptionSelect
+              aria-label="Versicherte Person"
+              triggerClass="w-full sm:w-72"
               value={selectedPersonId}
-              onValueChange={(v: string) => {
+              onValueChange={(v) => {
                 if (v) setFilter('person', v);
               }}
               items={personOptions.map((o) => ({ value: o.id, label: o.label }))}
-            >
-              <SelectTrigger aria-label="Versicherte Person" class="w-full sm:w-72">
-                <SelectValue placeholder="Versicherte Person wählen …" />
-              </SelectTrigger>
-              <SelectContent>
-                {#each personOptions as option (option.id)}
-                  <SelectItem value={option.id} label={option.label} />
-                {/each}
-              </SelectContent>
-            </Select>
+              placeholder="Versicherte Person wählen …"
+            />
           </div>
         {/if}
       </CardHeader>

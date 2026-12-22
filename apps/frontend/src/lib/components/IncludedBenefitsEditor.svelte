@@ -32,13 +32,7 @@
   import { Button } from '@selbstbehalt/ui/button';
   import { Input } from '@selbstbehalt/ui/input';
   import { Label } from '@selbstbehalt/ui/label';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@selbstbehalt/ui/select';
+  import OptionSelect from '#lib/components/OptionSelect.svelte';
   import { Checkbox } from '#lib/components/ui/checkbox/index.js';
   import RepeaterTable, { type RepeaterColumn } from './RepeaterTable.svelte';
 
@@ -300,10 +294,10 @@
           <div class="flex flex-wrap items-end gap-3">
             <div class="min-w-40 flex-1 space-y-1">
               <Label for="{prefix}-category">Leistungsbereich</Label>
-              <Select
-                type="single"
+              <OptionSelect
+                id="{prefix}-category"
                 value={benefit.category}
-                onValueChange={(v: string) => {
+                onValueChange={(v) => {
                   if (v) benefit.category = v as BenefitCategory;
                 }}
                 {disabled}
@@ -311,16 +305,7 @@
                   value: cat,
                   label: BENEFIT_CATEGORY_LABELS[cat],
                 }))}
-              >
-                <SelectTrigger id="{prefix}-category" class="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {#each benefitCategoryValues as cat (cat)}
-                    <SelectItem value={cat} label={BENEFIT_CATEGORY_LABELS[cat]} />
-                  {/each}
-                </SelectContent>
-              </Select>
+              />
             </div>
             <div class="w-32 space-y-1">
               <Label for="{prefix}-waiting">Wartezeit (Monate)</Label>
@@ -482,10 +467,10 @@
               >
                 {#snippet cell({ row, index: j, column, headerId })}
                   {#if column.key === 'scope'}
-                    <Select
-                      type="single"
+                    <OptionSelect
+                      aria-labelledby={headerId}
                       value={row.scope}
-                      onValueChange={(v: string) => {
+                      onValueChange={(v) => {
                         if (v) row.scope = v as BenefitLimitScope;
                       }}
                       {disabled}
@@ -493,16 +478,7 @@
                         value: s,
                         label: BENEFIT_LIMIT_SCOPE_LABELS[s],
                       }))}
-                    >
-                      <SelectTrigger class="w-full" aria-labelledby={headerId}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {#each benefitLimitScopeValues as s (s)}
-                          <SelectItem value={s} label={BENEFIT_LIMIT_SCOPE_LABELS[s]} />
-                        {/each}
-                      </SelectContent>
-                    </Select>
+                    />
                   {:else if column.key === 'max'}
                     {@const error = messageAt('benefits', i, 'limits', j, 'max_amount')}
                     <Input

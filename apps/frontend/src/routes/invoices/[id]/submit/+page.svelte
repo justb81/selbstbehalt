@@ -32,13 +32,7 @@
   import { Label } from '@selbstbehalt/ui/label';
   import { Card, CardContent } from '@selbstbehalt/ui/card';
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@selbstbehalt/ui/select';
+  import OptionSelect from '#lib/components/OptionSelect.svelte';
 
   const CHANNEL_LABELS: Record<SubmissionChannel, string> = {
     app: 'App',
@@ -179,24 +173,16 @@
 
               <div class="space-y-1">
                 <Label for="submitted-via">Einreichungsweg</Label>
-                <Select
-                  type="single"
+                <OptionSelect
+                  id="submitted-via"
                   value={submittedVia}
-                  onValueChange={(v: string) => (submittedVia = v as SubmissionChannel)}
+                  onValueChange={(v) => (submittedVia = v as SubmissionChannel)}
                   items={submissionChannelValues.map((ch) => ({
                     value: ch,
                     label: CHANNEL_LABELS[ch],
                   }))}
-                >
-                  <SelectTrigger id="submitted-via" class="w-full">
-                    <SelectValue placeholder="Bitte wählen …" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {#each submissionChannelValues as ch (ch)}
-                      <SelectItem value={ch} label={CHANNEL_LABELS[ch]} />
-                    {/each}
-                  </SelectContent>
-                </Select>
+                  placeholder="Bitte wählen …"
+                />
               </div>
 
               <div class="space-y-1">
