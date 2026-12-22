@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { invoice } from '@selbstbehalt/shared/testing';
-import type { InsuredPerson, Invoice, Person } from '@selbstbehalt/shared';
+import { invoiceStatus } from '@selbstbehalt/shared/testing';
+import type { InsuredPerson, InvoiceStatus, InvoiceWithPositions } from '@selbstbehalt/shared';
 
 // Route helper stub — expand the [id] pattern so hrefs are assertable.
 vi.mock('$app/paths', () => ({
@@ -12,34 +12,43 @@ vi.mock('$app/paths', () => ({
     params ? pattern.replace(/\[(\w+)\]/g, (_, k) => params[k] ?? `[${k}]`) : pattern,
 }));
 
-// The Fälligkeits-Badge reads the settings store, which resolves the API base
-// URL from this env module.
+// The settings store resolves the API base URL from this env module.
 vi.mock('$app/env/public', () => ({ PUBLIC_API_URL: undefined }));
 
+import { NO_FILTER } from '#lib/utils/invoice-groups.js';
 import InvoiceList from './InvoiceList.svelte';
 
-function listedInvoice(
-  overrides: Partial<Invoice> & Pick<Invoice, 'id' | 'insured_person_id'>,
-): Invoice {
-  return invoice({
+const PAID = { payment: 'bezahlt', paid_on: '2025-03-20' } as const;
+
+function invoice(
+  id: string,
+  {
+    status,
+    ...over
+  }: Omit<Partial<InvoiceWithPositions>, 'status'> & { status?: Partial<InvoiceStatus> } = {},
+): InvoiceWithPositions {
+  return {
+    id,
+    insured_person_id: 'ip-a',
     invoice_date: '2025-03-15',
+    payment_due_date: '2099-01-01',
     invoice_number: null,
-    provider_name: 'Dr. Test',
+    provider_name: `Praxis ${id}`,
     provider_type: 'arzt',
+    total_amount: 100,
+    self_paid_amount: 0,
     eligible_amount: null,
     file_path: null,
     ocr_raw: null,
     notes: null,
     created_at: '2025-03-15T10:00:00Z',
-    ...overrides,
-  });
+    positions: [],
+    ...over,
+    status: invoiceStatus({ review: 'geprüft', ...status }),
+  };
 }
 
-function person(id: string, name: string): Person {
-  return { id, name, birth_date: null, created_at: '2025-01-01T00:00:00Z' };
-}
-
-function insured(id: string, personId: string, personName = 'Anna Muster'): InsuredPerson {
+function insured(id: string, personId: string, personName: string): InsuredPerson {
   return {
     id,
     person_id: personId,
@@ -48,7 +57,7 @@ function insured(id: string, personId: string, personName = 'Anna Muster'): Insu
     kvnr: null,
     tariff_name: null,
     monthly_premium: 500,
-    self_retention: 0,
+    self_retention: 600,
     bre_structure: null,
     included_benefits: null,
     start_date: null,
@@ -58,174 +67,96 @@ function insured(id: string, personId: string, personName = 'Anna Muster'): Insu
   };
 }
 
-const INVOICE_ALICE = listedInvoice({
-  id: 'inv-a',
-  insured_person_id: 'ip-a',
-  provider_name: 'Dr. Arzt',
-  provider_type: 'arzt',
-});
-const INVOICE_BOB = listedInvoice({
-  id: 'inv-b',
-  insured_person_id: 'ip-b',
-  provider_name: 'Zahnarzt Weber',
-  provider_type: 'zahnarzt',
-});
-const INVOICES: Invoice[] = [INVOICE_ALICE, INVOICE_BOB];
-const PERSONS = [person('p-a', 'Alice'), person('p-b', 'Bob')];
-const INSURED = [insured('ip-a', 'p-a'), insured('ip-b', 'p-b')];
+const ALICE = insured('ip-a', 'p-a', 'Alice Muster');
+const BOB = insured('ip-b', 'p-b', 'Bob Muster');
+
+function renderList(props: Partial<Parameters<typeof render<typeof InvoiceList>>[1]> & object) {
+  return render(InvoiceList, {
+    props: { invoices: [], insuredPersons: [ALICE], newInvoiceHref: '/invoices/new', ...props },
+  });
+}
 
 describe('InvoiceList', () => {
-  it('renders a clickable row linking to the invoice detail', () => {
-    render(InvoiceList, { props: { invoices: INVOICES } });
-    const link = screen.getByRole('link', { name: 'Dr. Arzt' });
-    expect(link).toHaveAttribute('href', '/invoices/inv-a');
+  it('sorts the invoices into labelled sections', () => {
+    renderList({ invoices: [invoice('1'), invoice('2', { status: PAID }), invoice('3')] });
+
+    const todo = screen.getByRole('region', { name: 'Zu tun' });
+    expect(within(todo).getAllByRole('link')).toHaveLength(2);
+    expect(within(todo).getByText('2 Rechnungen')).toBeInTheDocument();
+    const kept = screen.getByRole('region', { name: 'Bezahlt, nicht eingereicht' });
+    expect(within(kept).getAllByRole('link')).toHaveLength(1);
+    expect(within(kept).getByText('1 Rechnung')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Abgeschlossen' })).not.toBeInTheDocument();
   });
 
-  it('shows the provider type as a column value', () => {
-    render(InvoiceList, { props: { invoices: INVOICES } });
-    expect(screen.getByText('Arzt')).toBeInTheDocument();
-    expect(screen.getByText('Zahnarzt')).toBeInTheDocument();
+  it('makes the whole row one link that says what the invoice is about', () => {
+    renderList({ invoices: [invoice('1', { payment_due_date: '2020-01-01' })] });
+    const link = screen.getByRole('link', { name: /Praxis 1/ });
+    expect(link).toHaveAttribute('href', '/invoices/1');
+    expect(link).toHaveTextContent(/Bezahlen, seit \d+ Tagen fällig/);
+    expect(link).toHaveTextContent(/100,00/);
+    expect(link).toHaveTextContent('15.03.2025');
   });
 
-  it('marks an unpaid invoice past its Zahlungsziel as überfällig (#288)', () => {
-    render(InvoiceList, {
-      props: {
-        invoices: [
-          listedInvoice({ id: 'inv-x', insured_person_id: 'ip-a', payment_due_date: '2020-01-01' }),
-        ],
-      },
+  it('names the person only where there is more than one', () => {
+    const { unmount } = renderList({ invoices: [invoice('1')] });
+    expect(screen.queryByText('Alice')).not.toBeInTheDocument();
+    unmount();
+
+    renderList({
+      invoices: [invoice('1'), invoice('2', { insured_person_id: 'ip-b' })],
+      insuredPersons: [ALICE, BOB],
     });
-    expect(screen.getByText(/überfällig$/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Alice Praxis 1/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Bob Praxis 2/ })).toBeInTheDocument();
   });
 
-  it('shows no Fälligkeits-Badge for an invoice due far out', () => {
-    render(InvoiceList, {
-      props: {
-        invoices: [
-          listedInvoice({ id: 'inv-y', insured_person_id: 'ip-a', payment_due_date: '2099-01-01' }),
-        ],
-      },
+  it('shows only what the filter lets through and announces how many that are', () => {
+    renderList({
+      invoices: [invoice('1'), invoice('2', { insured_person_id: 'ip-b' })],
+      insuredPersons: [ALICE, BOB],
+      filter: { ...NO_FILTER, personId: 'p-b' },
     });
-    expect(screen.queryByText(/überfällig|Fällig in|Heute fällig/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Praxis 1/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Praxis 2/ })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1 Rechnung');
   });
 
-  it('renders Person tabs and filters by the selected person', async () => {
-    const user = userEvent.setup();
-    render(InvoiceList, {
-      props: { invoices: INVOICES, persons: PERSONS, insuredPersons: INSURED },
-    });
-
-    expect(screen.getByRole('tab', { name: 'Alle' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Dr. Arzt' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Zahnarzt Weber' })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('tab', { name: 'Bob' }));
-
-    expect(screen.queryByRole('link', { name: 'Dr. Arzt' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Zahnarzt Weber' })).toBeInTheDocument();
-  });
-
-  it('offers a tab for every insured person, even one without invoices', async () => {
-    const user = userEvent.setup();
-    render(InvoiceList, {
-      props: {
-        // Only Alice has invoices; Bob is insured but has none yet.
-        invoices: [INVOICE_ALICE],
-        persons: PERSONS,
-        insuredPersons: INSURED,
-      },
-    });
-
-    expect(screen.getByRole('tab', { name: 'Alice' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Bob' })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('tab', { name: 'Bob' }));
-
-    expect(screen.queryByRole('link', { name: 'Dr. Arzt' })).not.toBeInTheDocument();
+  it('says so when the filter lets nothing through', () => {
+    renderList({ invoices: [invoice('1')], filter: { ...NO_FILTER, query: 'Zahnarzt' } });
     expect(screen.getByText('Keine Rechnungen entsprechen dem Filter.')).toBeInTheDocument();
   });
 
-  it('hides the Person filter when scoped (no person mapping provided)', () => {
-    render(InvoiceList, { props: { invoices: INVOICES } });
-    expect(screen.queryByRole('tab', { name: 'Alle' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Dr. Arzt' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Zahnarzt Weber' })).toBeInTheDocument();
+  it('folds a long section until asked for the rest', async () => {
+    const user = userEvent.setup();
+    const invoices = Array.from({ length: 13 }, (_, i) => invoice(`${i}`, { status: PAID }));
+    const { rerender } = renderList({ invoices });
+    expect(screen.getAllByRole('link')).toHaveLength(10);
+    await user.click(screen.getByRole('button', { name: '3 weitere anzeigen' }));
+    expect(screen.getAllByRole('link')).toHaveLength(13);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+
+    await rerender({ invoices: [...invoices, invoice('13', { status: PAID })] });
+    expect(screen.getAllByRole('link')).toHaveLength(14);
   });
 
-  it('offers a create button in the empty state when a href is given', () => {
-    render(InvoiceList, { props: { invoices: [], newInvoiceHref: '/invoices/new' } });
+  it('shows every hit of a search without folding', () => {
+    const invoices = Array.from({ length: 13 }, (_, i) => invoice(`${i}`, { status: PAID }));
+    renderList({ invoices, filter: { ...NO_FILTER, query: 'praxis' } });
+    expect(screen.getAllByRole('link')).toHaveLength(13);
+  });
+
+  it('puts the section headings one level below their surroundings', () => {
+    renderList({ invoices: [invoice('1')], headingLevel: 3 });
+    expect(screen.getByRole('heading', { level: 3, name: 'Zu tun' })).toBeInTheDocument();
+  });
+
+  it('offers to capture the first invoice', () => {
+    renderList({});
     expect(screen.getByText('Noch keine Rechnungen vorhanden.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Erste Rechnung erfassen' })).toHaveAttribute(
       'href',
       '/invoices/new',
     );
-  });
-
-  it('marks an invoice the practice still owes an answer for and offers the Klärung filter', () => {
-    const asked = {
-      ...INVOICE_ALICE,
-      status: {
-        ...INVOICE_ALICE.status,
-        clarification: 'in_klärung' as const,
-        asked_on: '2025-03-20',
-      },
-    };
-    render(InvoiceList, {
-      props: { invoices: [asked, INVOICE_BOB], initialClarification: 'in_klärung' },
-    });
-    expect(screen.getByLabelText('Klärung')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Dr. Arzt' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Zahnarzt Weber' })).not.toBeInTheDocument();
-  });
-
-  it('leaves the Klärung filter out while no invoice raised a question', () => {
-    render(InvoiceList, { props: { invoices: INVOICES } });
-    expect(screen.queryByLabelText('Klärung')).not.toBeInTheDocument();
-  });
-
-  it('preselects the submission filter from initialSubmission when it matches (deep link)', () => {
-    render(InvoiceList, {
-      props: { invoices: [INVOICE_ALICE, INVOICE_BOB], initialSubmission: 'nicht_eingereicht' },
-    });
-    expect(screen.getByRole('link', { name: 'Dr. Arzt' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Zahnarzt Weber' })).toBeInTheDocument();
-  });
-
-  it('filters out all rows when initialSubmission does not match any invoice', () => {
-    render(InvoiceList, {
-      props: { invoices: [INVOICE_ALICE, INVOICE_BOB], initialSubmission: 'eingereicht' },
-    });
-    expect(screen.getByText('Keine Rechnungen entsprechen dem Filter.')).toBeInTheDocument();
-  });
-
-  describe('non-reimbursable invoices', () => {
-    // eligible_amount = 0 (Hilfsmittel outside the tariff) vs. null (tariff unknown).
-    const HILFSMITTEL = listedInvoice({
-      id: 'inv-h',
-      insured_person_id: 'ip-a',
-      provider_name: 'Sanitätshaus Meier',
-      provider_type: 'sanitaetshaus',
-      eligible_amount: 0,
-    });
-
-    it('shows "Nicht erstattungsfähig" instead of a pending submission', () => {
-      render(InvoiceList, { props: { invoices: [HILFSMITTEL] } });
-      expect(screen.getByText('Nicht erstattungsfähig')).toBeInTheDocument();
-      expect(screen.queryByText('Nicht eingereicht')).not.toBeInTheDocument();
-    });
-
-    it('keeps them out of the "Nicht eingereicht" filter — that is real pending work', () => {
-      render(InvoiceList, {
-        props: { invoices: [INVOICE_ALICE, HILFSMITTEL], initialSubmission: 'nicht_eingereicht' },
-      });
-      expect(screen.getByRole('link', { name: 'Dr. Arzt' })).toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: 'Sanitätshaus Meier' })).not.toBeInTheDocument();
-    });
-
-    it('still shows a pending submission when the tariff is simply unknown (null)', () => {
-      render(InvoiceList, { props: { invoices: [INVOICE_ALICE] } });
-      expect(screen.getByText('Nicht eingereicht')).toBeInTheDocument();
-      expect(screen.queryByText('Nicht erstattungsfähig')).not.toBeInTheDocument();
-    });
   });
 });

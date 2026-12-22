@@ -43,8 +43,12 @@ for (const viewport of VIEWPORTS) {
     test('invoices list has no horizontal overflow and stays usable', async ({ page }) => {
       await mockBackend(page, { populated: true });
       await page.goto('/invoices');
-      await expect(page.getByRole('table')).toBeVisible();
+      const row = page.getByRole('link', { name: /Praxis Dr\. med\. Mustermann/ });
+      await expect(row).toBeVisible();
       await expectNoHorizontalOverflow(page);
+      // Nothing is cut off inside the list either: the amount ends within the screen.
+      const amount = (await row.getByText(/€/).boundingBox())!;
+      expect(amount.x + amount.width).toBeLessThanOrEqual(viewport.width);
 
       // Bottom nav and its center capture FAB remain visible and reachable.
       const bottomNav = page.getByRole('navigation', { name: 'Mobile Navigation' });
