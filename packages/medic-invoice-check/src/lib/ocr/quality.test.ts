@@ -2,17 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 
-import type { ImageQualityMetrics } from './preprocess';
 import {
   assessImageQuality,
-  failingPageNumbers,
   isBlankPage,
-  mergeQualityReports,
   pickSharpestFrame,
   QUALITY_THRESHOLDS,
   type QualityIssueCode,
   type QualityReport,
 } from './quality';
+import type { ImageQualityMetrics } from './preprocess';
 import { checkerboard, gray } from '../test-utils/images';
 
 /** A frame that clears every default threshold. */
@@ -100,61 +98,15 @@ describe('assessImageQuality', () => {
     expect(codesOf(report)).toEqual([code]);
   });
 
-  it('gives every issue advice in both registers', () => {
+  it('words every issue for the headline, the advice and the live preview', () => {
     const report = assessImageQuality(gray(4, 4, Array<number>(16).fill(0)));
     for (const issue of report.issues) {
+      expect(issue.finding).toMatch(/^(ist|spiegelt)/);
       expect(issue.hint.length).toBeGreaterThan(0);
       expect(issue.liveHint.length).toBeGreaterThan(0);
       // The overlay line has to be readable at a glance while framing a shot.
       expect(issue.liveHint.length).toBeLessThan(issue.hint.length);
     }
-  });
-});
-
-describe('mergeQualityReports', () => {
-  const metrics: ImageQualityMetrics = {
-    sharpness: 0,
-    brightness: 0,
-    contrast: 0,
-    clipped: 0,
-  };
-  const ok: QualityReport = { ok: true, issues: [], metrics };
-
-  it('passes an empty list — a PDF read from its text layer has no image to fault', () => {
-    const merged = mergeQualityReports([]);
-    expect(merged.ok).toBe(true);
-    expect(merged.issues).toEqual([]);
-  });
-
-  it('passes when every page passes', () => {
-    expect(mergeQualityReports([ok, ok]).ok).toBe(true);
-  });
-
-  it('fails as soon as one page fails, listing each problem once', () => {
-    const dark = assessImageQuality(gray(4, 4, Array<number>(16).fill(0)));
-    const merged = mergeQualityReports([ok, dark, dark]);
-    expect(merged.ok).toBe(false);
-    expect(codesOf(merged)).toEqual(['too_dark', 'low_contrast']);
-  });
-
-  it('unions problems across pages, in root-cause order', () => {
-    const glared = assessImageQuality(gray(4, 1, [255, 255, 255, 0]));
-    const dark = assessImageQuality(gray(4, 4, Array<number>(16).fill(0)));
-    const soft = assessImageQuality(gray(4, 4, Array<number>(16).fill(128)), {
-      ...QUALITY_THRESHOLDS,
-      minContrast: 0,
-    });
-    expect(codesOf(mergeQualityReports([glared, dark, soft]))).toEqual([
-      'too_dark',
-      'glare',
-      'low_contrast',
-      'unsharp',
-    ]);
-  });
-
-  it('carries the first failing page’s readings as the representative sample', () => {
-    const dark = assessImageQuality(gray(4, 4, Array<number>(16).fill(0)));
-    expect(mergeQualityReports([ok, dark]).metrics).toEqual(dark.metrics);
   });
 });
 
@@ -174,32 +126,6 @@ describe('pickSharpestFrame', () => {
     const first = checkerboard(0, 255);
     const second = checkerboard(0, 255);
     expect(pickSharpestFrame([first, second])).toBe(first);
-  });
-});
-
-describe('failingPageNumbers', () => {
-  const metrics: ImageQualityMetrics = { sharpness: 0, brightness: 0, contrast: 0, clipped: 0 };
-  const ok: QualityReport = { ok: true, issues: [], metrics };
-  const bad: QualityReport = assessImageQuality(gray(4, 4, Array(16).fill(128)));
-  const at = (documentPage: number, report: QualityReport) => ({ documentPage, report });
-
-  it('names the failing pages in page order', () => {
-    expect(failingPageNumbers([at(1, ok), at(2, bad), at(3, ok), at(4, bad)])).toEqual([2, 4]);
-  });
-
-  // Issue #362: only rasterised pages are judged, so in a PDF that also has
-  // text-layer pages the n-th report is not the n-th sheet — numbering by index
-  // sent the user off to re-shoot the wrong page.
-  it('names the document page, not the position among the judged pages', () => {
-    expect(failingPageNumbers([at(2, bad), at(5, bad)])).toEqual([2, 5]);
-  });
-
-  it('is empty when every page passes', () => {
-    expect(failingPageNumbers([at(1, ok), at(2, ok)])).toEqual([]);
-  });
-
-  it('is empty for no pages at all (a text-layer-only PDF)', () => {
-    expect(failingPageNumbers([])).toEqual([]);
   });
 });
 

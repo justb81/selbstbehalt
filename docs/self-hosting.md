@@ -299,7 +299,10 @@ saving; nothing is written to the backend until you confirm.
 (HTTPS, or `localhost`) — this is a browser platform requirement, not
 something the app can work around. Make sure your reverse proxy actually
 serves HTTPS (even self-signed) before troubleshooting further; browsers
-silently deny camera access on plain HTTP for any non-localhost origin.
+silently deny camera access on plain HTTP for any non-localhost origin. On a
+phone the scanner then falls back to the phone's own camera app, which works
+without HTTPS. On iPhones and iPads it always does so, because the photo is
+better there (architecture doc §6.1).
 
 **CSP / console errors after adding a custom reverse-proxy header or a
 browser extension.** The app ships a strict, `'self'`-only Content Security

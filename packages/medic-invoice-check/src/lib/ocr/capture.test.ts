@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   BEST_FRAME_SAMPLE_COUNT,
   CaptureError,
+  cameraPlan,
   captureBestVideoFrame,
   capturePhoto,
   captureVideoFrame,
@@ -33,6 +34,54 @@ function setNavigator(value: unknown): void {
     else delete (globalThis as { navigator?: unknown }).navigator;
   };
 }
+
+describe('cameraPlan (issue #380)', () => {
+  const camera = { mediaDevices: { getUserMedia: async () => ({}) } };
+
+  function device(options: {
+    touch: boolean;
+    takesStills: boolean;
+    ios?: boolean;
+    navigator?: unknown;
+  }) {
+    vi.stubGlobal('matchMedia', () => ({ matches: options.touch }));
+    vi.stubGlobal('ImageCapture', options.takesStills ? class {} : undefined);
+    vi.stubGlobal('CSS', {
+      supports: (property: string) => property === '-webkit-touch-callout' && options.ios === true,
+    });
+    setNavigator(options.navigator ?? camera);
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('opens the in-app camera at once on a phone that takes full-resolution stills', () => {
+    device({ touch: true, takesStills: true });
+    expect(cameraPlan()).toBe('at-once');
+  });
+
+  it('hands over to the camera app where only video frames would be left', () => {
+    device({ touch: true, takesStills: false });
+    expect(cameraPlan()).toBe('camera-app');
+  });
+
+  it('hands over to the camera app on an iPhone, whose stills are as small as the video', () => {
+    for (const takesStills of [true, false]) {
+      device({ touch: true, takesStills, ios: true });
+      expect(cameraPlan()).toBe('camera-app');
+    }
+  });
+
+  it('hands over to the camera app where the page gets no camera (no HTTPS)', () => {
+    device({ touch: true, takesStills: true, navigator: {} });
+    expect(cameraPlan()).toBe('camera-app');
+  });
+
+  it('waits for a click on a computer, whatever its browser can do', () => {
+    for (const takesStills of [true, false]) {
+      device({ touch: false, takesStills });
+      expect(cameraPlan()).toBe('on-click');
+    }
+  });
+});
 
 const sentinel = imageData(1, 1);
 

@@ -9,7 +9,8 @@
   name and the notes also stay editable (InvoiceTextDialog).
 
   With `?replace=1` the page takes in the corrected invoice the practice sent
-  (§6.2): scanner and empty positions like a new capture, saved into this invoice.
+  (§6.2): it starts with the capture like a new invoice and is saved into this one. The
+  camera waits for a tap here, because a correction often comes by mail.
   Two records would count the same treatment twice. Saving also answers the open
   question and keeps the previous number and total in the Verlauf.
 -->

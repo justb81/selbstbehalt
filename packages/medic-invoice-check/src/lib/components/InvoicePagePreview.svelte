@@ -38,7 +38,6 @@
     preview,
     activeLineIndex = null,
     onLineSelect,
-    showRecognizedLines = true,
     class: className,
   }: {
     /** Pages + recognised lines to draw (from `buildScanPreview`). */
@@ -50,13 +49,6 @@
     activeLineIndex?: number | null;
     /** Called when the user picks a line from the accessible line list. */
     onLineSelect?: (sourceLineIndex: number) => void;
-    /**
-     * Whether to list the recognised lines below the page. Pass `false` where
-     * recognition has not run yet (the pre-OCR quality warning): there a count of
-     * zero reads as "nothing was found" when nothing has been attempted
-     * (issue #362).
-     */
-    showRecognizedLines?: boolean;
     class?: string;
   } = $props();
 
@@ -85,9 +77,7 @@
     page ? `Seite ${page.documentPage} von ${preview.documentPageCount}` : '',
   );
   const previewAriaLabel = $derived(
-    showRecognizedLines
-      ? `Vorschau der gescannten Rechnung, ${pageLabel}, mit ${pageLines.length} erkannten Textzeilen`
-      : `Aufnahme der Rechnung, ${pageLabel}`,
+    `Vorschau der gescannten Rechnung, ${pageLabel}, mit ${pageLines.length} erkannten Textzeilen`,
   );
 
   // Follow the active line onto its own page, so selecting a position row on
@@ -238,30 +228,28 @@
       </p>
     {/if}
 
-    {#if showRecognizedLines}
-      <details class="text-sm">
-        <summary class="text-muted-foreground cursor-pointer">{linesSummary}</summary>
-        <ul class="mt-2 flex flex-col gap-1">
-          {#each pageLines as line (line.sourceLineIndex)}
-            <li>
-              <button
-                type="button"
-                onclick={() => onLineSelect?.(line.sourceLineIndex)}
-                aria-current={activeLineIndex === line.sourceLineIndex ? 'true' : undefined}
-                class={cn(
-                  'w-full rounded px-2 py-1 text-left font-mono text-xs',
-                  activeLineIndex === line.sourceLineIndex
-                    ? 'bg-accent text-accent-foreground'
-                    : 'hover:bg-muted',
-                )}
-              >
-                {line.text || '(leer)'}
-                <span class="text-muted-foreground ml-1 font-sans">{lineLabel(line.points)}</span>
-              </button>
-            </li>
-          {/each}
-        </ul>
-      </details>
-    {/if}
+    <details class="text-sm">
+      <summary class="text-muted-foreground cursor-pointer">{linesSummary}</summary>
+      <ul class="mt-2 flex flex-col gap-1">
+        {#each pageLines as line (line.sourceLineIndex)}
+          <li>
+            <button
+              type="button"
+              onclick={() => onLineSelect?.(line.sourceLineIndex)}
+              aria-current={activeLineIndex === line.sourceLineIndex ? 'true' : undefined}
+              class={cn(
+                'w-full rounded px-2 py-1 text-left font-mono text-xs',
+                activeLineIndex === line.sourceLineIndex
+                  ? 'bg-accent text-accent-foreground'
+                  : 'hover:bg-muted',
+              )}
+            >
+              {line.text || '(leer)'}
+              <span class="text-muted-foreground ml-1 font-sans">{lineLabel(line.points)}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </details>
   </div>
 {/if}

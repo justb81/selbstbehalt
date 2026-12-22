@@ -5,6 +5,9 @@
   the reusable, backend-free "review a scanned/edited invoice" view shared by the
   main app and the GOÄ-Wächter demo (issue #166).
 
+  In create mode it starts with the capture (OCRScanner) and nothing else; the form
+  follows once the invoice is read or the user goes on by hand (`step`).
+
   It owns the OCR scan section, a reduced Rechnungskopf (Rechnungsdatum,
   Rechnungsnummer, Leistungserbringer, Art, Rechnungsbetrag — deliberately NO
   versicherte Person and NO Notizen), and the GOÄ/GOZ position table with §5
@@ -30,7 +33,7 @@
   All state the parent needs to save is exposed via `bind:` props.
 -->
 <script lang="ts">
-  import { onDestroy, type Snippet } from 'svelte';
+  import { onDestroy, tick, type Snippet } from 'svelte';
   import {
     BENEFIT_CATEGORY_LABELS,
     benefitCategoryValues,
@@ -95,6 +98,7 @@
   import InfoIcon from '@lucide/svelte/icons/info';
   import PlusIcon from '@lucide/svelte/icons/plus';
   import RefreshCcwIcon from '@lucide/svelte/icons/refresh-ccw';
+  import ScanIcon from '@lucide/svelte/icons/scan';
   import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
   import ChevronsDownUpIcon from '@lucide/svelte/icons/chevrons-down-up';
   import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
@@ -135,6 +139,12 @@
     positions = $bindable<ReviewPositionRow[]>([]),
     /** Set once a scan has been reviewed here; parent reads it for `ocr_raw`. */
     scanResult = $bindable<ScanResult | null>(null),
+    /** `capture` shows the scanner alone; the host hides its own fields meanwhile. */
+    step = $bindable<'capture' | 'review'>(mode === 'create' ? 'capture' : 'review'),
+    /** Open the camera right away on a device made for it (see `OCRScanner`). */
+    openCamera = false,
+    /** Where closing that camera leads. */
+    leaveHref = undefined,
     /** The host app's own fields, between the scan and the Rechnungskopf. */
     beforeHeader = undefined,
   }: {
@@ -152,6 +162,9 @@
     totalAmount?: number;
     positions?: ReviewPositionRow[];
     scanResult?: ScanResult | null;
+    step?: 'capture' | 'review';
+    openCamera?: boolean;
+    leaveHref?: string;
     beforeHeader?: Snippet;
   } = $props();
 
@@ -244,9 +257,8 @@
   // OCR (create mode only)
   // ---------------------------------------------------------------------------
 
-  // Own copy of `sharedFile` (issue #158): cleared once consumed so a later
-  // manual scan/upload starts fresh instead of re-auto-scanning the same
-  // shared PDF.
+  // Own copy of `sharedFile` (issue #158): cleared once the form is reached, so
+  // that going back to the capture does not scan the same PDF again.
   let autoFile = $state<File | null>(null);
 
   $effect(() => {
@@ -263,6 +275,18 @@
   let scanPreview = $state<ScanPreview | null>(null);
   /** Recognised line the preview highlights — the row the user is checking. */
   let activeLineIndex = $state<number | null>(null);
+
+  /** The user has been in the form before, so the capture offers the way back. */
+  let resuming = $state(false);
+  let reviewStart = $state<HTMLElement | null>(null);
+
+  async function showReview(): Promise<void> {
+    autoFile = null;
+    resuming = true;
+    step = 'review';
+    await tick();
+    reviewStart?.focus();
+  }
 
   const hasScan = $derived(scanResult !== null);
   const hasPreview = $derived((scanPreview?.pages.length ?? 0) > 0);
@@ -336,7 +360,6 @@
     scanResult = result;
     scanPreview = preview;
     activeLineIndex = null;
-    autoFile = null;
     if (result.parsed.invoiceDate) invoiceDate = result.parsed.invoiceDate;
     if (result.parsed.paymentDueDate) {
       // The invoice states its own Zahlungsziel — pin it against the default.
@@ -347,6 +370,7 @@
     if (result.parsed.providerName) providerName = result.parsed.providerName;
     providerType = result.providerType;
     adoptRows(toReviewPositions(result), result.parsed.printedTotal);
+    void showReview();
   }
 
   // Teardown the OCR worker when the component unmounts (no-op in edit mode since
@@ -640,17 +664,26 @@
   }
 </script>
 
-<div class="flex flex-col gap-4">
-  <!-- OCR section (create mode only): the scanner/dropzone is always visible. -->
+{#snippet review()}
   {#if mode === 'create'}
-    <div class="flex flex-col gap-3 border-b border-border pb-4">
-      {#if hasScan}
-        <!-- `text-success` rather than `text-green-600`: the raw palette step
-        measures only 3.21:1 on white, below the 4.5:1 WCAG AA threshold for
-        14 px text. The token is contrast-tuned and flips for dark mode itself. -->
-        <span class="text-success text-sm">✓ Aus Scan übernommen – bitte prüfen</span>
-      {/if}
-      <OCRScanner {onScanned} {autoFile} />
+    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-4">
+      <p
+        bind:this={reviewStart}
+        tabindex="-1"
+        class={cn('text-sm outline-none', hasScan ? 'text-success' : 'text-muted-foreground')}
+      >
+        {hasScan ? '✓ Aus Scan übernommen – bitte prüfen' : 'Ohne Scan, von Hand eingetragen'}
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        class="h-11 px-4"
+        onclick={() => (step = 'capture')}
+        {disabled}
+      >
+        <ScanIcon class="size-4" />
+        {hasScan ? 'Neu aufnehmen' : 'Rechnung aufnehmen'}
+      </Button>
     </div>
 
     {#if hasScan && lowConfidence}
@@ -1158,6 +1191,21 @@
       <p class="text-sm text-muted-foreground">Noch keine Positionen. Positionen sind optional.</p>
     {/if}
   </div>
+{/snippet}
+
+<div class="flex flex-col gap-4">
+  {#if step === 'capture'}
+    <OCRScanner
+      {onScanned}
+      onSkip={() => void showReview()}
+      {resuming}
+      {openCamera}
+      {leaveHref}
+      {autoFile}
+    />
+  {:else}
+    {@render review()}
+  {/if}
 </div>
 
 <!-- Fee schedule entry info dialog -->

@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import type { ComponentProps } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ScanPreview } from '../ocr/preview';
 import { assessImageQuality, QUALITY_OK_HINT, type QualityReport } from '../ocr/quality';
 import { textToOcrResults } from '../ocr/scan-ocr';
 import type { ScanResult } from '../ocr/scan-flow';
-import type { ScanPage } from '../ocr/types';
+import type { OcrResult, ScanPage } from '../ocr/types';
 import { flat, imageData } from '../test-utils/images';
 import OCRScanner from './OCRScanner.svelte';
 
@@ -56,6 +57,20 @@ function stubDeps(recognizeText = SAMPLE) {
   };
 }
 
+function renderScanner(props: Partial<ComponentProps<typeof OCRScanner>>) {
+  return render(OCRScanner, { props: { onScanned: vi.fn(), onSkip: vi.fn(), ...props } });
+}
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const findButton = (name: string | RegExp) => screen.findByRole('button', { name });
+
+/** Presses the shutter once the camera is ready. */
+async function shoot(name: string): Promise<void> {
+  const shutter = await findButton(name);
+  await waitFor(() => expect(shutter).toBeEnabled());
+  await userEvent.click(shutter);
+}
+
 /** Drops one file on the picker — what the pages actually are is up to `deps`. */
 async function uploadFile(): Promise<void> {
   await userEvent.upload(
@@ -68,7 +83,7 @@ describe('OCRScanner', () => {
   it('captures a file, runs the pipeline and emits the parsed result', async () => {
     const onScanned = vi.fn<(r: ScanResult) => void>();
     const deps = stubDeps();
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ onScanned, deps });
 
     const input = screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)');
     const file = new File(['x'], 'rechnung.png', { type: 'image/png' });
@@ -89,7 +104,7 @@ describe('OCRScanner', () => {
       'Zahnarztpraxis Dr. Beispiel',
       '30  Eingehende Untersuchung  2,3  14,51',
     ].join('\n');
-    render(OCRScanner, { props: { onScanned, deps: stubDeps(dentistSample) } });
+    renderScanner({ onScanned, deps: stubDeps(dentistSample) });
 
     await userEvent.upload(
       screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'),
@@ -105,9 +120,9 @@ describe('OCRScanner', () => {
   it('scans a file dropped onto the drop zone (issue #224)', async () => {
     const onScanned = vi.fn<(r: ScanResult) => void>();
     const deps = stubDeps();
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ onScanned, deps });
 
-    const dropzone = screen.getByText('Rechnung hierher ziehen oder auswählen').parentElement!;
+    const dropzone = screen.getByRole('presentation');
     const file = new File(['x'], 'rechnung.png', { type: 'image/png' });
     await fireEvent.drop(dropzone, { dataTransfer: { files: [file] } });
 
@@ -129,7 +144,7 @@ describe('OCRScanner', () => {
         .mockResolvedValueOnce(textToOcrResults(page2)),
       assessQuality: vi.fn(() => OK_QUALITY),
     };
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ onScanned, deps });
 
     await userEvent.upload(
       screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'),
@@ -158,7 +173,7 @@ describe('OCRScanner', () => {
       recognize,
       assessQuality: vi.fn(() => OK_QUALITY),
     };
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ onScanned, deps });
 
     await userEvent.upload(
       screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'),
@@ -179,7 +194,7 @@ describe('OCRScanner', () => {
     deps.recognize = vi.fn(async () => {
       throw new Error('OCR kaputt');
     });
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ onScanned, deps });
 
     await userEvent.upload(
       screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'),
@@ -194,177 +209,363 @@ describe('OCRScanner', () => {
     const onScanned = vi.fn<(r: ScanResult) => void>();
     const deps = stubDeps();
     const autoFile = new File(['x'], 'geteilte-rechnung.pdf', { type: 'application/pdf' });
-    render(OCRScanner, { props: { onScanned, deps, autoFile } });
+    renderScanner({ onScanned, deps, autoFile });
 
     await waitFor(() => expect(onScanned).toHaveBeenCalledOnce());
     expect(deps.filesToPages).toHaveBeenCalledWith([autoFile]);
   });
 });
 
-// One dedicated photo entry point ("Rechnung fotografieren") vs. one dedicated
-// file entry point ("Datei/PDF wählen", tested above) — issue #280.
-describe('OCRScanner camera capture (issue #280)', () => {
-  it('opens the in-app camera preview via the dedicated photo entry point', async () => {
-    const onScanned = vi.fn();
-    const deps = stubCameraDeps();
-    render(OCRScanner, { props: { onScanned, deps } });
+describe('OCRScanner camera (issues #280/#380)', () => {
+  it('opens the in-app camera on the dedicated button of a computer', async () => {
+    const deps = { ...stubCameraDeps(), cameraPlan: () => 'on-click' as const };
+    renderScanner({ deps, openCamera: true });
+    expect(deps.requestCameraStream).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Rechnung fotografieren' }));
+    await userEvent.click(button('Rechnung fotografieren'));
 
     await waitFor(() => expect(deps.requestCameraStream).toHaveBeenCalledOnce());
-    expect(screen.getByRole('button', { name: 'Aufnehmen' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Abbrechen' })).toBeInTheDocument();
+    expect(button('Seite aufnehmen')).toBeInTheDocument();
+    expect(button('Schließen')).toBeInTheDocument();
   });
 
-  it('captures a photo via the injected capturePhoto, releases the camera and emits the result', async () => {
-    const onScanned = vi.fn<(r: ScanResult) => void>();
-    const deps = stubCameraDeps();
-    render(OCRScanner, { props: { onScanned, deps } });
+  it('opens by itself where the device is made for it, and closing leaves the screen', async () => {
+    const deps = { ...stubCameraDeps(), cameraPlan: () => 'at-once' as const };
+    renderScanner({ deps, openCamera: true, leaveHref: '/' });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Rechnung fotografieren' }));
     await waitFor(() => expect(deps.requestCameraStream).toHaveBeenCalledOnce());
+    expect(screen.getByRole('link', { name: 'Schließen' })).toHaveAttribute('href', '/');
+  });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Aufnehmen' }));
-    // The shutter only adds a sheet — recognition starts on "Fertig".
-    await userEvent.click(await screen.findByRole('button', { name: 'Fertig – erkennen' }));
+  it('stays closed when the host does not ask for it, or hands over a file', async () => {
+    const deps = { ...stubCameraDeps(), ...stubDeps(), cameraPlan: () => 'at-once' as const };
+    renderScanner({ deps });
+    const onScanned = vi.fn();
+    const autoFile = new File(['x'], 'geteilt.pdf', { type: 'application/pdf' });
+    renderScanner({ deps, onScanned, openCamera: true, autoFile });
 
     await waitFor(() => expect(onScanned).toHaveBeenCalledOnce());
+    expect(deps.requestCameraStream).not.toHaveBeenCalled();
+  });
+
+  it('goes on by hand from the camera and from the choice', async () => {
+    const onSkip = vi.fn();
+    const deps = stubCameraDeps();
+    renderScanner({ deps, onSkip });
+
+    await userEvent.click(button('Von Hand eintragen'));
+    expect(onSkip).toHaveBeenCalledOnce();
+
+    await userEvent.click(button('Rechnung fotografieren'));
+    await userEvent.click(await findButton('Von Hand'));
+    expect(onSkip).toHaveBeenCalledTimes(2);
+  });
+
+  it('leads back to the form when the user came from there', async () => {
+    const onSkip = vi.fn();
+    const deps = { ...stubCameraDeps(), cameraPlan: () => 'at-once' as const };
+    renderScanner({ deps, onSkip, openCamera: true, leaveHref: '/', resuming: true });
+
+    await userEvent.click(await findButton('Schließen'));
+
+    expect(onSkip).toHaveBeenCalledOnce();
+  });
+
+  it('shoots several sheets in one session, then releases the camera and reads them', async () => {
+    const onScanned = vi.fn<(r: ScanResult) => void>();
+    const deps = stubCameraDeps();
+    renderScanner({ onScanned, deps });
+
+    await userEvent.click(button('Rechnung fotografieren'));
+    await shoot('Seite aufnehmen');
+    // The camera stays open, and the shutter now offers another sheet.
+    expect(deps.stopStream).not.toHaveBeenCalled();
+    expect(await screen.findByText('1 Seite aufgenommen')).toBeInTheDocument();
+
+    await shoot('Weitere Seite aufnehmen');
+    expect(await screen.findByText('2 Seiten aufgenommen')).toBeInTheDocument();
+    expect(onScanned).not.toHaveBeenCalled();
+
+    await userEvent.click(button('Fertig'));
+
+    await waitFor(() => expect(onScanned).toHaveBeenCalledOnce());
+    expect(deps.capturePhoto).toHaveBeenCalledTimes(2);
     expect(deps.capturePhoto).toHaveBeenCalledWith(deps.stream, expect.anything());
+    expect(deps.recognize).toHaveBeenCalledTimes(2);
     expect(deps.stopStream).toHaveBeenCalledWith(deps.stream);
   });
 
-  it('releases the camera on cancel without scanning', async () => {
+  it('takes one photo per press, however often the shutter is hit', async () => {
+    const deps = stubCameraDeps();
+    let deliver: (image: ImageData) => void = () => {};
+    deps.capturePhoto = vi.fn(() => new Promise<ImageData>((resolve) => (deliver = resolve)));
+    renderScanner({ deps });
+
+    await userEvent.click(button('Rechnung fotografieren'));
+    await shoot('Seite aufnehmen');
+    expect(button('Seite aufnehmen')).toBeDisabled();
+    await userEvent.click(button('Seite aufnehmen'));
+    deliver(imageData(1, 1));
+
+    expect(await screen.findByText('1 Seite aufgenommen')).toBeInTheDocument();
+    expect(deps.capturePhoto).toHaveBeenCalledOnce();
+
+    // „Fertig" waits for a photo that is still on its way instead of losing it.
+    await shoot('Weitere Seite aufnehmen');
+    expect(button('Fertig')).toBeDisabled();
+    expect(button('1 Seite ansehen')).toBeDisabled();
+    deliver(imageData(1, 1));
+    await waitFor(() => expect(button('Fertig')).toBeEnabled());
+    expect(screen.getByText('2 Seiten aufgenommen')).toBeInTheDocument();
+  });
+
+  it('returns to the choice when closed without a page', async () => {
     const onScanned = vi.fn();
     const deps = stubCameraDeps();
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ onScanned, deps });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Rechnung fotografieren' }));
-    await waitFor(() => expect(deps.requestCameraStream).toHaveBeenCalledOnce());
-
-    await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    await userEvent.click(button('Rechnung fotografieren'));
+    await waitFor(() => expect(button('Seite aufnehmen')).toBeEnabled());
+    await userEvent.click(button('Schließen'));
 
     expect(deps.stopStream).toHaveBeenCalledWith(deps.stream);
-    expect(deps.capturePhoto).not.toHaveBeenCalled();
     expect(onScanned).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Rechnung fotografieren' })).toBeInTheDocument();
+    expect(button('Rechnung fotografieren')).toBeInTheDocument();
+  });
+
+  it('keeps the pages when closed, shows them and lets the user delete or add', async () => {
+    const onScanned = vi.fn();
+    const deps = stubCameraDeps();
+    renderScanner({ onScanned, deps });
+
+    await userEvent.click(button('Rechnung fotografieren'));
+    await shoot('Seite aufnehmen');
+    await shoot('Weitere Seite aufnehmen');
+    await userEvent.click(button('Schließen'));
+
+    expect(screen.getByRole('heading', { name: '2 Seiten aufgenommen' })).toHaveFocus();
+    await userEvent.click(button('Seite 2 löschen'));
+    expect(screen.getByRole('heading', { name: '1 Seite aufgenommen' })).toBeInTheDocument();
+
+    await userEvent.click(button('Weitere Seite'));
+    await shoot('Weitere Seite aufnehmen');
+    await userEvent.click(button('2 Seiten ansehen'));
+    expect(screen.getByRole('heading', { name: '2 Seiten aufgenommen' })).toBeInTheDocument();
+
+    await userEvent.click(button('Seite 1 löschen'));
+    await userEvent.click(button('Seite 1 löschen'));
+    expect(button('Rechnung fotografieren')).toBeInTheDocument();
+    expect(onScanned).not.toHaveBeenCalled();
   });
 
   it('releases the camera when torn down mid-preview (LED must not stay on)', async () => {
-    const onScanned = vi.fn();
     const deps = stubCameraDeps();
-    const { unmount } = render(OCRScanner, { props: { onScanned, deps } });
+    const { unmount } = renderScanner({ deps });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Rechnung fotografieren' }));
-    await waitFor(() => expect(deps.requestCameraStream).toHaveBeenCalledOnce());
-
+    await userEvent.click(button('Rechnung fotografieren'));
+    await waitFor(() => expect(button('Seite aufnehmen')).toBeEnabled());
     unmount();
 
     expect(deps.stopStream).toHaveBeenCalledWith(deps.stream);
   });
 
-  it('releases the camera and surfaces an error when capturePhoto fails', async () => {
-    const onScanned = vi.fn();
+  it('releases a camera that was granted only after the user had left', async () => {
     const deps = stubCameraDeps();
-    deps.capturePhoto = vi.fn(async () => {
-      throw new Error('Kamerabild ist noch nicht bereit.');
+    let grant: (stream: MediaStream) => void = () => {};
+    deps.requestCameraStream = vi.fn(
+      () => new Promise<MediaStream>((resolve) => (grant = resolve)),
+    );
+    const { unmount } = renderScanner({ deps });
+
+    await userEvent.click(button('Rechnung fotografieren'));
+    unmount();
+    expect(deps.stopStream).not.toHaveBeenCalled();
+    grant(deps.stream);
+
+    await waitFor(() => expect(deps.stopStream).toHaveBeenCalledWith(deps.stream));
+  });
+
+  it('names a refused camera and offers the other ways', async () => {
+    const deps = stubCameraDeps();
+    deps.requestCameraStream = vi.fn(async () => {
+      throw new Error('Kamerazugriff wurde abgelehnt.');
     });
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ deps });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Rechnung fotografieren' }));
-    await waitFor(() => expect(deps.requestCameraStream).toHaveBeenCalledOnce());
+    await userEvent.click(button('Rechnung fotografieren'));
 
-    await userEvent.click(screen.getByRole('button', { name: 'Aufnehmen' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Kamerazugriff wurde abgelehnt.');
+    expect(button('PDF oder Bild wählen')).toBeInTheDocument();
+  });
+
+  it('keeps the earlier pages when a photo fails', async () => {
+    const deps = stubCameraDeps();
+    renderScanner({ deps });
+    await userEvent.click(button('Rechnung fotografieren'));
+    await shoot('Seite aufnehmen');
+    deps.capturePhoto.mockRejectedValueOnce(new Error('Kamerabild ist noch nicht bereit.'));
+    await shoot('Weitere Seite aufnehmen');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Kamerabild ist noch nicht bereit.');
+    expect(screen.getByRole('heading', { name: '1 Seite aufgenommen' })).toBeInTheDocument();
     expect(deps.stopStream).toHaveBeenCalledWith(deps.stream);
+  });
+});
+
+describe('OCRScanner with the camera app of the phone (issue #380)', () => {
+  const photo = () => new File(['x'], 'image.jpg', { type: 'image/jpeg' });
+  const takePhoto = () =>
+    userEvent.upload(screen.getByLabelText('Foto aus der Kamera-App'), photo());
+
+  it('collects photo by photo and reads them on „Fertig“', async () => {
+    const onScanned = vi.fn();
+    const deps = { ...stubCameraDeps(), ...stubDeps(), cameraPlan: () => 'camera-app' as const };
+    renderScanner({ onScanned, deps, openCamera: true });
+
+    // A browser opens the camera app on a tap only.
+    const click = vi.spyOn(screen.getByLabelText('Foto aus der Kamera-App'), 'click');
+    expect(click).not.toHaveBeenCalled();
+    await userEvent.click(button('Rechnung fotografieren'));
+    expect(click).toHaveBeenCalledOnce();
+
+    await takePhoto();
+    expect(await screen.findByRole('heading', { name: '1 Seite aufgenommen' })).toBeInTheDocument();
+    await userEvent.click(button('Weitere Seite'));
+    await takePhoto();
+    expect(
+      await screen.findByRole('heading', { name: '2 Seiten aufgenommen' }),
+    ).toBeInTheDocument();
     expect(onScanned).not.toHaveBeenCalled();
+    await userEvent.click(button('Fertig'));
+
+    await waitFor(() => expect(onScanned).toHaveBeenCalledOnce());
+    expect(deps.recognize).toHaveBeenCalledTimes(2);
+    expect(deps.requestCameraStream).not.toHaveBeenCalled();
   });
 });
 
 describe('OCRScanner capture-quality gate (issue #279)', () => {
-  it('warns before recognising instead of burning an OCR run on an unusable frame', async () => {
+  /** Verdicts in the order the pages are judged; the last one stays. */
+  const verdicts = (...reports: QualityReport[]) => {
+    const queue = [...reports];
+    return vi.fn(() => (queue.length > 1 ? queue.shift()! : queue[0]!));
+  };
+
+  it('asks before recognising instead of burning an OCR run on an unusable frame', async () => {
     const onScanned = vi.fn();
     const deps = { ...stubDeps(), assessQuality: vi.fn(() => BAD_QUALITY) };
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ onScanned, deps });
 
     await uploadFile();
 
+    // The root cause is the headline, and there is advice for every problem found.
+    const [cause] = BAD_QUALITY.issues;
     expect(
-      await screen.findByText('Die Vorlage könnte für die Erkennung zu schlecht sein'),
-    ).toBeInTheDocument();
-    // Every problem the metrics found is spelled out, not just the first.
+      await screen.findByRole('heading', { name: `Die Aufnahme ${cause!.finding}` }),
+    ).toHaveFocus();
     for (const issue of BAD_QUALITY.issues) {
-      expect(screen.getByText(issue.hint)).toBeInTheDocument();
+      expect(screen.getByText(new RegExp(issue.hint))).toBeInTheDocument();
     }
     expect(deps.recognize).not.toHaveBeenCalled();
     expect(onScanned).not.toHaveBeenCalled();
   });
 
-  it('recognises anyway when the user overrides the warning (never blocking)', async () => {
+  it('recognises anyway when the user leaves it as it is (never blocking)', async () => {
     const onScanned = vi.fn<(r: ScanResult) => void>();
     const deps = { ...stubDeps(), assessQuality: vi.fn(() => BAD_QUALITY) };
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ onScanned, deps });
 
     await uploadFile();
-    await userEvent.click(await screen.findByRole('button', { name: 'Trotzdem erkennen' }));
+    await userEvent.click(await findButton('So lassen'));
 
     await waitFor(() => expect(onScanned).toHaveBeenCalledOnce());
     expect(deps.recognize).toHaveBeenCalledOnce();
   });
 
-  it('discards the frame and returns to the file entry point on retake', async () => {
-    const onScanned = vi.fn();
-    const deps = { ...stubDeps(), assessQuality: vi.fn(() => BAD_QUALITY) };
-    render(OCRScanner, { props: { onScanned, deps } });
+  it('retakes only the bad sheet, in its place, and reads on by itself', async () => {
+    const onScanned = vi.fn<(r: ScanResult, p: ScanPreview) => void>();
+    const deps = stubCameraDeps();
+    // Told apart by width, which the preview keeps.
+    const [first, blurred, third, retaken] = [1, 2, 3, 4].map((width) => imageData(width, 1));
+    for (const image of [first, blurred, third, retaken]) {
+      deps.capturePhoto.mockResolvedValueOnce(image!);
+    }
+    // The live preview asks the same judge, so decide by the frame.
+    deps.grabPreviewFrame = vi.fn(async () => imageData(9, 1));
+    const assessQuality = vi.fn((image: ImageData) =>
+      image.width === 2 ? BAD_QUALITY : OK_QUALITY,
+    );
+    renderScanner({ onScanned, deps: { ...deps, assessQuality } });
+
+    await userEvent.click(button('Rechnung fotografieren'));
+    await shoot('Seite aufnehmen');
+    await shoot('Weitere Seite aufnehmen');
+    await shoot('Weitere Seite aufnehmen');
+    await userEvent.click(button('Fertig'));
+
+    const finding = BAD_QUALITY.issues[0]!.finding;
+    expect(await screen.findByRole('heading', { name: `Seite 2 ${finding}` })).toBeInTheDocument();
+    expect(screen.getByText(/Die anderen Seiten bleiben erhalten/)).toBeInTheDocument();
+    expect(deps.recognize).not.toHaveBeenCalled();
+
+    await userEvent.click(button('Seite 2 neu aufnehmen'));
+    await shoot('Seite 2 neu aufnehmen');
+
+    await waitFor(() => expect(onScanned).toHaveBeenCalledOnce());
+    const preview = onScanned.mock.calls[0]![1];
+    expect(preview.pages.map((p) => p.kind === 'image' && [p.documentPage, p.sourceWidth])).toEqual(
+      [
+        [1, 1],
+        [2, 4],
+        [3, 3],
+      ],
+    );
+  });
+
+  it('keeps the bad sheet when its retake is broken off', async () => {
+    const deps = { ...stubCameraDeps(), assessQuality: verdicts(BAD_QUALITY) };
+    renderScanner({ deps });
+
+    await userEvent.click(button('Rechnung fotografieren'));
+    await shoot('Seite aufnehmen');
+    await userEvent.click(button('Fertig'));
+    await userEvent.click(await findButton('Neu aufnehmen'));
+    await userEvent.click(await findButton('Schließen'));
+
+    expect(button('So lassen')).toBeInTheDocument();
+  });
+
+  it('replaces the bad sheet of a file selection by another file', async () => {
+    const onScanned = vi.fn<(r: ScanResult) => void>();
+    const deps = {
+      ...stubDeps(),
+      filesToPages: vi
+        .fn<(files: File[]) => Promise<ScanPage[]>>()
+        .mockResolvedValueOnce([imagePage(), imagePage()])
+        .mockResolvedValueOnce([imagePage()]),
+      assessQuality: verdicts(OK_QUALITY, BAD_QUALITY, OK_QUALITY),
+    };
+    renderScanner({ onScanned, deps });
 
     await uploadFile();
-    await userEvent.click(await screen.findByRole('button', { name: 'Andere Dateien wählen' }));
+    await userEvent.click(await findButton('Seite 2 ersetzen'));
+    await uploadFile();
 
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Rechnung fotografieren' })).toBeInTheDocument(),
-    );
-    expect(deps.recognize).not.toHaveBeenCalled();
-    expect(onScanned).not.toHaveBeenCalled();
+    await waitFor(() => expect(onScanned).toHaveBeenCalledOnce());
+    expect(deps.recognize).toHaveBeenCalledTimes(2);
   });
 
-  it('offers a retake through the camera when the frame came from the camera', async () => {
-    const onScanned = vi.fn();
-    const stream = { id: 'cam-stream' } as unknown as MediaStream;
-    const deps = {
-      requestCameraStream: vi.fn(async () => stream),
-      stopStream: vi.fn(),
-      capturePhoto: vi.fn(async () => imageData(1, 1)),
-      grabPreviewFrame: vi.fn(async () => imageData(1, 1)),
-      preprocess: vi.fn((img: ImageData) => img),
-      recognize: vi.fn(async () => textToOcrResults(SAMPLE)),
-      assessQuality: vi.fn(() => BAD_QUALITY),
-    };
-    render(OCRScanner, { props: { onScanned, deps } });
-
-    await userEvent.click(screen.getByRole('button', { name: 'Rechnung fotografieren' }));
-    await waitFor(() => expect(deps.requestCameraStream).toHaveBeenCalledOnce());
-    await userEvent.click(screen.getByRole('button', { name: 'Aufnehmen' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Fertig – erkennen' }));
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Neu aufnehmen' }));
-
-    // Straight back into the preview rather than out to the drop zone.
-    await waitFor(() => expect(deps.requestCameraStream).toHaveBeenCalledTimes(2));
-    expect(onScanned).not.toHaveBeenCalled();
-  });
-
-  it('never warns about a PDF read entirely from its text layer (no image to fault)', async () => {
+  it('never asks about a PDF read entirely from its text layer (no image to fault)', async () => {
     const onScanned = vi.fn<(r: ScanResult) => void>();
     const assessQuality = vi.fn(() => BAD_QUALITY);
     const deps = {
+      ...stubDeps(),
       filesToPages: vi.fn(async (): Promise<ScanPage[]> => [
         { kind: 'text', lines: textToOcrResults(SAMPLE) },
       ]),
-      preprocess: vi.fn((img: ImageData) => img),
-      recognize: vi.fn(async () => []),
       assessQuality,
     };
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ onScanned, deps });
 
     await uploadFile();
 
@@ -372,43 +573,59 @@ describe('OCRScanner capture-quality gate (issue #279)', () => {
     expect(assessQuality).not.toHaveBeenCalled();
   });
 
-  // The pre-OCR warning showed a hardcoded empty line list, so it always claimed
-  // "Erkannte Textzeilen dieser Seite (0)" — recognition has not run at that
-  // point, so the count said "nothing found" about nothing attempted (#362).
-  it('shows no recognised-line count in the quality warning', async () => {
-    const onScanned = vi.fn<(r: ScanResult) => void>();
-    const deps = {
-      filesToPages: vi.fn(async (): Promise<ScanPage[]> => [{ kind: 'image', image: flat(8, 8) }]),
-      preprocess: vi.fn((img: ImageData) => img),
-      recognize: vi.fn(async () => textToOcrResults(SAMPLE)),
-      assessQuality: vi.fn(() => BAD_QUALITY),
-    };
-    render(OCRScanner, { props: { onScanned, deps } });
-
-    await uploadFile();
-
-    await screen.findByText('Die Vorlage könnte für die Erkennung zu schlecht sein');
-    expect(screen.queryByText(/Textzeilen dieser Seite/)).not.toBeInTheDocument();
-  });
-
+  // Only rasterised pages are judged, so counting those would name the wrong sheet (#362).
   it('names the failing document page, not its position among the image pages', async () => {
-    const onScanned = vi.fn<(r: ScanResult) => void>();
     const deps = {
+      ...stubDeps(),
       filesToPages: vi.fn(async (): Promise<ScanPage[]> => [
         { kind: 'text', lines: textToOcrResults(SAMPLE) },
         { kind: 'image', image: flat(8, 8) },
       ]),
-      preprocess: vi.fn((img: ImageData) => img),
-      recognize: vi.fn(async () => []),
       assessQuality: vi.fn(() => BAD_QUALITY),
     };
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ deps });
 
     await uploadFile();
 
-    await screen.findByText('Die Vorlage könnte für die Erkennung zu schlecht sein');
-    // Sheet 2 of 2 — it is the *only* image page, so counting those said "1 von 1".
-    expect(screen.getByText(/Betrifft Seite 2 von 2/)).toBeInTheDocument();
+    expect(await findButton('Seite 2 ersetzen')).toBeInTheDocument();
+  });
+});
+
+describe('OCRScanner while reading', () => {
+  it('says which page it is at, and forgets everything on cancel', async () => {
+    const onScanned = vi.fn();
+    let finishPage: (lines: OcrResult[]) => void = () => {};
+    const deps = {
+      ...stubDeps(),
+      filesToPages: vi.fn(async () => [imagePage(), imagePage()]),
+      recognize: vi.fn(() => new Promise<OcrResult[]>((resolve) => (finishPage = resolve))),
+    };
+    renderScanner({ onScanned, deps });
+
+    await uploadFile();
+    expect(await screen.findByText('Seite 1 von 2')).toBeInTheDocument();
+    expect(screen.getByText('rechnung.png')).toBeInTheDocument();
+    await waitFor(() => expect(deps.recognize).toHaveBeenCalledOnce());
+    finishPage(textToOcrResults(SAMPLE));
+    expect(await screen.findByText('Seite 2 von 2')).toBeInTheDocument();
+
+    await userEvent.click(button('Abbrechen'));
+    finishPage(textToOcrResults(SAMPLE));
+
+    expect(await findButton('Rechnung fotografieren')).toBeInTheDocument();
+    await Promise.resolve();
+    expect(onScanned).not.toHaveBeenCalled();
+  });
+
+  it('scans a file that is handed in only after mounting', async () => {
+    const onScanned = vi.fn();
+    const deps = stubDeps();
+    const { rerender } = renderScanner({ onScanned, deps, autoFile: null });
+    const autoFile = new File(['x'], 'geteilt.pdf', { type: 'application/pdf' });
+    await rerender({ autoFile });
+
+    await waitFor(() => expect(onScanned).toHaveBeenCalledOnce());
+    expect(deps.filesToPages).toHaveBeenCalledWith([autoFile]);
   });
 });
 
@@ -424,7 +641,7 @@ describe('OCRScanner page previews (issue #362)', () => {
       recognize: vi.fn(async () => []),
       assessQuality: vi.fn(() => OK_QUALITY),
     };
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ onScanned, deps });
 
     await uploadFile();
 
@@ -447,7 +664,7 @@ describe('OCRScanner page previews (issue #362)', () => {
       recognize: vi.fn(async () => textToOcrResults('75  Bericht  3,5  26,53')),
       assessQuality: vi.fn(() => OK_QUALITY),
     };
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ onScanned, deps });
 
     await uploadFile();
 
@@ -481,7 +698,7 @@ describe('OCRScanner live capture hints (issue #281)', () => {
 
   it('shows the root-cause hint while the preview is poor', async () => {
     const deps = stubLiveDeps(BAD_QUALITY);
-    render(OCRScanner, { props: { onScanned: vi.fn(), deps } });
+    renderScanner({ onScanned: vi.fn(), deps });
 
     await userEvent.click(screen.getByRole('button', { name: 'Rechnung fotografieren' }));
 
@@ -490,7 +707,7 @@ describe('OCRScanner live capture hints (issue #281)', () => {
 
   it('shows the all-clear once the preview passes', async () => {
     const deps = stubLiveDeps(OK_QUALITY);
-    render(OCRScanner, { props: { onScanned: vi.fn(), deps } });
+    renderScanner({ onScanned: vi.fn(), deps });
 
     await userEvent.click(screen.getByRole('button', { name: 'Rechnung fotografieren' }));
 
@@ -499,12 +716,12 @@ describe('OCRScanner live capture hints (issue #281)', () => {
 
   it('stops sampling once the preview is torn down', async () => {
     const deps = stubLiveDeps(OK_QUALITY);
-    render(OCRScanner, { props: { onScanned: vi.fn(), deps } });
+    renderScanner({ onScanned: vi.fn(), deps });
 
     await userEvent.click(screen.getByRole('button', { name: 'Rechnung fotografieren' }));
     await screen.findByText(QUALITY_OK_HINT);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    await userEvent.click(button('Schließen'));
     const callsAtCancel = deps.grabPreviewFrame.mock.calls.length;
 
     // Well past one sampling interval: a retired loop must not tick again.
@@ -529,7 +746,7 @@ describe('OCRScanner multi-page image invoices', () => {
         imagePage(),
       ]),
     };
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ onScanned, deps });
 
     await userEvent.upload(
       screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'),
@@ -552,7 +769,7 @@ describe('OCRScanner multi-page image invoices', () => {
       ...stubDeps(),
       filesToPages: vi.fn<(files: File[]) => Promise<ScanPage[]>>(async () => [imagePage()]),
     };
-    render(OCRScanner, { props: { onScanned, deps } });
+    renderScanner({ onScanned, deps });
 
     await userEvent.upload(screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'), [
       new File(['c'], 'seite-10.png', { type: 'image/png' }),
@@ -570,7 +787,7 @@ describe('OCRScanner multi-page image invoices', () => {
       ...stubDeps(),
       filesToPages: vi.fn<(files: File[]) => Promise<ScanPage[]>>(async () => [imagePage()]),
     };
-    const { container } = render(OCRScanner, { props: { onScanned, deps } });
+    const { container } = renderScanner({ onScanned, deps });
 
     const dropzone = container.querySelector('[role="presentation"]')!;
     await fireEvent.drop(dropzone, {
@@ -590,76 +807,12 @@ describe('OCRScanner multi-page image invoices', () => {
   it('does nothing when the selection is empty', async () => {
     const onScanned = vi.fn();
     const deps = stubDeps();
-    const { container } = render(OCRScanner, { props: { onScanned, deps } });
+    const { container } = renderScanner({ onScanned, deps });
 
     const dropzone = container.querySelector('[role="presentation"]')!;
     await fireEvent.drop(dropzone, { dataTransfer: { files: [] } });
 
     expect(deps.filesToPages).not.toHaveBeenCalled();
-    expect(onScanned).not.toHaveBeenCalled();
-  });
-
-  it('shoots several sheets in one camera session before recognising', async () => {
-    const onScanned = vi.fn<(r: ScanResult) => void>();
-    const deps = stubCameraDeps();
-    render(OCRScanner, { props: { onScanned, deps } });
-
-    await userEvent.click(screen.getByRole('button', { name: 'Rechnung fotografieren' }));
-    await waitFor(() => expect(deps.requestCameraStream).toHaveBeenCalledOnce());
-
-    await userEvent.click(screen.getByRole('button', { name: 'Aufnehmen' }));
-    // The camera stays open, and the shutter now offers another sheet.
-    expect(deps.stopStream).not.toHaveBeenCalled();
-    expect(await screen.findByText(/1 Seite aufgenommen/)).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Weitere Seite aufnehmen' }));
-    expect(await screen.findByText(/2 Seiten aufgenommen/)).toBeInTheDocument();
-    expect(onScanned).not.toHaveBeenCalled();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Fertig – erkennen' }));
-
-    await waitFor(() => expect(onScanned).toHaveBeenCalledOnce());
-    expect(deps.capturePhoto).toHaveBeenCalledTimes(2);
-    expect(deps.recognize).toHaveBeenCalledTimes(2);
-    expect(deps.stopStream).toHaveBeenCalledWith(deps.stream);
-  });
-
-  it('discards sheets already shot when the camera is cancelled', async () => {
-    const onScanned = vi.fn();
-    const deps = stubCameraDeps();
-    render(OCRScanner, { props: { onScanned, deps } });
-
-    await userEvent.click(screen.getByRole('button', { name: 'Rechnung fotografieren' }));
-    await waitFor(() => expect(deps.requestCameraStream).toHaveBeenCalledOnce());
-    await userEvent.click(screen.getByRole('button', { name: 'Aufnehmen' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
-
-    expect(onScanned).not.toHaveBeenCalled();
-    expect(deps.stopStream).toHaveBeenCalledWith(deps.stream);
-
-    // Re-entering the camera starts from zero, not from the abandoned sheet.
-    await userEvent.click(screen.getByRole('button', { name: 'Rechnung fotografieren' }));
-    await waitFor(() => expect(deps.requestCameraStream).toHaveBeenCalledTimes(2));
-    expect(screen.queryByText(/aufgenommen/)).not.toBeInTheDocument();
-  });
-
-  it('names the offending sheet when only one page of several is unusable', async () => {
-    const onScanned = vi.fn();
-    let call = 0;
-    const deps = {
-      ...stubDeps(),
-      filesToPages: vi.fn(async () => [imagePage(), imagePage()]),
-      // First sheet fine, second unusable.
-      assessQuality: vi.fn(() => (call++ === 0 ? OK_QUALITY : BAD_QUALITY)),
-    };
-    render(OCRScanner, { props: { onScanned, deps } });
-
-    await userEvent.upload(
-      screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'),
-      twoFiles(),
-    );
-
-    expect(await screen.findByText(/Betrifft Seite 2 von 2/)).toBeInTheDocument();
     expect(onScanned).not.toHaveBeenCalled();
   });
 });

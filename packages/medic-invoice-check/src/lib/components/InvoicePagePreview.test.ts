@@ -192,18 +192,6 @@ describe('InvoicePagePreview', () => {
     });
   });
 
-  describe('showRecognizedLines={false}', () => {
-    // The pre-OCR quality warning: nothing has been recognised *yet*, so a count
-    // of zero would read as a failed scan (issue #362).
-    it('drops the line list and the count from the label', () => {
-      render(InvoicePagePreview, {
-        props: { preview: singlePage(), showRecognizedLines: false },
-      });
-      expect(screen.queryByText(/Textzeilen dieser Seite/)).not.toBeInTheDocument();
-      expect(screen.getByRole('img').getAttribute('aria-label')).not.toContain('Textzeilen');
-    });
-  });
-
   it('says how many pages it kept a preview for when the tail was truncated', () => {
     const preview = buildScanPreview(
       [
