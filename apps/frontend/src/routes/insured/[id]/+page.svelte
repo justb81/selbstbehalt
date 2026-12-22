@@ -25,7 +25,8 @@
     calculateGCP,
     type GCP_Result,
   } from '#lib/utils/guenstiger-pruefung.js';
-  import { computeSelbstbehaltRadar, currentLeistungsjahr } from '#lib/utils/selbstbehalt-radar.js';
+  import { currentLeistungsjahr } from '#lib/utils/selbstbehalt-radar.js';
+  import { createRadarLookup } from '#lib/utils/today-tasks.js';
   import BRETracker from '#lib/components/BRETracker.svelte';
   import SelbstbehaltRadar from '#lib/components/SelbstbehaltRadar.svelte';
   import GCPCard from '#lib/components/GCPCard.svelte';
@@ -104,8 +105,7 @@
     gcp: GCP_Result | null;
   }
 
-  // Positions rolled up per Leistungsjahr (architecture §8.5.1) — the single source shared
-  // by the per-year verdicts and the current-year radar (no double aggregation).
+  // Positions rolled up per Leistungsjahr (architecture §8.5.1).
   const aggregates = $derived(
     insuredPerson
       ? aggregateByYear(invoices.map((inv) => ({ status: inv.status, positions: inv.positions })))
@@ -113,21 +113,14 @@
   );
 
   // Forward-looking Selbstbehalt/Einreich-Ampel for the current Leistungsjahr (#234).
-  const currentRadar = $derived.by(() => {
-    if (!insuredPerson) return null;
-    const year = currentLeistungsjahr();
-    const agg = aggregates.find((a) => a.year === year);
-    return computeSelbstbehaltRadar({
-      year,
-      R_Y: agg?.R_Y ?? 0,
-      alreadyReimbursed: agg?.alreadyReimbursed ?? 0,
-      selbstbehalt: insuredPerson.self_retention,
-      breStructure: insuredPerson.bre_structure ?? null,
-      monthlyPremium: insuredPerson.monthly_premium,
-      discountRate: $settings.discountRate,
-      claimFreeProbability: $settings.claimFreeProbability,
-    });
-  });
+  const currentRadar = $derived(
+    insuredPerson
+      ? createRadarLookup([insuredPerson], invoices, {
+          discountRate: $settings.discountRate,
+          claimFreeProbability: $settings.claimFreeProbability,
+        })(insuredPerson.id, currentLeistungsjahr())
+      : null,
+  );
 
   const yearVerdicts = $derived.by(() => {
     if (!insuredPerson || aggregates.length === 0) return [];
@@ -306,8 +299,7 @@
       <Separator />
     {/if}
 
-    <!-- Invoice list — the same component the Rechnungsarchiv uses, scoped to
-         this insured person (no Person filter since it is a single person). -->
+    <!-- The same component as on /invoices, with the invoices of this person only. -->
     <section class="space-y-4">
       <div class="flex items-center justify-between gap-3 flex-wrap">
         <h2 class="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
@@ -316,7 +308,12 @@
         <Button size="sm" href={resolve('/invoices/new')}>+ Neue Rechnung</Button>
       </div>
 
-      <InvoiceList {invoices} newInvoiceHref={resolve('/invoices/new')} />
+      <InvoiceList
+        {invoices}
+        insuredPersons={[insuredPerson]}
+        newInvoiceHref={resolve('/invoices/new')}
+        headingLevel={3}
+      />
     </section>
   {/if}
 </div>

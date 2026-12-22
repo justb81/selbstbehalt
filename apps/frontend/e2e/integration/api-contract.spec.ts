@@ -12,20 +12,20 @@
 import { expect, test } from './backend';
 import { CURRENT_YEAR, scenarios } from './scenarios';
 
-test('Rechnungsarchiv: Listen- und Detail-Shape derselben Rechnung', async ({ page, seed }) => {
+test('Rechnungsliste: Listen- und Detail-Shape derselben Rechnung', async ({ page, seed }) => {
   const { invoices, persons } = await scenarios.familie_zwei_vertraege(seed);
 
   await page.goto('/invoices');
   await expect(page.getByRole('heading', { level: 1, name: 'Rechnungen' })).toBeVisible();
 
-  // All three invoices come from `GET /api/invoices` (the bare list shape).
+  // All three invoices come from `GET /api/invoices?include=positions`.
   await expect(page.getByRole('link', { name: 'Praxis Dr. Müller' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Kinderarztpraxis Sonne' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Klinik am Park' })).toBeVisible();
 
-  // Person tabs are built from the real persons + insured_persons endpoints.
-  await expect(page.getByRole('tab', { name: 'Alle' })).toBeVisible();
-  await page.getByRole('tab', { name: persons.jonas.name }).click();
+  // The person filter is built from the real insured_persons endpoint.
+  await page.getByRole('button', { name: persons.jonas.name }).click();
+  await expect(page).toHaveURL(new RegExp(`\\?person=${persons.jonas.id}$`));
   await expect(page.getByRole('link', { name: 'Praxis Dr. Müller' })).toBeHidden();
   await expect(page.getByRole('link', { name: 'Klinik am Park' })).toBeVisible();
 

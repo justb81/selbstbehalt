@@ -103,11 +103,14 @@ test('Klärung: fragen, Antwort steht aus, korrigierte Rechnung ersetzt die bish
   await workflow.getByRole('button', { name: 'Ich habe nachgefragt' }).click();
   await expect(workflow).toContainText('In Klärung');
 
-  // ── Auf der Startseite und in der gefilterten Liste sichtbar ──────────────
+  // ── Auf der Startseite und in der Liste sichtbar ─────────────────────────
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'Eintragen: Praxis Dr. Nowak' })).toBeVisible();
-  await page.goto('/invoices?clarification=in_klärung');
-  await page.getByRole('link', { name: 'Praxis Dr. Nowak' }).click();
+  await page.goto('/invoices');
+  // Im Dezember ist das Zahlungsziel nah: Dann heißt es nachhaken statt warten.
+  await page
+    .getByRole('link', { name: /Praxis Dr\. Nowak (Praxis gefragt|Nachhaken, Antwort)/ })
+    .click();
 
   // ── Neue Rechnung aufnehmen: gleiche Rechnung, neuer Inhalt ───────────────
   await workflow.getByRole('button', { name: 'Antwort eintragen' }).click();

@@ -326,7 +326,7 @@ die ONNX-Runtime-WASM (`scripts/copy-ort-wasm.mjs`).
 /contracts/new          → Neuer Vertrag
 /insured                → Alle versicherten Personen (Top-Level-Einstieg, gruppiert nach Vertrag)
 /insured/[id]           → Versicherte Person: BRE-Staffel + Günstigerprüfungs-Verdikt je Leistungsjahr + Rechnungsliste
-/invoices               → Rechnungsarchiv (Filter, Suche)
+/invoices               → Rechnungsliste (alle Rechnungen, nach nächstem Schritt gegliedert; Person, Jahr, Suche)
 /invoices/new           → Rechnung erfassen (manuell oder via OCR-Scan)
 /invoices/[id]          → Rechnungsdetail + Positionen + Status-Workflow + GP-Marginalanzeige
 /invoices/[id]/edit     → Rechnung bearbeiten oder durch eine korrigierte ersetzen (`?replace=1`)
@@ -346,17 +346,22 @@ Diese Parameter sind vergeben; sie umzubenennen bricht bestehende Lesezeichen:
 |---|---|---|
 | `/stats` | `year` | Leistungsjahr, vierstellig (nur Jahre mit Rechnungen bzw. das laufende) |
 | `/stats` | `person` | ID der versicherten Person (steuert den BRE-Verlauf) |
-| `/invoices` | `submission` | `nicht_eingereicht` \| `eingereicht` \| `erstattet` |
-| `/invoices` | `payment` | `offen` \| `bezahlt` |
-| `/invoices` | `clarification` | `keine_rückfrage` \| `in_klärung` \| `geklärt` \| `strittig` |
+| `/invoices` | `person` | ID der Person (`persons.id`, über alle ihre Verträge) |
+| `/invoices` | `year` | Jahr des Rechnungsdatums, vierstellig (nur Jahre mit Rechnungen) |
 | `/invoices/[id]/edit` | `replace` | `1` — nimmt eine korrigierte Rechnung in diese auf (§6.2) |
 
 Ein fehlender Parameter heißt „Default", ein unbekannter Wert fällt auf den
 Default zurück, ohne die URL umzuschreiben.
 
+Der **Suchtext** der Rechnungsliste steht bewusst nicht in der URL: Er nennt Praxen, und
+Adressen landen im Browser-Verlauf, den viele Browser geräteübergreifend abgleichen. Über
+„Rechnung öffnen, zurück" und einen Reload rettet ihn stattdessen der `snapshot` der Seite, der
+nur in diesem Tab gilt.
+
 **Informationsarchitektur und Rollentrennung:**
 
 - **Heute** (`/`) — was zu tun ist: je Rechnung höchstens **ein** Eintrag, ihr nächster Schritt (Regeln unten). Darunter, was ohne Zutun läuft, und je versicherter Person, ob sich Einreichen im laufenden Leistungsjahr lohnt (verlinkt auf `/insured/[id]`). Keine Jahreskennzahlen — das ist Aufgabe der Auswertung.
+- **Rechnungen** (`/invoices`) — jede Rechnung genau einmal, in Abschnitten danach, was mit ihr geschieht (Regeln unten). Keine Spalten für die einzelnen Status-Tracks: Die Liste beantwortet „was ist damit?", die Tracks stehen auf der Rechnung. Dieselbe Liste zeigt `/insured/[id]` für eine Person.
 - **Auswertung** (`/stats`) — vollständige Jahresanalyse (Kosten, Erstattungen, BRE-Jahresverlauf). Der CSV-/PDF-Export für die Steuererklärung ist ausgegliedert (Issue #184).
 - **Versicherte** (`/insured`, `/insured/[id]`) — zentraler Knoten für versicherte Personen: Tarif, KVNR, Selbstbehalt, BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr, Rechnungsliste. Primärer Ort für BRE-Information (vollständig).
 - **Verträge** (`/contracts/[id]`) — Verwaltung des Vertrags und seiner versicherten Personen (kompakter BRE-Status mit Link auf `/insured/[id]`).
@@ -383,6 +388,22 @@ erscheint **keine** Aufgabe: Unter dem Selbstbehalt bringt Einreichen nichts, zw
 Selbstbehalt und Schwelle kostet es mehr Beitragsrückerstattung, als es einbringt. Aus demselben
 Grund bietet „Wann bezahlt?" (`PaymentDialog`) den direkten Weg zum Einreichen zwischen
 Selbstbehalt und Schwelle nicht an.
+
+**Die Abschnitte der Rechnungsliste** (`lib/utils/invoice-groups.ts`):
+
+| Abschnitt | Inhalt | Reihenfolge |
+|---|---|---|
+| Zu tun | die Aufgaben von „Heute" | wie dort |
+| Läuft gerade | was auf „Heute" ohne Zutun läuft | wie dort |
+| Bezahlt, nicht eingereicht | bezahlt, erstattungsfähig, Einreichen lohnt sich nicht | neueste zuerst |
+| Abgeschlossen | erstattet, oder bezahlt und nicht erstattungsfähig | neueste zuerst |
+
+Die ersten beiden kommen aus `today-tasks.ts`, Startseite und Liste können sich also nicht
+widersprechen. Gerechnet wird immer über alle Rechnungen, gefiltert erst danach: Ob sich
+Einreichen lohnt, hängt am ganzen Leistungsjahr und nicht an der Auswahl. Der Jahresfilter
+geht nach dem Rechnungsdatum, weil die Zeile genau dieses Datum zeigt; Auswertung und
+Günstigerprüfung rechnen dagegen je Leistungsjahr. Ein Abschnitt mit mehr als zehn Rechnungen
+ist zunächst eingeklappt, außer bei gesetztem Filter.
 
 **Begriffliche Trennung (UI-Labels):**
 
@@ -412,6 +433,7 @@ aggregiert über alle Rechnungen der Person, §8.5). `/invoices/[id]` zeigt nur 
 | `ContractCard` | `lib/components/ContractCard.svelte` | Vertragszusammenfassung |
 | `BRETracker` | `lib/components/BRETracker.svelte` | BRE-Staffel-Fortschrittsanzeige; `compact` + optionaler `href` für verlinkte Kompaktkarten (Versicherte, Vertragsdetail) |
 | `TodayRow` | `lib/components/TodayRow.svelte` | Zeile der Startseite: welche Rechnung, warum sie dort steht, genau eine Aktion |
+| `InvoiceList` | `lib/components/InvoiceList.svelte` | Rechnungsliste in Abschnitten, eine Zeile = ein Link; den Filter besitzt die einbettende Seite |
 | `PaymentDialog` | `lib/components/PaymentDialog.svelte` | „Wann bezahlt?" auf der Startseite: Zahlungsdatum erfassen (auch in der Zukunft für eine Terminüberweisung), optional direkt weiter zum Einreichen |
 | `InvoiceBadge` | `lib/components/InvoiceBadge.svelte` | Status-Badge für Rechnungen |
 
@@ -2225,7 +2247,8 @@ gekennzeichnet.
   `page.url`, nicht eine zweite Kopie im Komponenten-State. Geschrieben wird mit
   `replaceState` und `reset: false` — ein Filterwechsel ist kein
   History-Eintrag. Der Deep-Link-Vertrag je Route steht in Kapitel 5.2
-  ([ADR-0019](./adr/0019-filterzustand-in-der-url.md)).
+  ([ADR-0019](./adr/0019-filterzustand-in-der-url.md)). Ausgenommen ist freier
+  Suchtext, der auf Gesundheitsdaten schließen lässt; er überlebt per `snapshot`.
 - **Navigation navigiert per Link, nicht per Klick-Handler.** Auch Einträge in
   Menüs und Sheets sind echte `<a href>` (bei bits-ui über das
   `child`-Snippet) — ein `onclick={() => goto(...)}` kostet Mittelklick,

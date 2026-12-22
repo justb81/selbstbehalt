@@ -120,7 +120,9 @@ test.describe('axe: core flows', () => {
 
     await mockBackend(page, { populated: true });
     await page.goto('/invoices');
-    await expect(page.getByRole('table')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Zu tun' })).toBeVisible();
+    await page.getByRole('button', { name: 'Suchen' }).click();
+    await expect(page.getByLabel('Rechnungen durchsuchen')).toBeFocused();
     await expectNoViolations(page);
   });
 

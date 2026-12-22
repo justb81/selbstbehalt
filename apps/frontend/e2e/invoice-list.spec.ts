@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
-// Verifies the shared InvoiceList on the Rechnungsarchiv: Person tabs, the
-// provider-type column, and the whole row being a link to the detail.
+// The invoice list: sections, the whole row being a link, person and year in the URL, and
+// the search, which survives "open an invoice, go back" without being part of the URL.
 import { expect, test, type Page } from '@playwright/test';
 
 const NOW = '2026-01-01T00:00:00.000Z';
@@ -13,21 +13,6 @@ const IP_A = '20000000-0000-4000-8000-000000000004';
 const IP_B = '20000000-0000-4000-8000-000000000005';
 const INV_A = '20000000-0000-4000-8000-000000000006';
 const INV_B = '20000000-0000-4000-8000-000000000007';
-
-const ALICE = { id: P_ALICE, name: 'Alice Anders', birth_date: null, created_at: NOW };
-const BOB = { id: P_BOB, name: 'Bob Berg', birth_date: null, created_at: NOW };
-
-const CONTRACT = {
-  id: CONTRACT_ID,
-  policyholder_id: P_ALICE,
-  insurer_name: 'AOK',
-  contract_number: 'V-1',
-  type: 'vollversicherung',
-  start_date: '2020-01-01',
-  end_date: null,
-  notes: null,
-  created_at: NOW,
-};
 
 function insured(id: string, personId: string, personName: string) {
   return {
@@ -53,11 +38,11 @@ function invoiceItem(over: {
   insured_person_id: string;
   provider_name: string;
   provider_type: string;
+  invoice_date: string;
   total_amount: number;
 }) {
   return {
-    invoice_date: '2026-03-15',
-    payment_due_date: '2026-04-14',
+    payment_due_date: '2099-01-01',
     invoice_number: 'R-001',
     status: {
       review: 'neu',
@@ -73,6 +58,7 @@ function invoiceItem(over: {
     eligible_amount: null,
     self_paid_amount: 0,
     created_at: NOW,
+    positions: [],
     ...over,
   };
 }
@@ -82,6 +68,7 @@ const INVOICE_A = invoiceItem({
   insured_person_id: IP_A,
   provider_name: 'Dr. Arzt',
   provider_type: 'arzt',
+  invoice_date: '2026-03-15',
   total_amount: 100,
 });
 const INVOICE_B = invoiceItem({
@@ -89,64 +76,81 @@ const INVOICE_B = invoiceItem({
   insured_person_id: IP_B,
   provider_name: 'Zahnarzt Weber',
   provider_type: 'zahnarzt',
+  invoice_date: '2025-11-02',
   total_amount: 200,
 });
 
 async function mock(page: Page): Promise<void> {
-  await page.route('**/api/persons', (r) =>
-    r.request().method() === 'GET' ? r.fulfill({ json: [ALICE, BOB] }) : r.fallback(),
-  );
-  await page.route('**/api/contracts', (r) =>
-    r.request().method() === 'GET' ? r.fulfill({ json: [CONTRACT] }) : r.fallback(),
-  );
-  // Flat list across all contracts (#463) — the archive's Person filter reads it.
   await page.route('**/api/insured', (r) =>
-    r.request().method() === 'GET'
-      ? r.fulfill({
-          json: [insured(IP_A, P_ALICE, ALICE.name), insured(IP_B, P_BOB, BOB.name)],
-        })
-      : r.fallback(),
+    r.fulfill({ json: [insured(IP_A, P_ALICE, 'Alice Anders'), insured(IP_B, P_BOB, 'Bob Berg')] }),
   );
-  await page.route('**/api/invoices*', (route) => {
-    if (route.request().method() !== 'GET') return route.fallback();
-    if (new URL(route.request().url()).pathname === '/api/invoices') {
-      return route.fulfill({ json: [INVOICE_A, INVOICE_B] });
-    }
-    return route.fallback();
-  });
-  // Detail fetch after a row click — enough to keep the detail page happy.
-  await page.route('**/api/invoices/*', (r) =>
-    r.request().method() === 'GET'
-      ? r.fulfill({ json: { ...INVOICE_A, positions: [] } })
-      : r.fallback(),
+  await page.route('**/api/invoices*', (route) =>
+    new URL(route.request().url()).pathname === '/api/invoices'
+      ? route.fulfill({ json: [INVOICE_A, INVOICE_B] })
+      : route.fallback(),
   );
+  // Detail fetch after a click on a row — enough to keep the detail page happy.
+  await page.route('**/api/invoices/*', (r) => r.fulfill({ json: INVOICE_A }));
 }
 
-test('Person tabs, provider-type column and whole-row link', async ({ page }) => {
+const row = (page: Page, name: RegExp) => page.getByRole('link', { name });
+
+test('lists an invoice as one link to its page', async ({ page }) => {
   await mock(page);
   await page.goto('/invoices');
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Rechnungen' })).toBeVisible();
-
-  // Both invoices show, with their provider-type badges.
-  await expect(page.getByRole('link', { name: 'Dr. Arzt' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Zahnarzt Weber' })).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'Arzt', exact: true })).toBeVisible();
-  await expect(page.getByRole('cell', { name: 'Zahnarzt', exact: true })).toBeVisible();
-
-  // Person tabs render and filter the list.
-  await expect(page.getByRole('tab', { name: 'Alle' })).toBeVisible();
-  await page.getByRole('tab', { name: 'Bob Berg' }).click();
-  await expect(page.getByRole('link', { name: 'Dr. Arzt' })).toBeHidden();
-  await expect(page.getByRole('link', { name: 'Zahnarzt Weber' })).toBeVisible();
-
-  await page.getByRole('tab', { name: 'Alle' }).click();
-  await expect(page.getByRole('link', { name: 'Dr. Arzt' })).toBeVisible();
-
-  // The whole row is clickable: clicking the amount cell (not the link text)
-  // lands on the invoice detail. `force` bypasses the actionability guard that
-  // (correctly) reports the stretched-link overlay intercepting the cell — the
-  // trusted click still hits that overlay and navigates.
-  await page.getByRole('cell', { name: /100,00/ }).click({ force: true });
+  const todo = page.getByRole('region', { name: 'Zu tun' });
+  await expect(todo.getByRole('link')).toHaveCount(2);
+  // The amount belongs to the link, not only the name.
+  await todo.getByText(/100,00/).click();
   await expect(page).toHaveURL(new RegExp(`/invoices/${INV_A}$`));
+});
+
+test('keeps person and year in the URL, without a history entry per change', async ({ page }) => {
+  await mock(page);
+  await page.goto('/settings');
+  await page.goto('/invoices');
+
+  await page.getByRole('button', { name: 'Bob Berg' }).click();
+  await expect(page).toHaveURL(new RegExp(`/invoices\\?person=${P_BOB}$`));
+  await expect(row(page, /Zahnarzt Weber/)).toBeVisible();
+  await expect(row(page, /Dr\. Arzt/)).toBeHidden();
+
+  await page.getByRole('button', { name: 'Alle Personen' }).click();
+  await expect(page).toHaveURL(/\/invoices$/);
+  await page.getByRole('combobox', { name: 'Rechnungsjahr' }).click();
+  await page.getByRole('option', { name: '2026' }).click();
+  await expect(page).toHaveURL(/\?year=2026$/);
+  await expect(row(page, /Dr\. Arzt/)).toBeVisible();
+  await expect(row(page, /Zahnarzt Weber/)).toBeHidden();
+
+  // The address alone brings the same view back.
+  await page.reload();
+  await expect(row(page, /Dr\. Arzt/)).toBeVisible();
+  await expect(row(page, /Zahnarzt Weber/)).toBeHidden();
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/settings$/);
+});
+
+test('keeps the search on the way back from an invoice, but out of the URL', async ({ page }) => {
+  await mock(page);
+  await page.goto('/invoices');
+
+  await page.getByRole('button', { name: 'Suchen' }).click();
+  await page.getByLabel('Rechnungen durchsuchen').fill('arzt');
+  // „Arzt" is a kind of practice, so the search finds both.
+  await expect(page.getByRole('region').getByRole('link')).toHaveCount(2);
+  await page.getByLabel('Rechnungen durchsuchen').fill('dr. arzt');
+  await expect(row(page, /Zahnarzt Weber/)).toBeHidden();
+  await expect(page).toHaveURL(/\/invoices$/);
+
+  await row(page, /Dr\. Arzt/).click();
+  await expect(page).toHaveURL(new RegExp(`/invoices/${INV_A}$`));
+  await page.goBack();
+  await expect(page.getByLabel('Rechnungen durchsuchen')).toHaveValue('dr. arzt');
+  await expect(row(page, /Zahnarzt Weber/)).toBeHidden();
+
+  await page.getByRole('button', { name: 'Suche schließen' }).click();
+  await expect(row(page, /Zahnarzt Weber/)).toBeVisible();
 });

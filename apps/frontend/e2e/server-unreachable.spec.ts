@@ -132,16 +132,18 @@ test.describe('Backend nicht erreichbar', () => {
     await expect(page.getByText('Noch keine versicherten Personen vorhanden.')).toHaveCount(0);
   });
 
-  test('/invoices behält das Archiv, wenn nur der Personen-Filter scheitert', async ({ page }) => {
+  test('/invoices behält die Liste, wenn nur die Personen fehlen', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await abortApi(page, '/api/insured');
 
     await page.goto('/invoices');
     await expect(page.getByRole('heading', { level: 1, name: 'Rechnungen' })).toBeVisible();
 
-    // Die Rechnung ist geladen — nur das Filter-Dropdown ist unvollständig.
+    // Die Rechnung ist geladen, nur der Filter und das Einreichen-Urteil fehlen.
     await expect(page.getByText('Praxis Dr. med. Mustermann')).toBeVisible();
     await expect(page.getByText('Rechnungen konnten nicht geladen werden.')).toHaveCount(0);
-    await expect(page.getByText('Der Personen-Filter konnte nicht geladen werden.')).toBeVisible();
+    await expect(
+      page.getByText(/^Die versicherten Personen konnten nicht geladen werden\./),
+    ).toBeVisible();
   });
 });
