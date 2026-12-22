@@ -63,8 +63,8 @@ const invoicePositionFields = z
      */
     eligible_amount: money.nullish(),
     /**
-     * Tatsächlich erstatteter Betrag je Position in EUR (nullable = noch nicht erstattet).
-     * 0 = Ablehnung. Wird über PUT /api/invoices/:id/refund gesetzt.
+     * Vom Versicherer anerkannter Betrag je Position in EUR, vor Abzug des Selbstbehalts
+     * (nullable = noch nicht abgerechnet). 0 = Ablehnung. Wird über PUT /api/invoices/:id/refund gesetzt.
      */
     refund_amount: money.nullish(),
     is_valid: z.boolean().nullish(),

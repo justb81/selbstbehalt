@@ -568,8 +568,12 @@ async function seedStaffelZweiLeistungsjahre(api: SeedApi) {
     contract,
     insured,
     invoice: await api.getInvoice(invoice.id),
-    /** Σ charged − Σ refund, recomputed server-side when the refund was recorded. */
-    selfPaidAmount: 680,
+    /**
+     * Selbstbehalt 400 € per Leistungsjahr: last year's 320 € stay below it, of this
+     * year's 1.000 € the insurer pays out 600 €. Self-borne: 2.000 − 600.
+     */
+    payoutAmount: 600,
+    selfPaidAmount: 1400,
     dashboard,
   };
 }

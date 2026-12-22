@@ -513,7 +513,7 @@ POST   /api/invoices/:id/submission/revert → Submission-Track einen Schritt zu
                                          (erstattet→eingereicht→nicht_eingereicht), verwirft dessen Zusatzdaten (#230)
 GET    /api/invoices/:id/events       → Status-Event-Log (Quelle der Wahrheit für den Lebenszyklus)
 
-GET    /api/stats/year/:year          → Jahresauswertung
+GET    /api/stats/year/:year          → Jahresauswertung (`refund_amount` = ausgezahlt nach Selbstbehalt, §8.5.1)
 GET    /api/stats/bre/:insuredPersonId → BRE-Verlauf einer versicherten Person
 GET    /api/stats/positions/:insuredPersonId → Positions-Jahres-Roll-up nach Leistungsjahr (§8.5.1-Statusregel, Issue #239)
 GET    /api/stats/reductions?group_by=tariff|provider_name|provider_type|goae_number
@@ -603,7 +603,6 @@ erDiagram
         TEXT provider_type
         REAL total_amount
         REAL eligible_amount "Σ Positionen, serverseitig"
-        REAL self_paid_amount "serverseitig"
     }
     invoice_positions {
         TEXT id PK
@@ -778,10 +777,11 @@ Beihilfeanspruch (`beihilfe_satz`).
 
 #### `invoices`
 
-Die Summen-Felder der Rechnung (`eligible_amount`, `self_paid_amount`) sind **abgeleitet** und
-werden ausschließlich aus den Positionen neu berechnet (read-only in der API, bei jeder
-Positionsänderung aktualisiert). Quelle der Wahrheit für Erstattungsfähigkeit und tatsächliche
-Erstattung sind die **Positionen** — denn das für BRE/Selbstbehalt maßgebliche Leistungsjahr hängt
+Die Summen-Felder der Rechnung (`eligible_amount`, `self_paid_amount`) sind **abgeleitet** und in
+der API read-only. `eligible_amount` wird bei jeder Positionsänderung aus den Positionen neu
+berechnet und gespeichert. `self_paid_amount` hat **keine Spalte**: wie viel ausgezahlt wurde, hängt
+über den Selbstbehalt an allen Rechnungen der Person im Leistungsjahr, deshalb entsteht der Wert erst
+beim Lesen (§8.5.1). Quelle der Wahrheit für Erstattungsfähigkeit und Erstattung sind die **Positionen** — denn das für BRE/Selbstbehalt maßgebliche Leistungsjahr hängt
 am `treatment_date` der Position, nicht an der Rechnung (§8.5). `total_amount` bleibt der erfasste
 Kopfbetrag der Rechnung (Abgleich gegen Σ `charged_amount`).
 
@@ -795,7 +795,6 @@ provider_name     TEXT NOT NULL        -- Name des Arztes / der Einrichtung
 provider_type     TEXT                 -- 'arzt' | 'zahnarzt' | 'kieferorthopaede' | 'krankenhaus' | 'apotheke' | 'sanitaetshaus' | 'sonstiges'
 total_amount      REAL NOT NULL        -- Rechnungsbetrag brutto in EUR (erfasster Kopfbetrag)
 eligible_amount   REAL                 -- ABGELEITET: Σ positions.eligible_amount (read-only)
-self_paid_amount  REAL DEFAULT 0       -- ABGELEITET: selbst getragener Anteil aus den Positionen (read-only)
 -- KEINE status-Spalte: der Lebenszyklus wird aus invoice_status_events abgeleitet (s. u.)
 file_path         TEXT                 -- Pfad zur gespeicherten PDF/Bild-Datei (optional)
 ocr_raw           TEXT                 -- Roh-OCR-Text (für Debugging)
@@ -850,7 +849,8 @@ submission:  nicht_eingereicht → eingereicht → erstattet
   gesperrt** (nicht mehr editierbar).
 - **`submission`** — `nicht_eingereicht`/`eingereicht`/`erstattet`. **„Selbst zahlen"** ist kein
   eigener Status, sondern `payment = bezahlt` bei `submission = nicht_eingereicht`. Bei `erstattet`
-  wird der **tatsächliche Erstattungsbetrag je Position** gespeichert (`positions.refund_amount`);
+  wird der **anerkannte Betrag je Position** gespeichert (`positions.refund_amount`) — vor Abzug des
+  Selbstbehalts, also auch dann, wenn der Versicherer ihn nur anrechnet und nichts auszahlt;
   **„Abgelehnt"** ist `erstattet` mit `refund_amount = 0`. Da die PKV-Leistungsabrechnung meist
   **einen Betrag je Leistungsbereich** ausweist, erfasst die UI die Erstattung standardmäßig **je
   Kategorie** (gruppiert über `positions.benefit_category`) und verteilt jeden Kategoriebetrag
@@ -871,8 +871,8 @@ submission:  nicht_eingereicht → eingereicht → erstattet
 #### `invoice_positions`
 
 Trägt sowohl den **geschätzten** erstattungsfähigen Betrag (`eligible_amount`, aus der
-Erstattungs-Engine §8.4) als auch den **tatsächlichen** Erstattungsbetrag (`refund_amount`, erfasst
-beim Übergang nach `erstattet`). Das **`treatment_date` (Leistungsdatum) ist Pflicht** — es ordnet
+Erstattungs-Engine §8.4) als auch den vom Versicherer **anerkannten** Betrag vor Selbstbehalt
+(`refund_amount`, erfasst beim Übergang nach `erstattet`). Das **`treatment_date` (Leistungsdatum) ist Pflicht** — es ordnet
 die Position ihrem BRE-/Selbstbehalt-Jahr zu (§8.5). Eine Sammelrechnung kann Positionen aus
 mehreren Leistungsjahren enthalten.
 
@@ -889,7 +889,7 @@ multiplier       REAL NOT NULL      -- Steigerungsfaktor, z.B. 2.3 (bei Nicht-GO
 base_amount      REAL NOT NULL      -- 1-facher Betrag laut GOÄ (bzw. Einzelpreis/Basis bei Nicht-GO-Kategorien)
 charged_amount   REAL NOT NULL      -- In Rechnung gestellter Betrag
 eligible_amount  REAL               -- Geschätzt erstattungsfähig (Erstattungs-Engine, §8.4)
-refund_amount    REAL               -- Tatsächlich erstattet (erfasst bei Status 'erstattet'); 0 = abgelehnt
+refund_amount    REAL               -- Anerkannt, vor Selbstbehalt (erfasst bei Status 'erstattet'); 0 = abgelehnt
 is_valid         BOOLEAN            -- Verstößt gegen keine GOÄ/GOZ/GOT-Regel (§5 Steigerungsfaktor, Ausschlüsse, Höchstwerte, Frequenzlimits, ...)?
 flag_reason      TEXT               -- Begründung bei Auffälligkeit
 ```
@@ -965,7 +965,7 @@ je Rechnung `review`/`payment`/`submission`/`paid_on` als abfragbare Spalten (f�
 
 #### `submissions`
 
-Hält die Einreichungs-Metadaten. Der **tatsächliche Erstattungsbetrag liegt je Position**
+Hält die Einreichungs-Metadaten. Der **anerkannte Betrag liegt je Position**
 (`invoice_positions.refund_amount`); `submissions` führt deshalb keinen aggregierten Erstattungs-
 oder Ablehnungsbetrag mehr.
 
@@ -1221,7 +1221,7 @@ Alternativen: ADR-0007.
    bezahlt ist. „Selbst zahlen" ist deshalb kein eigener Status, sondern
    `payment = bezahlt` bei `submission = nicht_eingereicht`.
 4. **Erstattung erfassen** — `PUT /api/invoices/:id/refund` schreibt den
-   tatsächlichen Betrag je Position (bzw. je Leistungsbereich, proportional
+   anerkannten Betrag je Position (bzw. je Leistungsbereich, proportional
    zurückverteilt) und schaltet `submission = erstattet`. „Abgelehnt" ist
    `erstattet` mit `refund_amount = 0`.
 5. **Sperre** — sobald bezahlt **oder** eingereicht ist, ist die Rechnung nicht mehr
@@ -1839,9 +1839,18 @@ Person, über alle Rechnungen außer im Prüfstatus `review = neu`. Der pro Jahr
 
 | Submission-Track | Beitrag der Position zu `R_Y` |
 |---|---|
-| `erstattet` | `refund_amount` (tatsächliche Erstattung; `0` = abgelehnt) |
+| `erstattet` | `refund_amount` (anerkannter Betrag vor Selbstbehalt; `0` = abgelehnt) |
 | `nicht_eingereicht` / `eingereicht` | `eligible_amount` (Schätzung der Erstattungs-Engine §8.4) |
 | `review = neu` | — (ignoriert) |
+
+**Anerkannt ist nicht ausgezahlt.** `refund_amount` ist der Betrag, den der Versicherer anerkennt.
+Solange der Selbstbehalt des Leistungsjahres nicht verbraucht ist, zieht er ihn davon ab, statt ihn
+zu überweisen. Die Auszahlung wird nicht erfasst, sondern abgeleitet
+(`apps/backend/src/lib/invoice-amounts.ts`): je versicherter Person und Leistungsjahr verbrauchen die
+erstatteten Rechnungen den Selbstbehalt in der Reihenfolge ihres Erstattungsdatums, ausgezahlt ist,
+was darüber hinausgeht. Daraus folgen der selbst getragene Anteil (Σ `charged_amount` − Auszahlung)
+und „Erstattet" in der Jahresauswertung. Beispiel: 60 € Rechnung, 50 € anerkannt, Selbstbehalt noch
+offen → ausgezahlt 0 €, selbst getragen 60 €.
 
 #### 8.5.2 Variablen
 
@@ -1872,7 +1881,7 @@ Selbstbehalt tatsächlich reißt** (vgl. §8.5.1, Punkt 2); die Engine weist ihn
 als $$0$$ aus. Erst die Rechnung, die $$R_Y$$ über $$S$$ hebt, ist entscheidend.
 
 **Sonderfall „Staffel bereits gebrochen":** Die Staffel für $$Y$$ ist erst dann unwiderruflich
-gebrochen, wenn die **bereits ausgezahlten** Erstattungen des Jahres den Selbstbehalt übersteigen —
+gebrochen, wenn die **bereits anerkannten** Beträge des Jahres den Selbstbehalt übersteigen —
 also die Summe der `refund_amount` über `erstattet`-Positionen mit `treatment_date` in $$Y$$ größer
 als $$S$$ ist. Dann ist die BRE für $$Y$$ versenkt: $$\text{NPV}(\Delta \text{BRE}) = 0$$ ⇒ für $$Y$$
 **alles einreichen**. Eine einzelne kleine Erstattung, die unter dem Selbstbehalt bleibt, bricht die
@@ -1932,8 +1941,8 @@ mehrjährige Hochklettern kostet.
 
 Die Engine arbeitet **pro versicherter Person × Leistungsjahr**. Ein vorgelagerter Aggregations-
 Helfer bündelt die Positionen aller Rechnungen (außer `neu`) nach Leistungsjahr und liefert je Jahr
-`R_Y` (statusabhängig: tatsächlich erstattet vs. geschätzt) sowie die bereits **realisierte**
-Erstattung `alreadyReimbursed` (Σ `refund_amount` der `erstattet`-Positionen). Ob damit die Staffel
+`R_Y` (statusabhängig: anerkannt vs. geschätzt) sowie die bereits **anerkannte**
+Summe `alreadyReimbursed` (Σ `refund_amount` der `erstattet`-Positionen). Ob damit die Staffel
 gebrochen ist, entscheidet erst der Vergleich mit dem Selbstbehalt in `calculateGCP` — der Helfer
 kennt `S` nicht und liefert daher die Summe, nicht das Verdikt.
 
@@ -1943,7 +1952,7 @@ kennt `S` nicht und liefert daher die Summe, nicht das Verdikt.
 interface GCP_YearInput {
   year: number;                    // Leistungsjahr Y
   erstattungsBetrag: number;       // R_Y — aggregiert über Positionen mit treatment_date in Y
-  alreadyReimbursed: number;       // bereits realisierte Erstattung für Y (Σ refund_amount)
+  alreadyReimbursed: number;       // bereits anerkannt für Y, vor Selbstbehalt (Σ refund_amount)
   selbstbehalt: number;            // S — Selbstbehalt p.a. der Person (self_retention)
   breStructure: BREStructure;
   monthlyPremium: number;
@@ -1962,7 +1971,7 @@ interface GCP_Result {
     selbstbehalt: number;          // S
     refundAfterDeductible: number; // max(0, R_Y − S)
     currentStreakYears: number;    // s
-    alreadyReimbursed: number;     // bereits realisierte Erstattung für Y
+    alreadyReimbursed: number;     // bereits anerkannt für Y, vor Selbstbehalt
     alreadyBroken: boolean;        // alreadyReimbursed > S ⇒ Staffel für Y unwiderruflich gebrochen
     lostBREValue_NPV: number;      // Σ über j (= 0 unter Selbstbehalt ODER wenn bereits gebrochen)
     ladderTerms: Array<{           // Aufschlüsselung der NPV-Summe (Transparenz/UI)
@@ -2316,8 +2325,8 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **Regelverstoß / Beanstandung** | eine Position, die eine Regel der Gebührenordnung verletzt: Faktor, Ausschluss, fehlende Basisleistung, Höchstwert, Häufigkeit, Dauer, Alter. Wird angezeigt, nie stillschweigend korrigiert | `invoice_positions.is_valid = false`, `flag_reason` |
 | **Track** | eine der drei unabhängigen Zustandsachsen einer Rechnung: `review` (neu/geprüft), `payment` (offen/bezahlt), `submission` (nicht eingereicht/eingereicht/erstattet). Es gibt keine Status-Spalte, der Zustand ist abgeleitet | `invoice_status_events.track`, `deriveInvoiceStatus`, Kapitel 6.2 |
 | **Einreichung** | die Übergabe einer Rechnung an den Versicherer — außerhalb des Systems (Post, Portal, App). Im Modell ein Übergang des Submission-Tracks plus Kanal und Datum | `submissions`, `POST /api/invoices/:id/submit` |
-| **Erstattung** (`refund_amount`) | der vom Versicherer tatsächlich gezahlte Betrag je Position; `0` heißt abgelehnt. Ersetzt ab `submission = erstattet` die Schätzung `eligible_amount` in `R_Y` | `invoice_positions.refund_amount`, `PUT /api/invoices/:id/refund` |
-| **Selbst getragener Anteil** (`self_paid_amount`) | Rechnungssumme abzüglich tatsächlicher Erstattung — was der Nutzer am Ende bezahlt; serverseitig berechnet | `invoices.self_paid_amount` |
+| **Erstattung** (`refund_amount`) | der vom Versicherer anerkannte Betrag je Position, vor Abzug des Selbstbehalts; `0` heißt abgelehnt. Ersetzt ab `submission = erstattet` die Schätzung `eligible_amount` in `R_Y` | `invoice_positions.refund_amount`, `PUT /api/invoices/:id/refund` |
+| **Selbst getragener Anteil** (`self_paid_amount`) | Rechnungssumme abzüglich der Auszahlung nach Selbstbehalt — was der Nutzer am Ende bezahlt; serverseitig beim Lesen abgeleitet | `loadInvoiceAmounts`, Kapitel 8.5.1 |
 | **`R_Y`** | die maßgebliche Erstattungssumme einer versicherten Person im Leistungsjahr `Y`: `refund_amount` bei erstatteten, sonst `eligible_amount` je Position; `review = neu` zählt nicht | `aggregateByYear`, `/api/stats/positions/:id`, Kapitel 8.5.1 |
 | **Kapitalwert / NPV (ΔBRE)** | der auf heute abgezinste Wert der Beitragsrückerstattungen, die durch eine Erstattung im Jahr `Y` verloren gehen — inklusive des Wiederaufstiegs in der Staffel; Standard-Zinssatz 3 % p. a. | `calculateBRELadderNPV`, `breakdown.lostBREValue_NPV`, Kapitel 8.5.2 |
 | **Einreichen / selbst zahlen** | die beiden Verdikte der Günstigerprüfung für ein Leistungsjahr: einreichen, wenn `max(0, R_Y − S) > NPV(ΔBRE)`, sonst selbst zahlen. „Selbst zahlen" ist im Modell `payment = bezahlt` bei `submission = nicht_eingereicht` | `calculateGCP(...).recommendation` |

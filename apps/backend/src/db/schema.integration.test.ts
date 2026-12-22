@@ -101,8 +101,6 @@ describe('entity chain', () => {
       })
       .returning()
       .get();
-    // DEFAULT from §5.5.
-    expect(invoice.selfPaidAmount).toBe(0);
     // Lifecycle state is derived (no status column); the view falls back to the
     // ground state of every track when the invoice has no events yet.
     const current = db

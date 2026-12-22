@@ -184,8 +184,14 @@ export function toInsuredPersonUpdate(input: InsuredPersonUpdate): Partial<Insur
  * The lifecycle `status` is server-derived from the event log, so it is supplied
  * separately — either from `deriveInvoiceStatus` (single-invoice reads) or the
  * `invoice_current_status` view (list/stats). It is never a column on the row.
+ * Neither is `selfPaidAmount`: it depends on the person's other invoices, see
+ * `lib/invoice-amounts.ts`.
  */
-export function serializeInvoice(row: InvoiceRow, status: InvoiceStatus): Invoice {
+export function serializeInvoice(
+  row: InvoiceRow,
+  status: InvoiceStatus,
+  selfPaidAmount: number,
+): Invoice {
   return {
     id: row.id,
     created_at: row.createdAt,
@@ -197,7 +203,7 @@ export function serializeInvoice(row: InvoiceRow, status: InvoiceStatus): Invoic
     provider_type: row.providerType,
     total_amount: row.totalAmount,
     eligible_amount: row.eligibleAmount,
-    self_paid_amount: row.selfPaidAmount,
+    self_paid_amount: selfPaidAmount,
     status,
     file_path: row.filePath,
     ocr_raw: row.ocrRaw,

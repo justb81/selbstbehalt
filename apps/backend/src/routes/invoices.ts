@@ -12,8 +12,9 @@
 //
 // Payment and submission run in parallel — the insurer's refund often arrives before
 // the doctor is paid — and both may only leave their ground state once review = geprüft.
-// An invoice is locked for editing once it is paid or submitted. `eligible_amount` and
-// `self_paid_amount` are server-computed from positions on every write.
+// An invoice is locked for editing once it is paid or submitted. `eligible_amount` is
+// recomputed from the positions on every write; `self_paid_amount` is derived on read,
+// because the Selbstbehalt spans all invoices of a Leistungsjahr (lib/invoice-amounts.ts).
 //
 // Stepping back (issue #230): reverting a payment is POST /:id/payment {status:'offen'};
 // POST /:id/submission/revert steps the submission track back one level, discarding the
@@ -36,6 +37,7 @@ import {
   submissionUpdateSchema,
   todayIso,
   uuid,
+  type Invoice,
   type InvoiceStatus,
   type InvoiceStatusEvent,
   type InvoiceWithPositions,
@@ -56,6 +58,7 @@ import {
   submissions,
 } from '../db/schema.js';
 import { assertFkExists, requireRow, updateOrReturn } from '../lib/db-helpers.js';
+import { loadInvoiceAmounts } from '../lib/invoice-amounts.js';
 import {
   serializeInvoice,
   serializePosition,
@@ -143,6 +146,12 @@ function likeContains(column: AnyColumn, term: string): SQL {
   return sql`${column} LIKE ${`%${escaped}%`} ESCAPE '\\'`;
 }
 
+/** The invoice DTO with its derived lifecycle state and self-borne amount. */
+function invoiceDto(db: Database, row: typeof invoices.$inferSelect): Invoice {
+  const amounts = loadInvoiceAmounts(db, row.insuredPersonId).get(row.id);
+  return serializeInvoice(row, deriveStatus(db, row.id), amounts?.selfPaid ?? 0);
+}
+
 /** Assemble the detail response: the invoice joined with its line items. */
 function invoiceWithPositions(db: Database, id: string): InvoiceWithPositions {
   const invoice = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
@@ -152,30 +161,22 @@ function invoiceWithPositions(db: Database, id: string): InvoiceWithPositions {
     .where(eq(invoicePositions.invoiceId, id))
     .all();
   return {
-    ...serializeInvoice(invoice, deriveStatus(db, id)),
+    ...invoiceDto(db, invoice),
     positions: positions.map(serializePosition),
   };
 }
 
 /**
- * Recompute and persist the derived invoice aggregates after any position change:
- *   eligible_amount = Σ positions.eligible_amount
- *   self_paid_amount = Σ charged_amount − Σ coalesce(refund_amount, 0)
- * Must be called inside the same transaction that modified positions.
+ * Recompute and persist `eligible_amount` = Σ positions.eligible_amount after a
+ * position change. Must be called inside the same transaction that modified positions.
  */
-function recalcInvoiceSums(db: Database, invoiceId: string): void {
+function recalcEligibleAmount(db: Database, invoiceId: string): void {
   db.run(sql`
     UPDATE ${invoices}
-    SET
-      eligible_amount = (
-        SELECT SUM(eligible_amount) FROM ${invoicePositions}
-        WHERE invoice_id = ${invoiceId}
-      ),
-      self_paid_amount = (
-        SELECT COALESCE(SUM(charged_amount - COALESCE(refund_amount, 0)), 0)
-        FROM ${invoicePositions}
-        WHERE invoice_id = ${invoiceId}
-      )
+    SET eligible_amount = (
+      SELECT SUM(eligible_amount) FROM ${invoicePositions}
+      WHERE invoice_id = ${invoiceId}
+    )
     WHERE id = ${invoiceId}
   `);
 }
@@ -207,13 +208,18 @@ export function createInvoicesRoute(db: Database) {
         .innerJoin(invoiceCurrentStatus, eq(invoiceCurrentStatus.invoiceId, invoices.id))
         .where(and(...conditions))
         .all();
+      const amounts = loadInvoiceAmounts(db, f.insured_person_id);
       const list = rows.map((r) =>
-        serializeInvoice(r.inv, {
-          review: r.review,
-          payment: r.payment,
-          submission: r.submission,
-          paid_on: r.paidOn ?? null,
-        }),
+        serializeInvoice(
+          r.inv,
+          {
+            review: r.review,
+            payment: r.payment,
+            submission: r.submission,
+            paid_on: r.paidOn ?? null,
+          },
+          amounts.get(r.inv.id)?.selfPaid ?? 0,
+        ),
       );
       if (f.include !== 'positions') return c.json(list);
 
@@ -254,7 +260,7 @@ export function createInvoicesRoute(db: Database) {
       // Invoice, its positions and the initial status event are written in one
       // transaction so a partial insert can never leave an invoice without its
       // lines or without its audit trail. After inserting, recalculate the
-      // derived eligible_amount / self_paid_amount.
+      // derived eligible_amount.
       const { invoice, insertedPositions } = db.transaction((tx) => {
         const invoice = tx.insert(invoices).values(toInvoiceInsert(invoiceInput)).returning().get();
         const insertedPositions =
@@ -266,7 +272,7 @@ export function createInvoicesRoute(db: Database) {
                 .all()
             : [];
         if (insertedPositions.length > 0) {
-          recalcInvoiceSums(tx as unknown as Database, invoice.id);
+          recalcEligibleAmount(tx as unknown as Database, invoice.id);
         }
         // Record the initial review event so the Statusverlauf reflects creation
         // (the ground state derives correctly with or without it).
@@ -275,7 +281,7 @@ export function createInvoicesRoute(db: Database) {
       });
 
       const body: InvoiceWithPositions = {
-        ...serializeInvoice(invoice, deriveStatus(db, invoice.id)),
+        ...invoiceDto(db, invoice),
         positions: insertedPositions.map(serializePosition),
       };
       return c.json(body, 201);
@@ -327,7 +333,7 @@ export function createInvoicesRoute(db: Database) {
               .values(positions.map((p) => toPositionInsert(id, p)))
               .run();
           }
-          recalcInvoiceSums(tx as unknown as Database, id);
+          recalcEligibleAmount(tx as unknown as Database, id);
         });
       } else if (Object.keys(changes).length > 0) {
         db.update(invoices).set(changes).where(eq(invoices.id, id)).run();
@@ -364,7 +370,7 @@ export function createInvoicesRoute(db: Database) {
         });
       }
       appendEvent(db, id, 'review', input.status, input.note);
-      return c.json(serializeInvoice(invoice, deriveStatus(db, id)));
+      return c.json(invoiceDto(db, invoice));
     })
     .post('/:id/payment', jsonBody(invoicePaymentChangeSchema), (c) => {
       const id = c.req.param('id');
@@ -384,7 +390,7 @@ export function createInvoicesRoute(db: Database) {
       const changedAt =
         input.status === 'bezahlt' ? `${input.paid_on ?? todayIso()}T00:00:00.000Z` : undefined;
       appendEvent(db, id, 'payment', input.status, input.note, changedAt);
-      return c.json(serializeInvoice(invoice, deriveStatus(db, id)));
+      return c.json(invoiceDto(db, invoice));
     })
     .post('/:id/submit', jsonBody(submissionInputSchema), (c) => {
       const id = c.req.param('id');
@@ -491,7 +497,6 @@ export function createInvoicesRoute(db: Database) {
               .run();
           }
         }
-        recalcInvoiceSums(tx as unknown as Database, id);
         if (isFirstCapture) {
           appendEvent(tx as unknown as Database, id, 'submission', 'erstattet', input.note);
         }
@@ -523,7 +528,6 @@ export function createInvoicesRoute(db: Database) {
             .set({ refundDate: null })
             .where(eq(submissions.invoiceId, id))
             .run();
-          recalcInvoiceSums(tx as unknown as Database, id);
           appendEvent(tx as unknown as Database, id, 'submission', 'eingereicht', input.note);
         } else {
           // eingereicht → nicht_eingereicht: discard the submission row entirely.

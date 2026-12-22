@@ -100,7 +100,7 @@
           <div class="mt-3 text-sm">
             {#if c.alreadyBroken}
               <p class="text-amber-700 dark:text-amber-400">
-                Die bereits erstatteten Beträge übersteigen den Selbstbehalt — die BRE-Staffel für {c.year}
+                Die bereits anerkannten Beträge übersteigen den Selbstbehalt — die BRE-Staffel für {c.year}
                 ist gebrochen. Einreichen ohne BRE-Abzug sinnvoll.
               </p>
             {:else if overThreshold}
