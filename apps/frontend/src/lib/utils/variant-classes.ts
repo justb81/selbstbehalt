@@ -23,3 +23,14 @@ export const badgeTintClass = {
   amber:
     'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300',
 } as const;
+
+/**
+ * The bar with the main button of a page: on a phone it stays in reach of the thumb,
+ * above the bottom navigation and its raised button; from `sm` it is an ordinary row.
+ */
+export const stickyActionsClass =
+  'sticky bottom-16 z-10 bg-background/95 pt-1 pb-5 sm:static sm:bg-transparent sm:p-0';
+
+/** The full-width row that opens a folded card (`CollapsibleTrigger`). */
+export const foldTriggerClass =
+  'group flex min-h-13 w-full items-center justify-between gap-3 px-4 py-3 text-left text-base font-semibold hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset';

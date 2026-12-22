@@ -55,15 +55,27 @@ for (const viewport of VIEWPORTS) {
       await expect(bottomNav.getByRole('link', { name: 'Rechnung erfassen' })).toBeVisible();
     });
 
-    test('invoice detail (positions table) has no horizontal overflow', async ({ page }) => {
+    test('invoice detail and its forms have no horizontal overflow', async ({ page }) => {
       await mockBackend(page, { populated: true });
       await page.goto(`/invoices/${INVOICE_ID}`);
-      await expect(page.getByRole('table')).toBeVisible();
+      // Open while the invoice still has to be checked.
+      await expect(page.getByText('Untersuchung')).toBeVisible();
       await expectNoHorizontalOverflow(page);
 
       // The question to the practice is mostly written on the phone.
       await page.getByRole('button', { name: 'Praxis fragen' }).click();
       await expect(page.getByLabel('Text für die Praxis')).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+
+      await mockBackend(page, {
+        populated: true,
+        invoiceStatus: { review: 'geprüft', submission: 'eingereicht' },
+      });
+      await page.goto(`/invoices/${INVOICE_ID}/submit`);
+      await expect(page.getByLabel('Eingereicht am')).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await page.goto(`/invoices/${INVOICE_ID}/refund`);
+      await page.getByRole('button', { name: 'Je Position eintragen' }).click();
       await expectNoHorizontalOverflow(page);
     });
 

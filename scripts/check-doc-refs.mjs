@@ -79,6 +79,7 @@ const GENERIC_BASENAMES = new Set([
   'constants',
   'helpers',
   '+page',
+  '+page@',
   '+layout',
   '+server',
   '+error',

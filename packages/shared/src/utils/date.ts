@@ -57,14 +57,3 @@ export function toIsoDate(date: Date): string {
 export function todayIso(asOf: Date = new Date()): string {
   return toIsoDate(asOf);
 }
-
-/**
- * Formats a `Date` as the `YYYY-MM-DDTHH:mm` value an
- * `<input type="datetime-local">` expects — in **local** time, since that is
- * what such an input displays and returns.
- */
-export function toDateTimeLocal(date: Date): string {
-  const hours = String(date.getHours()).padStart(2, '0');
-  const minutes = String(date.getMinutes()).padStart(2, '0');
-  return `${toIsoDate(date)}T${hours}:${minutes}`;
-}

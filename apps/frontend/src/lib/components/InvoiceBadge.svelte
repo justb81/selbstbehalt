@@ -1,39 +1,22 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  Status badge for a single lifecycle-track value (docs/architecture.md §5.2, issue #22/#142).
-
-  Besides the real event values it renders one **display-only** value,
-  `nicht_erstattungsfaehig`: an invoice the tariff reimburses nothing for is shown as
-  "Einreichen entfällt" rather than as a pending submission. It is derived at render
-  time from the amounts (`isNonReimbursable`) and is never persisted — there is no such
-  `invoice_status_events` value and no such submission state.
+  Badge for one status event in the history of an invoice (docs/architecture.md §5.2).
 -->
-<script module lang="ts">
-  import { INVOICE_STATUS_LABELS, type InvoiceStatusEventValue } from '@selbstbehalt/shared';
-
-  /** A real event value, or the derived display-only "nothing to submit" state. */
-  type InvoiceBadgeStatus = InvoiceStatusEventValue | 'nicht_erstattungsfaehig';
-
-  const INVOICE_BADGE_LABELS: Record<InvoiceBadgeStatus, string> = {
-    ...INVOICE_STATUS_LABELS,
-    nicht_erstattungsfaehig: 'Nicht erstattungsfähig',
-  };
-</script>
-
 <script lang="ts">
+  import { INVOICE_STATUS_LABELS, type InvoiceStatusEventValue } from '@selbstbehalt/shared';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { cn } from '@selbstbehalt/ui/utils';
   import { badgeTintClass } from '#lib/utils/variant-classes.js';
 
-  let { status }: { status: InvoiceBadgeStatus } = $props();
+  let { status }: { status: InvoiceStatusEventValue } = $props();
 
   type BadgeConfig = {
     variant: 'secondary' | 'outline' | 'destructive';
     class?: string;
   };
 
-  const VARIANTS: Record<InvoiceBadgeStatus, BadgeConfig> = {
+  const VARIANTS: Record<InvoiceStatusEventValue, BadgeConfig> = {
     neu: { variant: 'secondary' },
     geprüft: {
       variant: 'outline',
@@ -63,12 +46,11 @@
       variant: 'outline',
       class: badgeTintClass.green,
     },
-    nicht_erstattungsfaehig: { variant: 'outline' },
   };
 
   const config = $derived(VARIANTS[status]);
 </script>
 
 <Badge variant={config.variant} class={cn(config.class)}>
-  {INVOICE_BADGE_LABELS[status]}
+  {INVOICE_STATUS_LABELS[status]}
 </Badge>

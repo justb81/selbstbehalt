@@ -31,9 +31,11 @@ test('Rechnungsliste: Listen- und Detail-Shape derselben Rechnung', async ({ pag
 
   // …and the detail shape (`GET /api/invoices/:id`, invoice + positions) parses too.
   await page.getByRole('link', { name: 'Klinik am Park' }).click();
-  await expect(page).toHaveURL(new RegExp(`/invoices/${invoices.jonas.id}$`));
+  await expect(page).toHaveURL(
+    new RegExp(`/invoices/${invoices.jonas.id}\\?person=${persons.jonas.id}$`),
+  );
   await expect(page.getByRole('heading', { level: 1, name: 'Klinik am Park' })).toBeVisible();
-  await expect(page.getByRole('cell', { name: '0034' })).toBeVisible();
+  await expect(page.getByText('0034')).toBeVisible();
 });
 
 test('Versicherte Person: Roll-up je Leistungsjahr über zwei Jahre', async ({ page, seed }) => {

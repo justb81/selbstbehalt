@@ -1,502 +1,80 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  Rechnungsdetail (docs/architecture.md §5.2, issue #22, issue #134, issue #142): invoice with
-  positions, §5-validation flags, GCPContributionCard (marginal contribution per service year),
-  and the full status-workflow card (InvoiceStatusFlow).
+  Invoice page (docs/architecture.md §5.2): loads one invoice with everything around it and
+  hands it to InvoiceDetail. The layout shows the list beside it where there is room.
 -->
 <script lang="ts">
-  import EmptyState from '#lib/components/EmptyState.svelte';
-  import { destructiveOutlineClass } from '#lib/utils/variant-classes.js';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import { onMount } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
-  import { api, ApiError } from '#lib/api/index.js';
-  import { loadInvoiceHistory } from '#lib/api/invoice-form-data.js';
-  import {
-    BENEFIT_CATEGORY_LABELS,
-    formatDate,
-    formatDecimal,
-    formatEur,
-    insuredPersonLabel,
-    resolvePaymentDueDate,
-    roundCents,
-    splitFlagReasons,
-    type InsuredPerson,
-    type InvoiceWithPositions,
-    type Person,
-    leistungsjahrOf,
-  } from '@selbstbehalt/shared';
-  import { aggregateByYear, isStreakBroken } from '#lib/utils/guenstiger-pruefung.js';
-  import { resolveInvoiceBenefitCategories } from '#lib/utils/benefit-category.js';
-  import { computeErstattung } from '#lib/utils/erstattungs-engine.js';
-  import { refundStatus } from '#lib/utils/position-refund.js';
-  import { aggregatePriorClaims } from '#lib/utils/prior-claims.js';
-  import { isNonReimbursable } from '#lib/utils/reimbursability.js';
-  import { creditedToDeductible } from '#lib/utils/self-paid.js';
-  import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
-  import { settings } from '#lib/stores/settings.js';
-  import InvoiceBadge from '#lib/components/InvoiceBadge.svelte';
-  import PaymentDueBadge from '#lib/components/PaymentDueBadge.svelte';
-  import InvoiceStatusFlow from '#lib/components/InvoiceStatusFlow.svelte';
-  import GCPContributionCard, {
-    type YearContribution,
-  } from '#lib/components/GCPContributionCard.svelte';
-  import LoadingState from '#lib/components/LoadingState.svelte';
+  import { loadInvoiceContext, type InvoiceContext } from '#lib/api/invoice-context.js';
   import ErrorState from '#lib/components/ErrorState.svelte';
-  import { Button } from '@selbstbehalt/ui/button';
-  import { Card, CardContent, CardDescription, CardHeader } from '@selbstbehalt/ui/card';
-  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
-  import { Separator } from '@selbstbehalt/ui/separator';
-  import {
-    HoverCard,
-    HoverCardContent,
-    HoverCardTrigger,
-  } from '#lib/components/ui/hover-card/index.js';
-  import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-  } from '#lib/components/ui/table/index.js';
+  import InvoiceDetail from '#lib/components/InvoiceDetail.svelte';
+  import LoadingState from '#lib/components/LoadingState.svelte';
+  import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
+  import { markInvoicesChanged } from '#lib/stores/invoice-revision.js';
 
   const invoiceId = $derived(page.params.id as string);
 
-  let invoice = $state<InvoiceWithPositions | null>(null);
-  let insuredPerson = $state<InsuredPerson | null>(null);
-  /** The natural person behind the cover — only `birth_date` is needed (age-bound limits). */
-  let person = $state<Person | null>(null);
-  let allPersonInvoices = $state<InvoiceWithPositions[]>([]);
-  let loading = $state(true);
+  let context = $state.raw<InvoiceContext | null>(null);
   let loadError = $state<string | null>(null);
 
-  async function load() {
-    loading = true;
+  async function load(id: string) {
+    context = null;
     loadError = null;
     try {
-      const inv = await api.invoices.get(invoiceId);
-      invoice = inv;
-
-      const ip = await api.insured.get(inv.insured_person_id);
-      insuredPerson = ip;
-      person = await api.persons.get(ip.person_id);
-
-      // Load all invoices for this person: they carry both the total R_Y per service
-      // year and the prior claims a cross-invoice tariff cap is measured against.
-      allPersonInvoices = await loadInvoiceHistory(ip.id);
+      await refresh(id);
     } catch (e) {
-      loadError = e instanceof ApiError || e instanceof Error ? e.message : 'Laden fehlgeschlagen.';
-    } finally {
-      loading = false;
+      loadError = e instanceof Error ? e.message : 'Laden fehlgeschlagen.';
     }
   }
 
-  // A constant, because the ASCII closing quote cannot sit inside an attribute value.
-  const UNREVIEWED_HINT =
-    'Rechnung im Status „neu" — Günstigerprüfung erst nach Prüfung der Positionen möglich.';
+  /** Brings in the current state while the old one stays on screen. */
+  async function refresh(id: string) {
+    const loaded = await loadInvoiceContext(id);
+    if (id !== invoiceId) return; // Another invoice was opened in the meantime.
+    context = loaded;
+    // Feed the real provider name into the global breadcrumb.
+    setBreadcrumbEntity(id, loaded.invoice.provider_name);
+  }
 
-  onMount(load);
+  $effect(() => void load(invoiceId));
 
-  // Feed the real provider name into the global breadcrumb once it has loaded.
-  $effect(() => {
-    if (invoice) setBreadcrumbEntity(invoiceId, invoice.provider_name);
-  });
+  function changed() {
+    markInvoicesChanged();
+    return refresh(invoiceId);
+  }
 
-  // ---------------------------------------------------------------------------
-  // Why the reimbursable amount is what it is
-  //
-  // `invoice.eligible_amount` is the persisted sum the statistics read; it carries
-  // no reason. Re-running the Erstattungs-Engine over the *stored* positions
-  // recovers the per-category explanation (§8.4) without duplicating the rules —
-  // the engine stays the single source of the decision.
-  // ---------------------------------------------------------------------------
-
-  const erstattung = $derived.by(() => {
-    if (!invoice || !insuredPerson?.included_benefits || !insuredPerson.start_date) return null;
-    const inv = invoice;
-    const categories = resolveInvoiceBenefitCategories(inv.positions, inv.provider_type);
-    return computeErstattung({
-      positions: inv.positions.map((pos, i) => ({
-        category: categories[i]!,
-        chargedAmount: pos.charged_amount,
-        treatmentDate: pos.treatment_date || inv.invoice_date,
-      })),
-      benefits: insuredPerson.included_benefits,
-      invoiceDate: inv.invoice_date,
-      coverageStart: insuredPerson.start_date,
-      // Caps that span invoices (jahr/lebenslang limits, Zahnstaffel) are shared with
-      // the person's other invoices; this one must not be measured on its own (#370).
-      priorClaims: aggregatePriorClaims({
-        invoices: allPersonInvoices,
-        excludeInvoiceId: inv.id,
-        coverageStart: insuredPerson.start_date,
-      }),
-      birthDate: person?.birth_date,
-    });
-  });
-
-  /** Benefit areas on this invoice the tariff reimburses nothing for. */
-  const nonReimbursableCategories = $derived(
-    (erstattung?.byCategory ?? []).filter((c) => c.eligibleAmount === 0 && c.chargedAmount > 0),
-  );
-
-  /**
-   * The stored `eligible_amount` no longer matches what the tariff yields today —
-   * the invoice was saved under different tariff rules (or before a rule change).
-   * Statistics use the stored value, so the discrepancy must be visible and is fixed
-   * by re-saving the invoice. Once the insurer has reimbursed, the real
-   * `refund_amount` governs and the estimate is history, so stay quiet then.
-   */
-  const staleEligibleAmount = $derived(
-    invoice != null &&
-      invoice.eligible_amount != null &&
-      invoice.status.submission !== 'erstattet' &&
-      erstattung != null &&
-      erstattung.eligibleAmount !== invoice.eligible_amount,
-  );
-
-  // ---------------------------------------------------------------------------
-  // Contribution of this invoice's positions per service year
-  // ---------------------------------------------------------------------------
-
-  const contributions = $derived.by((): YearContribution[] => {
-    if (!invoice || !insuredPerson || invoice.status.review === 'neu') return [];
-
-    // Aggregate R_Y over all invoices of this person.
-    const allAggregates = new Map(aggregateByYear(allPersonInvoices).map((a) => [a.year, a]));
-
-    // Aggregate this invoice's positions by service year.
-    const byYear = new SvelteMap<number, number>();
-    for (const pos of invoice.positions) {
-      if (!pos.treatment_date) continue;
-      const year = leistungsjahrOf(pos.treatment_date);
-      const amount =
-        invoice.status.submission === 'erstattet'
-          ? (pos.refund_amount ?? 0)
-          : (pos.eligible_amount ?? 0);
-      byYear.set(year, (byYear.get(year) ?? 0) + amount);
-    }
-
-    const selbstbehalt = insuredPerson.self_retention;
-
-    return Array.from(byYear.entries())
-      .sort((a, b) => b[0] - a[0])
-      .map(([year, amount]) => {
-        const agg = allAggregates.get(year);
-        return {
-          year,
-          amount: roundCents(amount),
-          totalR_Y: agg?.R_Y ?? roundCents(amount),
-          selbstbehalt,
-          alreadyBroken: isStreakBroken(agg?.alreadyReimbursed ?? 0, selbstbehalt),
-        };
-      });
-  });
-
-  let deletingInvoice = $state(false);
-  let confirmDeleteInvoice = $state(false);
-  let deleteError = $state<string | null>(null);
-
-  async function deleteInvoice() {
-    if (!invoice) return;
-    deletingInvoice = true;
-    try {
-      await api.invoices.remove(invoice.id);
-      await goto(resolve('/invoices'));
-    } catch (e) {
-      deleteError =
-        e instanceof ApiError || e instanceof Error ? e.message : 'Löschen fehlgeschlagen.';
-      deletingInvoice = false;
-    }
+  function deleted() {
+    markInvoicesChanged();
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved, plus the list's filter
+    return goto(`${resolve('/invoices')}${page.url.search}`);
   }
 </script>
 
 <svelte:head>
   <title>
-    {invoice ? `${invoice.provider_name} · Rechnung` : 'Rechnungsdetail'} · selbstbehalt
+    {context ? `${context.invoice.provider_name} · Rechnung` : 'Rechnung'} · selbstbehalt
   </title>
 </svelte:head>
 
-<div class="container mx-auto max-w-5xl px-4 py-8 space-y-6">
-  <h1 class="text-2xl font-bold tracking-tight">
-    {invoice?.provider_name ?? 'Rechnungsdetail'}
-  </h1>
-
-  {#if loading}
-    <LoadingState label="Rechnungsdaten werden geladen …" />
-  {:else if loadError}
-    <ErrorState message={loadError} onRetry={load} />
-  {:else if invoice}
-    <!-- Header: date, number, badge and quick-access buttons -->
-    <div class="flex items-start justify-between gap-4 flex-wrap">
-      <div class="flex items-center gap-3 flex-wrap text-sm text-muted-foreground mt-1">
-        <span>{formatDate(invoice.invoice_date)}</span>
-        {#if invoice.invoice_number}<span>Nr. {invoice.invoice_number}</span>{/if}
-        <span>
-          Zahlungsziel {formatDate(
-            resolvePaymentDueDate(invoice, $settings.defaultPaymentTermDays),
-          )}{invoice.payment_due_date ? '' : ' (Standard)'}
-        </span>
-        <InvoiceBadge status={invoice.status.payment} />
-        {#if invoice.status.clarification === 'in_klärung'}
-          <InvoiceBadge status={invoice.status.clarification} />
-        {/if}
-        <InvoiceBadge
-          status={isNonReimbursable(invoice)
-            ? 'nicht_erstattungsfaehig'
-            : invoice.status.submission}
-        />
-        <PaymentDueBadge {invoice} />
-      </div>
-      <div class="flex gap-2 flex-wrap items-start">
-        {#if invoice.status.payment === 'offen' && invoice.status.submission === 'nicht_eingereicht'}
-          <Button
-            variant="outline"
-            size="sm"
-            href={resolve('/invoices/[id]/edit', { id: invoice.id })}
-          >
-            Bearbeiten
-          </Button>
-        {/if}
-        <Button
-          variant="outline"
-          size="sm"
-          class={destructiveOutlineClass}
-          onclick={() => {
-            confirmDeleteInvoice = true;
-          }}
-        >
-          Löschen
-        </Button>
-      </div>
-    </div>
-
-    <!-- Delete confirmation -->
-    <ConfirmDialog
-      bind:open={confirmDeleteInvoice}
-      bind:error={deleteError}
-      title="Rechnung löschen?"
-      busy={deletingInvoice}
-      onConfirm={deleteInvoice}
-    >
-      {#snippet description()}
-        Rechnung von <strong>{invoice?.provider_name}</strong> wirklich löschen?
-      {/snippet}
-    </ConfirmDialog>
-
-    <!-- Summary cards -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <Card>
-        <CardHeader class="pb-2">
-          <CardDescription>Gesamtbetrag</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <p class="text-lg font-semibold tabular-nums">{formatEur(invoice.total_amount)}</p>
-        </CardContent>
-      </Card>
-      {#if invoice.eligible_amount != null}
-        <Card>
-          <CardHeader class="pb-2">
-            <CardDescription>Erstattungsfähig</CardDescription>
-          </CardHeader>
-          <CardContent class="space-y-1">
-            <p class="text-lg font-semibold tabular-nums">{formatEur(invoice.eligible_amount)}</p>
-            {#each nonReimbursableCategories as c (c.category)}
-              <p class="text-xs text-muted-foreground">
-                {BENEFIT_CATEGORY_LABELS[c.category]}: {formatEur(c.chargedAmount)} — {c.note ??
-                  'nicht erstattungsfähig'}
-              </p>
-            {/each}
-            {#if staleEligibleAmount}
-              <p class="text-xs text-amber-700 dark:text-amber-400">
-                Nach dem aktuellen Tarif wären es {formatEur(erstattung!.eligibleAmount)}. Die
-                Rechnung erneut speichern, um den Wert zu aktualisieren.
-              </p>
-            {/if}
-          </CardContent>
-        </Card>
-      {/if}
-      {#if invoice.self_paid_amount > 0}
-        {@const credited = creditedToDeductible(invoice)}
-        <Card>
-          <CardHeader class="pb-2">
-            <CardDescription>Selbst getragen</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <p class="text-lg font-semibold tabular-nums">{formatEur(invoice.self_paid_amount)}</p>
-            {#if credited > 0}
-              <p class="text-xs text-muted-foreground">
-                davon {formatEur(credited)} vom Selbstbehalt abgezogen
-              </p>
-            {/if}
-          </CardContent>
-        </Card>
-      {/if}
-      {#if insuredPerson}
-        <Card>
-          <CardHeader class="pb-2">
-            <CardDescription>Versicherte Person</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <a
-              href={resolve('/insured/[id]', { id: insuredPerson.id })}
-              class="text-lg font-semibold hover:text-primary hover:underline transition-colors"
-            >
-              {insuredPersonLabel(insuredPerson)}
-            </a>
-          </CardContent>
-        </Card>
-      {/if}
-    </div>
-
-    {#if invoice.notes}
-      <p class="text-sm text-muted-foreground">{invoice.notes}</p>
+<div class="max-w-3xl min-w-0 space-y-5">
+  {#if loadError || !context}
+    <h1 class="text-2xl font-bold tracking-tight">Rechnung</h1>
+    {#if loadError}
+      <ErrorState message={loadError} onRetry={() => load(invoiceId)} />
+    {:else}
+      <LoadingState label="Rechnung wird geladen …" />
     {/if}
-
-    <!-- Status workflow: transitions, refund capture, history -->
-    <InvoiceStatusFlow {invoice} {insuredPerson} onChanged={load} />
-
-    <!-- Günstigerprüfung: marginal contribution per service year -->
-    {#if contributions.length > 0 && insuredPerson}
-      <GCPContributionCard
-        {contributions}
-        insuredPersonId={insuredPerson.id}
-        insuredLabel={insuredPersonLabel(insuredPerson)}
-      />
-    {:else if invoice.status.review === 'neu'}
-      <EmptyState bordered message={UNREVIEWED_HINT} />
-    {:else if invoice.positions.every((p) => !p.treatment_date)}
-      <EmptyState
-        bordered
-        message="Kein Leistungsdatum in den Positionen — Günstigerprüfung nicht möglich."
+  {:else}
+    {#if context.incomplete}
+      <ErrorState
+        variant="warning"
+        message="Nicht alles rund um diese Rechnung konnte geladen werden. Ob sich Einreichen lohnt, steht deshalb vielleicht nicht hier."
+        onRetry={() => load(invoiceId)}
       />
     {/if}
-
-    <!-- Positions -->
-    {#if invoice.positions.length > 0}
-      <div class="space-y-2">
-        <h2 class="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-          Rechnungspositionen
-        </h2>
-        <div class="rounded-md border border-border shadow-sm overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Datum</TableHead>
-                <TableHead>Ziffer</TableHead>
-                <TableHead>Beschreibung</TableHead>
-                <TableHead class="text-right">Faktor</TableHead>
-                <TableHead class="text-right">Betrag</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {#each invoice.positions as pos (pos.id)}
-                {@const st = refundStatus(pos.charged_amount, pos.refund_amount)}
-                <TableRow class={pos.is_valid === false ? 'bg-warning/5' : ''}>
-                  <TableCell class="tabular-nums text-sm">
-                    {formatDate(pos.treatment_date)}
-                  </TableCell>
-                  <TableCell>
-                    <div class="flex flex-col gap-0.5">
-                      <span class="font-semibold">{pos.goae_number}</span>
-                      {#if pos.goae_category}
-                        <small class="text-muted-foreground text-xs">{pos.goae_category}</small>
-                      {/if}
-                    </div>
-                  </TableCell>
-                  <TableCell class="max-w-xs whitespace-normal break-words">
-                    <div class="flex flex-col gap-0.5">
-                      <span>{pos.description ?? '—'}</span>
-                      {#if pos.is_valid === false}
-                        {#each splitFlagReasons(pos.flag_reason) as reason, i (i)}
-                          <small class="text-warning text-xs">⚠ {reason}</small>
-                        {/each}
-                      {/if}
-                    </div>
-                  </TableCell>
-                  <TableCell class="text-right">{formatDecimal(pos.multiplier)}</TableCell>
-                  <TableCell class="text-right tabular-nums">
-                    <div class="flex flex-col items-end gap-0.5">
-                      <HoverCard>
-                        <HoverCardTrigger>
-                          {#snippet child({ props })}
-                            <button
-                              type="button"
-                              {...props}
-                              class="tabular-nums underline-offset-2 hover:underline focus-visible:underline outline-none {st.className}"
-                            >
-                              {formatEur(pos.charged_amount)}
-                            </button>
-                          {/snippet}
-                        </HoverCardTrigger>
-                        <HoverCardContent>
-                          <dl class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                            <dt class="text-muted-foreground">Basis (1,0×)</dt>
-                            <dd class="text-right tabular-nums">{formatEur(pos.base_amount)}</dd>
-                            <dt class="text-muted-foreground">Faktor</dt>
-                            <dd class="text-right tabular-nums">
-                              × {formatDecimal(pos.multiplier)}
-                            </dd>
-                            <dt class="text-muted-foreground">Anzahl</dt>
-                            <dd class="text-right tabular-nums">× {pos.quantity}</dd>
-                          </dl>
-                          <Separator class="my-2" />
-                          <dl class="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
-                            <dt class="font-medium">Betrag</dt>
-                            <dd class="text-right font-medium tabular-nums">
-                              {formatEur(pos.charged_amount)}
-                            </dd>
-                            {#if pos.refund_amount != null}
-                              <dt class="text-muted-foreground">Anerkannt</dt>
-                              <dd class="text-right tabular-nums {st.className}">
-                                {formatEur(pos.refund_amount)}
-                              </dd>
-                            {/if}
-                          </dl>
-                        </HoverCardContent>
-                      </HoverCard>
-                      {#if st.tone === 'partial' && st.difference != null}
-                        <span class="text-xs text-warning">{formatEur(st.difference)}</span>
-                      {:else if st.tone === 'rejected'}
-                        <span class="text-xs text-destructive">abgelehnt</span>
-                      {/if}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              {/each}
-              {@const totalCharged = invoice.positions.reduce((s, p) => s + p.charged_amount, 0)}
-              {@const hasRefunds = invoice.positions.some((p) => p.refund_amount != null)}
-              {@const totalRefund = invoice.positions.reduce(
-                (s, p) => s + (p.refund_amount ?? 0),
-                0,
-              )}
-              {@const totalSt = hasRefunds ? refundStatus(totalCharged, totalRefund) : null}
-              <TableRow class="bg-muted/30 font-semibold border-t-2">
-                <TableCell></TableCell>
-                <TableCell></TableCell>
-                <TableCell class="text-right text-muted-foreground">Gesamt</TableCell>
-                <TableCell></TableCell>
-                <TableCell class="text-right tabular-nums">
-                  <div class="flex flex-col items-end gap-0.5">
-                    <span class={totalSt?.className ?? ''}>{formatEur(totalCharged)}</span>
-                    {#if totalSt?.tone === 'partial' && totalSt.difference != null}
-                      <span class="text-xs font-normal text-warning">
-                        {formatEur(totalSt.difference)}
-                      </span>
-                    {:else if totalSt?.tone === 'rejected'}
-                      <span class="text-xs font-normal text-destructive">abgelehnt</span>
-                    {/if}
-                  </div>
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
-        </div>
-      </div>
-    {/if}
+    <InvoiceDetail {context} onChanged={changed} onDeleted={deleted} />
   {/if}
 </div>

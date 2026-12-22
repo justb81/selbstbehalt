@@ -38,7 +38,8 @@
 
   const actionLabels: Record<string, string> = {
     edit: 'Bearbeiten',
-    submit: 'Einreichung',
+    submit: 'Einreichen',
+    refund: 'Abrechnung',
   };
 
   function buildCrumbs(pathname: string, entity: BreadcrumbEntity | null): Crumb[] {

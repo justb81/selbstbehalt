@@ -323,9 +323,10 @@ die ONNX-Runtime-WASM (`scripts/copy-ort-wasm.mjs`).
 /insured/[id]           → Versicherte Person: BRE-Staffel + Günstigerprüfungs-Verdikt je Leistungsjahr + Rechnungsliste
 /invoices               → Rechnungsliste (alle Rechnungen, nach nächstem Schritt gegliedert; Person, Jahr, Suche)
 /invoices/new           → Rechnung erfassen (manuell oder via OCR-Scan)
-/invoices/[id]          → Rechnungsdetail + Positionen + Status-Workflow + GP-Marginalanzeige
+/invoices/[id]          → Rechnung: ihre Schritte, der nächste als Hauptknopf, Beträge, Positionen, Verlauf
 /invoices/[id]/edit     → Rechnung bearbeiten oder durch eine korrigierte ersetzen (`?replace=1`)
-/invoices/[id]/submit   → Einreichungsformular
+/invoices/[id]/submit   → Einreichen: ob es sich lohnt, dann Weg und Datum (auch zum Korrigieren)
+/invoices/[id]/refund   → Abrechnung der Kasse eintragen oder korrigieren
 /persons                → Personen (Versicherungsnehmer und Haushaltsmitglieder als Identitäten)
 /persons/[id]           → Personendetail + Bearbeitung
 /stats                  → Jahresauswertung (Kosten, Erstattungen, BRE — vollständige Analyse)
@@ -341,8 +342,8 @@ Diese Parameter sind vergeben; sie umzubenennen bricht bestehende Lesezeichen:
 |---|---|---|
 | `/stats` | `year` | Leistungsjahr, vierstellig (nur Jahre mit Rechnungen bzw. das laufende) |
 | `/stats` | `person` | ID der versicherten Person (steuert den BRE-Verlauf) |
-| `/invoices` | `person` | ID der Person (`persons.id`, über alle ihre Verträge) |
-| `/invoices` | `year` | Jahr des Rechnungsdatums, vierstellig (nur Jahre mit Rechnungen) |
+| `/invoices`, `/invoices/[id]` | `person` | ID der Person (`persons.id`, über alle ihre Verträge); auf der Rechnung filtert er die Liste daneben |
+| `/invoices`, `/invoices/[id]` | `year` | Jahr des Rechnungsdatums, vierstellig (nur Jahre mit Rechnungen) |
 | `/invoices/[id]/edit` | `replace` | `1` — nimmt eine korrigierte Rechnung in diese auf (§6.2) |
 
 Ein fehlender Parameter heißt „Default", ein unbekannter Wert fällt auf den
@@ -350,13 +351,13 @@ Default zurück, ohne die URL umzuschreiben.
 
 Der **Suchtext** der Rechnungsliste steht bewusst nicht in der URL: Er nennt Praxen, und
 Adressen landen im Browser-Verlauf, den viele Browser geräteübergreifend abgleichen. Über
-„Rechnung öffnen, zurück" und einen Reload rettet ihn stattdessen der `snapshot` der Seite, der
-nur in diesem Tab gilt.
+„Rechnung öffnen, zurück" und einen Reload rettet ihn stattdessen der `snapshot` des
+Listen-Layouts, der nur in diesem Tab gilt.
 
 **Informationsarchitektur und Rollentrennung:**
 
 - **Heute** (`/`) — was zu tun ist: je Rechnung höchstens **ein** Eintrag, ihr nächster Schritt (Regeln unten). Darunter, was ohne Zutun läuft, und je versicherter Person, ob sich Einreichen im laufenden Leistungsjahr lohnt (verlinkt auf `/insured/[id]`). Keine Jahreskennzahlen — das ist Aufgabe der Auswertung.
-- **Rechnungen** (`/invoices`) — jede Rechnung genau einmal, in Abschnitten danach, was mit ihr geschieht (Regeln unten). Keine Spalten für die einzelnen Status-Tracks: Die Liste beantwortet „was ist damit?", die Tracks stehen auf der Rechnung. Dieselbe Liste zeigt `/insured/[id]` für eine Person.
+- **Rechnungen** (`/invoices`) — jede Rechnung genau einmal, in Abschnitten danach, was mit ihr geschieht (Regeln unten). Keine Spalten für die einzelnen Status-Tracks: Die Liste beantwortet „was ist damit?", die Schritte stehen auf der Rechnung. Ab 1024 px Breite bleibt die Liste neben der geöffneten Rechnung stehen (`routes/invoices/+layout.svelte`), darunter hat die Rechnung den Bildschirm für sich. Dieselbe Liste zeigt `/insured/[id]` für eine Person.
 - **Auswertung** (`/stats`) — vollständige Jahresanalyse (Kosten, Erstattungen, BRE-Jahresverlauf). Der CSV-/PDF-Export für die Steuererklärung ist ausgegliedert (Issue #184).
 - **Versicherte** (`/insured`, `/insured/[id]`) — zentraler Knoten für versicherte Personen: Tarif, KVNR, Selbstbehalt, BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr, Rechnungsliste. Primärer Ort für BRE-Information (vollständig).
 - **Verträge** (`/contracts/[id]`) — Verwaltung des Vertrags und seiner versicherten Personen (kompakter BRE-Status mit Link auf `/insured/[id]`).
@@ -405,7 +406,34 @@ widersprechen. Gerechnet wird immer über alle Rechnungen, gefiltert erst danach
 Einreichen lohnt, hängt am ganzen Leistungsjahr und nicht an der Auswahl. Der Jahresfilter
 geht nach dem Rechnungsdatum, weil die Zeile genau dieses Datum zeigt; Auswertung und
 Günstigerprüfung rechnen dagegen je Leistungsjahr. Ein Abschnitt mit mehr als zehn Rechnungen
-ist zunächst eingeklappt, außer bei gesetztem Filter.
+ist zunächst eingeklappt, außer bei gesetztem Filter oder wenn die geöffnete Rechnung im
+eingeklappten Teil steht.
+
+**Die Rechnungsseite** (`lib/utils/invoice-steps.ts`) zeigt eine Schrittliste und höchstens
+**einen** Hauptknopf. Welcher das ist, kommt aus `today-tasks.ts`: Die Seite fordert zu genau dem
+auf, was „Heute" und die Liste angekündigt haben.
+
+| Schritt | Erscheint | Erledigt, sobald |
+|---|---|---|
+| Prüfung | immer | `review = geprüft` |
+| Klärung | bei beanstandeten Positionen oder nach einer Rückfrage | die Antwort der Praxis eingetragen ist |
+| Zahlung | immer | `payment = bezahlt`, auch terminiert |
+| Einreichung | immer; solange offen mit dem Hinweis, ob sie sich lohnt | `submission` nicht mehr `nicht_eingereicht` ist |
+| Abrechnung | außer bei nicht erstattungsfähigen Rechnungen | `submission = erstattet` |
+
+Schritte, die möglich, aber nicht als nächstes dran sind, tragen einen kleinen Knopf in ihrer
+Zeile. Zurücknehmen und Löschen liegen im ⋯-Menü; was Eingetragenes vernichtet, fragt vorher.
+Lohnt sich das Einreichen für das Jahr und liegen weitere geprüfte Rechnungen desselben
+Leistungsjahrs noch zu Hause, listet die eingereichte Rechnung sie zum Nachreichen auf.
+
+**„Einreichen"** beantwortet zuerst, ob es sich lohnt (`lib/utils/submission-verdict.ts`), und
+fragt dann nur Weg und Datum ab. Spricht die Rechnung dagegen, ist „Behalten" der Hauptknopf.
+
+**„Abrechnung eintragen"** fragt nach **einem** Betrag, dem anerkannten, denn mehr weist eine
+Einzelabrechnung meist nicht aus. Vorbelegt ist die Erwartung aus dem Tarif. Während der Eingabe
+zeigt die Seite, wie viel davon auf den Selbstbehalt angerechnet wird und wie viel aufs Konto
+kommt (`lib/utils/settlement-preview.ts`); verbindlich rechnet danach das Backend (§5.5). Weist
+die Abrechnung einzelne Positionen aus, lassen sie sich einzeln eintragen.
 
 **Begriffliche Trennung (UI-Labels):**
 
@@ -416,8 +444,9 @@ ist zunächst eingeklappt, außer bei gesetztem Filter.
 | Versicherte Person | Person mit Tarif, KVNR, BRE auf einem Vertrag | `/insured/[id]` |
 
 Das **maßgebliche Günstigerprüfungs-Verdikt** liegt auf `/insured/[id]` (pro Leistungsjahr,
-aggregiert über alle Rechnungen der Person, §8.5). `/invoices/[id]` zeigt nur die Marginalanzeige
-(Beitrag dieser Rechnung je Leistungsjahr) sowie den Status-Workflow (§5.5).
+aggregiert über alle Rechnungen der Person, §8.5). Rechnungsseite und „Einreichen" geben dasselbe
+Jahres-Verdikt an der Stelle wieder, an der die Entscheidung fällt; ein eigenes je Rechnung gibt es
+nicht.
 
 #### Kern-Komponenten
 
@@ -426,18 +455,18 @@ aggregiert über alle Rechnungen der Person, §8.5). `/invoices/[id]` zeigt nur 
 | `OCRScanner` | `packages/medic-invoice-check/src/lib/components/OCRScanner.svelte` | Kamera-Aufnahme + PaddleOCR-Aufruf |
 | `InvoicePagePreview` | `packages/medic-invoice-check/src/lib/components/InvoicePagePreview.svelte` | Seitenvorschau je Dokumentseite (§6.1): gescannte Seite mit eingezeichneten erkannten Textzeilen, Textlayer-Seite als benannter Zustand ohne Bild; hebt in beiden Fällen die Quellzeile der geprüften Position hervor |
 | `GCPCard` | `lib/components/GCPCard.svelte` | Günstigerprüfungs-Verdikt je Leistungsjahr (auf `/insured/[id]`) |
-| `GCPContributionCard` | `lib/components/GCPContributionCard.svelte` | Marginalanzeige auf der Einzelrechnung (Beitrag je Leistungsjahr) |
-| `InvoiceStatusFlow` | `lib/components/InvoiceStatusFlow.svelte` | Orchestriert den Status-Workflow: eine Karte je Track, das Erstattungsformular und den Statusverlauf; hält das gemeinsame `busy` und lädt die Status-Events nach jeder Aktion neu (Issue #419) |
-| `InvoiceReviewTrack` / `InvoiceClarificationTrack` / `InvoicePaymentTrack` / `InvoiceSubmissionTrack` | `lib/components/Invoice{Review,Clarification,Payment,Submission}Track.svelte` | Je eine Karte der vier unabhängigen Lifecycle-Tracks (Kapitel 6.2); die Klärung erscheint nur bei beanstandeten Positionen oder nach einer Rückfrage; der Submission-Track enthält „Letzter Schritt" (Löschen/Bearbeiten, Issue #230) |
+| `InvoiceDetail` | `lib/components/InvoiceDetail.svelte` | Die Rechnungsseite: Kopf, Schrittliste, Hauptknopf, Beträge, Positionen, Verlauf; führt jede Statusänderung aus und meldet sie der ladenden Seite |
+| `InvoiceSteps` / `InvoiceClarification` / `InvoiceMenu` | `lib/components/Invoice{Steps,Clarification,Menu}.svelte` | Schrittliste; Beanstandungen, Frage und Antwort im Schritt Klärung; ⋯-Menü zum Zurücknehmen und Löschen (Issue #230) |
+| `InvoiceAmounts` / `InvoicePositions` / `InvoiceHistory` / `InvoiceFollowUps` | `lib/components/Invoice{Amounts,Positions,History,FollowUps}.svelte` | Erstattungsfähiger bzw. selbst getragener Betrag mit Begründung; Positionen als Liste; alle Status-Events, neuestes zuerst, geladen beim Aufklappen; was jetzt nachzureichen ist |
 | `InvoiceInquiryForm` | `lib/components/InvoiceInquiryForm.svelte` | Vorformulierter, änderbarer Text an die Praxis zum Kopieren oder Teilen; erzeugt aus den Beanstandungen (`lib/utils/clarification.ts`), nie gespeichert und nie von der Anwendung verschickt |
-| `InvoiceRefundForm` | `lib/components/InvoiceRefundForm.svelte` | Erstattungs-Erfassung je Leistungsbereich (Default) oder je Position; Zeilenaufbau und Payload in `lib/utils/refund-rows.ts` |
-| `InvoiceStatusHistory` | `lib/components/InvoiceStatusHistory.svelte` | Statusverlauf: alle Events der vier Tracks in Aufzeichnungsreihenfolge, neuestes zuerst |
+| `SubmissionVerdict` / `InvoiceSubmitForm` | `lib/components/{SubmissionVerdict,InvoiceSubmitForm}.svelte` | Die Seite „Einreichen": Antwort mit Rechnung, darunter Weg und Datum |
+| `InvoiceRefundForm` | `lib/components/InvoiceRefundForm.svelte` | Die Seite „Abrechnung eintragen": ein Betrag oder je Position; Zeilen und Verteilung in `lib/utils/refund-rows.ts` |
 | `ContractCard` | `lib/components/ContractCard.svelte` | Vertragszusammenfassung |
 | `BRETracker` | `lib/components/BRETracker.svelte` | BRE-Staffel-Fortschrittsanzeige; `compact` + optionaler `href` für verlinkte Kompaktkarten (Versicherte, Vertragsdetail) |
 | `TodayRow` | `lib/components/TodayRow.svelte` | Zeile der Startseite: welche Rechnung, warum sie dort steht, genau eine Aktion |
-| `InvoiceList` | `lib/components/InvoiceList.svelte` | Rechnungsliste in Abschnitten, eine Zeile = ein Link; den Filter besitzt die einbettende Seite |
-| `PaymentDialog` | `lib/components/PaymentDialog.svelte` | „Wann bezahlt?" auf der Startseite: Zahlungsdatum erfassen (auch in der Zukunft für eine Terminüberweisung), optional direkt weiter zum Einreichen |
-| `InvoiceBadge` | `lib/components/InvoiceBadge.svelte` | Status-Badge für Rechnungen |
+| `InvoiceList` | `lib/components/InvoiceList.svelte` | Rechnungsliste in Abschnitten, eine Zeile = ein Link; den Filter besitzt, wer sie einbettet |
+| `PaymentDialog` | `lib/components/PaymentDialog.svelte` | „Wann bezahlt?" auf Startseite und Rechnung: Zahlungsdatum erfassen (auch in der Zukunft für eine Terminüberweisung), optional direkt weiter zum Einreichen |
+| `InvoiceBadge` | `lib/components/InvoiceBadge.svelte` | Zustand eines Status-Tracks als Badge, im Verlauf der Rechnung |
 
 `InvoiceForm` umschließt das `InvoiceReview` aus
 `packages/medic-invoice-check` (Kapitel 5.3) und ergänzt es um das, was die Demo
@@ -449,8 +478,8 @@ shadcn-svelte und Tailwind (Kapitel 8.7); einen eigenen Styleguide gibt es nicht
 
 Das **Verdikt** lebt auf der **Person-×-Jahr-Ansicht** (§5.2): pro Leistungsjahr eine Karte mit
 `R_Y`, Selbstbehalt, Schwellenstatus, NPV(ΔBRE) und der Empfehlung für *alle* Rechnungen dieses
-Jahres zusammen. Die einzelne Rechnung zeigt **kein** eigenes Verdikt mehr, sondern nur eine
-**Marginalanzeige**: ihren Beitrag je Leistungsjahr und ob das Jahr dadurch die Schwelle reißt.
+Jahres zusammen. Die einzelne Rechnung hat **kein** eigenes Verdikt: „Einreichen" sagt mit
+derselben Rechnung, was das Jahr für sie bedeutet.
 
 **Person-×-Jahr-Verdikt (maßgeblich):**
 
@@ -472,22 +501,21 @@ Jahres zusammen. Die einzelne Rechnung zeigt **kein** eigenes Verdikt mehr, sond
 └─────────────────────────────────────────────┘
 ```
 
-**Marginalanzeige auf der Einzelrechnung (kein Verdikt):**
+**Dasselbe Verdikt auf „Einreichen"** — die Überschrift ist die Antwort, je nach Zustand des
+Selbstbehalt-Radars für das Leistungsjahr der Rechnung:
 
-```
-┌─────────────────────────────────────────────┐
-│  Beitrag dieser Rechnung zur Günstigerprüfung│
-│───────────────────────────────────────────── │
-│  Leistung 2024:  120,00 €                    │
-│   2024: R 480 € / SB 500 € → unter Schwelle  │
-│   Staffel sicher                             │
-│  Leistung 2025:  310,00 €                    │
-│   2025: R 1.240 € / SB 500 € → Schwelle      │
-│   gerissen — Einreichen bricht 2025er-Staffel│
-│───────────────────────────────────────────── │
-│  → volles Verdikt: Max Müller · 2024 / 2025  │
-└─────────────────────────────────────────────┘
-```
+| Zustand des Jahres | Überschrift |
+|---|---|
+| Selbstbehalt aufgebraucht, Staffel bereits gebrochen | „Einreichen lohnt sich" |
+| `R_Y` unter dem Selbstbehalt | „Einreichen kostet nichts" |
+| `R_Y` über dem Selbstbehalt, aber unter der Schwelle `S + NPV` | „Lieber behalten" |
+| `R_Y` über der Schwelle | „Einreichen lohnt sich" |
+| Rechnung nicht erstattungsfähig | „Nichts zu erstatten" |
+| Daten fehlen oder keine Erstattung berechnet | „Lohnt sich Einreichen?" mit dem Grund |
+
+Wo etwas abzuwägen ist (dritte und vierte Zeile), steht die Rechnung des ganzen Jahres darunter:
+Erstattung nach Selbstbehalt, entgehende Rückerstattung, Vor- oder Nachteil. „Ganzes Jahr
+ansehen" führt zum vollständigen Verdikt.
 
 ### 5.3 Baustein `packages/medic-invoice-check` (Scan- und Prüf-Engine)
 
@@ -914,13 +942,15 @@ solange die Rechnung nichts anderes nennt. Nennt sie ein eigenes Ziel, gilt dies
 - **Klassifikation**: Wer das Ziel braucht, liest nicht die Spalte, sondern ruft
   `resolvePaymentDueDate(invoice, termDays)`; den Zustand (`offen`, `faellig_bald`,
   `ueberfaellig`, `terminiert`, `terminiert_spaet`, `bezahlt`) liefert `paymentDueState(...)`
-  (beide in `packages/shared`, `utils/payment-due.ts`). Im Frontend verbinden
-  `utils/payment-reminders.ts` und `PaymentDueBadge.svelte` das mit den Einstellungen
-  `defaultPaymentTermDays`, `paymentReminderLeadDays` und `paymentRemindersEnabled`. Sind die
+  (beide in `packages/shared`, `utils/payment-due.ts`). Im Frontend verbindet
+  `utils/payment-reminders.ts` das mit den Einstellungen `defaultPaymentTermDays`,
+  `paymentReminderLeadDays` und `paymentRemindersEnabled`; den Wortlaut liefert `dueReason`
+  (`utils/today-tasks.ts`) für „Heute", Liste und Rechnungsseite gemeinsam. Sind die
   Hinweise abgeschaltet (`leadDays = null`), fällt jeder markierende Zustand auf sein neutrales
   Gegenstück zurück.
 - **UI-Kennzeichnung** ist bewusst *still* (kein Push, keine OS-Benachrichtigung — es gibt keinen
-  Server, der sie senden könnte): Badge an der Rechnung und Grund auf „Heute", gesteuert über die
+  Server, der sie senden könnte): als Grund auf „Heute" und in der Rechnungsliste sowie im Schritt
+  „Nicht bezahlt" der Rechnungsseite, gesteuert über die
   Einstellungen (Standard-Zahlungsfrist, Hinweis-Schwelle in Tagen, Hinweise ganz abschaltbar, §5.2).
 
 **Status-Workflow — vier unabhängige Tracks:**
@@ -952,12 +982,11 @@ submission:     nicht_eingereicht → eingereicht → erstattet
   eigener Status, sondern `payment = bezahlt` bei `submission = nicht_eingereicht`. Bei `erstattet`
   wird der **anerkannte Betrag je Position** gespeichert (`positions.refund_amount`) — vor Abzug des
   Selbstbehalts, also auch dann, wenn der Versicherer ihn nur anrechnet und nichts auszahlt;
-  **„Abgelehnt"** ist `erstattet` mit `refund_amount = 0`. Da die PKV-Leistungsabrechnung meist
-  **einen Betrag je Leistungsbereich** ausweist, erfasst die UI die Erstattung standardmäßig **je
-  Kategorie** (gruppiert über `positions.benefit_category`) und verteilt jeden Kategoriebetrag
-  proportional (Gewicht `eligible_amount`, ersatzweise `charged_amount`) zurück; ein Umschalter
-  erlaubt die Erfassung je Position. Das für BRE/Selbstbehalt maßgebliche Leistungsjahr am
-  `treatment_date` der Position bleibt erhalten.
+  **„Abgelehnt"** ist `erstattet` mit `refund_amount = 0`. Da eine Einzelabrechnung meist nur
+  **einen Betrag je Rechnung** ausweist, fragt die Oberfläche nach diesem und verteilt ihn
+  proportional auf die Positionen (Gewicht `eligible_amount`, ersatzweise `charged_amount`); die
+  Erfassung je Position bleibt möglich. So behält jeder Teilbetrag das für BRE und Selbstbehalt
+  maßgebliche Leistungsjahr, das am `treatment_date` der Position hängt.
 - Jeder Track-Wechsel wird mit Track + Zeitstempel in `invoice_status_events` protokolliert (s. u.).
 - **Endpunkte:** `POST /api/invoices/:id/review`, `.../clarification` und `.../payment` schalten den jeweiligen Track;
   `POST .../submit` (nur bei `review = geprüft`, `submission = nicht_eingereicht`) legt die
@@ -983,7 +1012,7 @@ invoice_id       TEXT REFERENCES invoices(id)
 treatment_date   DATE NOT NULL      -- Leistungsdatum; bestimmt das BRE-/Selbstbehalt-Jahr (§8.5)
 goae_number      TEXT NOT NULL      -- GOÄ-Ziffer, z.B. "0340"
 goae_category    TEXT               -- 'GOÄ' | 'GOZ' | 'GOT' | 'Auslagenersatz' | 'Arznei-/Hilfsmittel' | 'Material-/Laborkosten'
-benefit_category TEXT               -- Tarif-Leistungsbereich (ambulant, zahnbehandlung, kieferorthopaedie, …); Default aus GebüV-Lookup bzw. provider_type, pro Position manuell korrigierbar (§8.4); gruppiert die Erstattungs-Erfassung je Kategorie
+benefit_category TEXT               -- Tarif-Leistungsbereich (ambulant, zahnbehandlung, kieferorthopaedie, …); Default aus GebüV-Lookup bzw. provider_type, pro Position manuell korrigierbar; entscheidet allein über die Erstattung (§8.4)
 description      TEXT               -- Leistungsbeschreibung aus GOÄ-Lookup (bzw. Bezeichnung bei Rezept-Belegen)
 quantity         INTEGER DEFAULT 1  -- Anzahl
 multiplier       REAL NOT NULL      -- Steigerungsfaktor, z.B. 2.3 (bei Nicht-GO-Kategorien fix 1)
@@ -1041,14 +1070,12 @@ werden trotzdem vollständig erfasst; dafür braucht es **kein** Kennzeichen an 
 - `total_amount` und `self_paid_amount` bleiben unverändert, die Kosten erscheinen also vollständig
   in der Jahresauswertung (Gesamtkosten, „Selbst getragen").
 - `eligible_amount = 0` heißt „nachweislich nichts erstattungsfähig", `NULL` dagegen „unbekannt"
-  (kein Tarif konfiguriert oder keine Positionen). Die UI unterscheidet beides: eine Rechnung mit
-  `eligible_amount = 0` und `submission = nicht_eingereicht` wird als **„Nicht erstattungsfähig"**
-  statt als offene Einreichung angezeigt, und die Einreichen-Aktion tritt hinter eine Erklärung
-  zurück (bleibt aber möglich). Der Zustand ist rein **abgeleitet** — es gibt weder eine
-  Rechnungs-Spalte noch einen vierten `submission`-Wert dafür (`isNonReimbursable`,
-  `utils/reimbursability.ts`). `InvoiceBadge` zeigt dafür den reinen Anzeigewert
-  `nicht_erstattungsfaehig`, `InvoiceSubmissionTrack` stuft „Einreichen" zu „Trotzdem einreichen"
-  herab.
+  (kein Tarif konfiguriert oder keine Positionen). Die UI unterscheidet beides: Bei
+  `eligible_amount = 0` und `submission = nicht_eingereicht` sagt die Rechnungsseite im Schritt
+  Einreichung, dass der Tarif hierfür nichts erstattet, und lässt den Schritt Abrechnung weg;
+  „Einreichen" rät zum Behalten, bleibt aber möglich. Der Zustand ist rein **abgeleitet** — es gibt
+  weder eine Rechnungs-Spalte noch einen vierten `submission`-Wert dafür (`isNonReimbursable`,
+  `utils/reimbursability.ts`).
 
 #### `invoice_status_events`
 
@@ -1345,18 +1372,18 @@ Alternativen: ADR-0007 und, für die Klärung, ADR-0021.
    Praxis (`utils/clarification.ts`). Verschickt wird er außerhalb der Anwendung;
    „Ich habe nachgefragt" setzt `clarification = in_klärung`. Kommt keine Antwort,
    meldet sich die Rechnung über den normalen Fälligkeits-Hinweis wieder (5.5).
-   Bezahlen und Einreichen bleiben währenddessen möglich („Trotzdem …"). Schickt
+   Bezahlen und Einreichen bleiben währenddessen möglich. Schickt
    die Praxis eine **korrigierte Rechnung**, wird sie wie eine neue eingelesen, aber
    in **dieselbe** Rechnung gespeichert (`/invoices/[id]/edit?replace=1`): zwei
    Datensätze zählten dieselbe Behandlung in `R_Y` und Jahressumme doppelt. Nummer
-   und Betrag der bisherigen Rechnung bleiben im Statusverlauf stehen.
+   und Betrag der bisherigen Rechnung bleiben im Verlauf stehen.
 4. **Bezahlen und Einreichen laufen parallel und unabhängig**, weil das in der
    Wirklichkeit so ist — die Erstattung trifft meist ein, bevor die Arztrechnung
    bezahlt ist. „Selbst zahlen" ist deshalb kein eigener Status, sondern
    `payment = bezahlt` bei `submission = nicht_eingereicht`.
-5. **Erstattung erfassen** — `PUT /api/invoices/:id/refund` schreibt den
-   anerkannten Betrag je Position (bzw. je Leistungsbereich, proportional
-   zurückverteilt) und schaltet `submission = erstattet`. „Abgelehnt" ist
+5. **Abrechnung eintragen** — `PUT /api/invoices/:id/refund` schreibt den
+   anerkannten Betrag je Position (aus dem einen Betrag der Abrechnung verteilt
+   oder einzeln erfasst) und schaltet `submission = erstattet`. „Abgelehnt" ist
    `erstattet` mit `refund_amount = 0`.
 6. **Sperre** — sobald bezahlt **oder** eingereicht ist, ist die Rechnung nicht mehr
    editierbar. Korrigieren geht über den jeweiligen Track: `PUT .../submission` und
@@ -1382,8 +1409,8 @@ Beides läuft im Client, auf denselben Positionsdaten, in dieser Reihenfolge:
    `R_Y`. Rechnungen mit `review = neu` bleiben außen vor; der Submission-Track
    entscheidet, ob ein Jahr als realisiert oder als Schätzung geführt wird.
 3. **Das Verdikt** rechnet die Günstigerprüfungs-Engine daraus für das ganze Jahr —
-   einreichen oder selbst zahlen, all-or-nothing (Kapitel 8.5). Die Einzelrechnung
-   zeigt nur ihren Beitrag zu diesem Jahr (Marginalanzeige).
+   einreichen oder selbst zahlen, all-or-nothing (Kapitel 8.5). Beim Einreichen
+   einer einzelnen Rechnung steht dieses Jahres-Verdikt über dem Formular (5.2).
 
 Der Alltagsindikator (`utils/selbstbehalt-radar.ts`) läuft auf denselben Größen,
 ist aber eine Ampel, kein zweites Verdikt: es gibt eine Engine und keine zweite
@@ -1873,9 +1900,10 @@ Fenster und Kategorie das bereits verbrauchte Volumen — aggregiert aus den **�
 derselben versicherten Person (`apps/frontend/src/lib/utils/prior-claims.ts`, gespeist aus den
 geladenen Rechnungen mit Positionen; die gerade berechnete Rechnung wird ausgeschlossen, damit sie
 ihre eigene Grenze nicht verbraucht). Beide Aufrufstellen — `InvoiceForm` (Prop
-`invoiceHistory`) und `/invoices/[id]` — laden die Historie über `loadInvoiceHistory`
-(`#lib/api/invoice-form-data.ts`); dasselbe Modul liefert mit `loadInsuredOptions` das
-Geburtsdatum:
+`invoiceHistory`) und `InvoiceAmounts` auf `/invoices/[id]` — bekommen die Historie aus
+`loadInvoiceHistory` (`#lib/api/invoice-form-data.ts`). Das Geburtsdatum liefert dem Formular
+`loadInsuredOptions` aus demselben Modul, der Rechnungsseite `loadInvoiceContext`
+(`#lib/api/invoice-context.ts`):
 
 | Fenster | gezählte Positionen | Regel |
 |---|---|---|
@@ -2123,9 +2151,9 @@ interface GCP_Result {
 function calculateGCP(input: GCP_YearInput): GCP_Result { /* … siehe §8.5.4 … */ }
 ```
 
-Die **Marginalanzeige** auf der Einzelrechnung (§5.2) ist nur eine Sicht auf diese Jahres-Aggregation:
-Sie zeigt, was die Rechnung je Leistungsjahr beiträgt und ob das Jahr dadurch die Schwelle reißt —
-das eigentliche Verdikt lebt auf der Person-×-Jahr-Ansicht.
+Was „Einreichen" zu einer einzelnen Rechnung sagt (§5.2), ist nur eine Sicht auf diese
+Jahres-Aggregation: `submission-verdict.ts` übersetzt den Selbstbehalt-Radar des Leistungsjahrs in
+Worte und entscheidet selbst nichts.
 
 ### 8.6 PWA, Offline-Fähigkeit und Caching
 

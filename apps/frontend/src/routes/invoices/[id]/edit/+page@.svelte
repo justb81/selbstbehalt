@@ -5,13 +5,12 @@
   positions, and re-validate positions against the Gebührenordnung. Editing is
   locked once money has moved — i.e. as soon as the invoice is paid
   (`payment = bezahlt`) or submitted (`submission ≠ nicht_eingereicht`). Those
-  steps can still be undone or corrected via the track controls on the invoice
-  detail page (issue #230).
+  steps can still be undone or corrected on the invoice page (issue #230).
 
   With `?replace=1` the page takes in the corrected invoice the practice sent
   (§6.2): scanner and empty positions like a new capture, saved into this invoice.
   Two records would count the same treatment twice. Saving also answers the open
-  question and keeps the previous number and total in the Statusverlauf.
+  question and keeps the previous number and total in the Verlauf.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -134,7 +133,7 @@
   <title>{heading} · selbstbehalt</title>
 </svelte:head>
 
-<div class="container mx-auto max-w-5xl px-4 py-8 space-y-6">
+<div class="container mx-auto max-w-5xl space-y-6 py-4 sm:px-4 sm:py-8">
   <h1 class="text-2xl font-bold tracking-tight">{heading}</h1>
 
   {#if loading}

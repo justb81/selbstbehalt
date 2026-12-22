@@ -82,9 +82,9 @@ test('scan → parse → save files a metadata-only invoice', async ({ page }) =
   await page.getByRole('option', { name: 'Max Mustermann · AOK' }).click();
   await page.getByRole('button', { name: 'Rechnung speichern' }).click();
 
-  // Lands on the invoice detail (where the Günstigerprüfung lives).
+  // Lands on the invoice page; the mock does not serve it, so it keeps its generic heading.
   await expect(page).toHaveURL(new RegExp(`/invoices/${CREATED_ID}$`));
-  await expect(page.getByRole('heading', { level: 1, name: 'Rechnungsdetail' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Rechnung' })).toBeVisible();
 
   // Privacy: only metadata is sent — no image, no raw file (§8.1). OCR text is
   // saved by default so the user can re-parse later; it can be opted out in the UI.

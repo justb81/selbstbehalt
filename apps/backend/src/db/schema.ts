@@ -140,7 +140,7 @@ export const invoicePositions = sqliteTable('invoice_positions', {
   /**
    * Tarif-Leistungsbereich für die Erstattung (nullable = Alt-Position vor der
    * Kategorie-Erstattung). Beim Speichern aus der Gebühren-Tabelle / Auslagen-
-   * Herleitung aufgelöst; gruppiert die Erstattungs-Erfassung je Kategorie.
+   * Herleitung aufgelöst.
    */
   benefit_category: text('benefit_category').$type<BenefitCategory>(),
   /** Anzahl (quantity); defaults to 1. */

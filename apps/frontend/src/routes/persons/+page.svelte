@@ -35,7 +35,7 @@
 
 <svelte:head><title>Personen · selbstbehalt</title></svelte:head>
 
-<div class="container mx-auto max-w-5xl px-4 py-8 space-y-6">
+<div class="container mx-auto max-w-5xl space-y-6 py-4 sm:px-4 sm:py-8">
   <div class="flex items-center justify-between flex-wrap gap-3">
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Personen</h1>

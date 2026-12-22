@@ -84,7 +84,7 @@ describe('Breadcrumbs', () => {
     render(Breadcrumbs);
     expect(screen.getByRole('link', { name: 'Rechnungen' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Rechnung' })).toBeInTheDocument();
-    expect(screen.getByText('Einreichung')).toBeInTheDocument();
+    expect(screen.getByText('Einreichen')).toBeInTheDocument();
   });
 
   it('shows breadcrumbs for /contracts/new', () => {
