@@ -1,10 +1,10 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  Shared invoice list (docs/architecture.md §5.2) for `/invoices` and the versicherte-Person
-  page: one section per state of affairs, one link per invoice. The rules live in
-  `#lib/utils/invoice-groups.ts`. The component only shows: whoever embeds it owns the
-  filter and says which part of the invoices to list.
+  Shared invoice list (docs/architecture.md §5.2) for `/invoices`, the column beside an
+  opened invoice and the versicherte-Person page: one section per state of affairs, one
+  link per invoice. The rules live in `#lib/utils/invoice-groups.ts`. The component only
+  shows: whoever embeds it owns the filter and says which part of the invoices to list.
 -->
 <script lang="ts">
   import { SvelteSet } from 'svelte/reactivity';
@@ -27,6 +27,8 @@
     listPersons,
     NO_FILTER,
     type InvoiceFilter,
+    type InvoiceGroup,
+    type InvoiceGroupEntry,
     type InvoiceGroupKey,
   } from '#lib/utils/invoice-groups.js';
   import { createRadarLookup } from '#lib/utils/today-tasks.js';
@@ -40,6 +42,8 @@
     invoices,
     insuredPersons,
     filter = NO_FILTER,
+    openId = null,
+    search = '',
     newInvoiceHref,
     headingLevel = 2,
   }: {
@@ -47,6 +51,10 @@
     invoices: InvoiceWithPositions[];
     insuredPersons: InsuredPerson[];
     filter?: InvoiceFilter;
+    /** The invoice shown beside the list. */
+    openId?: string | null;
+    /** Query string the links carry along, so the filter outlives opening an invoice. */
+    search?: string;
     /** Target of the button in the empty state. */
     newInvoiceHref: string;
     /** Level of the section headings, one below the heading the list stands under. */
@@ -79,10 +87,19 @@
     new Map(insuredPersons.map((ip) => [ip.id, persons.find((p) => p.id === ip.person_id)])),
   );
 
+  /** Filtering is a search for something: folding would hide the result again. */
+  function shownOf({ key, entries }: InvoiceGroup): InvoiceGroupEntry[] {
+    const opened = entries.findIndex(({ invoice }) => invoice.id === openId);
+    return filtered || unfolded.has(key) || opened >= FOLD_AFTER
+      ? entries
+      : entries.slice(0, FOLD_AFTER);
+  }
+
+  const currentOf = ({ id }: InvoiceWithPositions) => (id === openId ? 'page' : undefined);
   const invoiceCount = (n: number) => `${n} ${n === 1 ? 'Rechnung' : 'Rechnungen'}`;
 
   const rowClass =
-    'flex items-center gap-3 px-4 py-3 text-foreground no-underline hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset';
+    'flex items-center gap-3 px-4 py-3 text-foreground no-underline hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset aria-[current=page]:bg-primary/10';
 </script>
 
 {#if invoices.length === 0}
@@ -96,10 +113,10 @@
   {#if groups.length === 0}
     <EmptyState compact message="Keine Rechnungen entsprechen dem Filter." />
   {/if}
-  <div class="space-y-6">
-    {#each groups as { key, entries, total } (key)}
-      <!-- A filter is a search for something: folding would hide the result again. -->
-      {@const shown = filtered || unfolded.has(key) ? entries : entries.slice(0, FOLD_AFTER)}
+  <div class="@container space-y-6">
+    {#each groups as group (group.key)}
+      {@const { key, entries, total } = group}
+      {@const shown = shownOf(group)}
       <section class="space-y-2" aria-labelledby={`${uid}-${key}`}>
         <div class="flex items-baseline justify-between gap-3">
           <svelte:element
@@ -119,17 +136,19 @@
           <ul>
             {#each shown as { invoice, note } (invoice.id)}
               {@const person = personByInsured.get(invoice.insured_person_id)}
+              {@const href = `${resolve('/invoices/[id]', { id: invoice.id })}${search}`}
               <li class="border-b border-border last:border-b-0">
-                <a href={resolve('/invoices/[id]', { id: invoice.id })} class={rowClass}>
+                <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above -->
+                <a {href} class={rowClass} aria-current={currentOf(invoice)}>
                   {#if persons.length > 1 && person}
                     <span
-                      class="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold sm:hidden"
+                      class="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold @lg:hidden"
                       aria-hidden="true"
                     >
                       {person.initials}
                     </span>
                     <span
-                      class="sr-only text-sm text-muted-foreground sm:not-sr-only sm:w-28 sm:shrink-0 sm:truncate"
+                      class="sr-only text-sm text-muted-foreground @lg:not-sr-only @lg:w-28 @lg:shrink-0 @lg:truncate"
                     >
                       {person.shortName}
                     </span>

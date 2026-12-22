@@ -107,7 +107,10 @@ export function referenceLeistungsjahr(
 }
 
 /** The radar that decides about submitting this invoice. */
-function radarForInvoice(invoice: InvoiceWithPositions, radarOf: RadarLookup): SBRadar | null {
+export function radarForInvoice(
+  invoice: InvoiceWithPositions,
+  radarOf: RadarLookup,
+): SBRadar | null {
   return radarOf(
     invoice.insured_person_id,
     referenceLeistungsjahr(invoice.positions, invoice.invoice_date),
@@ -151,11 +154,12 @@ export interface TodayOverview {
 }
 
 /** States in which submitting pays off, so leaving the invoice unsubmitted costs money. */
-function isWorthSubmitting(radar: SBRadar | null): boolean {
+export function isWorthSubmitting(radar: SBRadar | null): boolean {
   return radar?.state === 'ueber_schwelle' || radar?.state === 'bereits_gebrochen';
 }
 
-function nextEntry(
+/** The one entry an invoice contributes: the user's next step, or what it is waiting for. */
+export function nextEntry(
   invoice: InvoiceWithPositions,
   dueOptions: PaymentDueOptions,
   radarOf: RadarLookup,
@@ -264,15 +268,16 @@ export function leadsToSubmission(invoice: InvoiceWithPositions, radarOf: RadarL
 // Wording
 // ---------------------------------------------------------------------------
 
-/** One reason why an entry is on the page; `tone` picks its colour. */
+/** One line about the state of an invoice; `tone` picks its colour. */
 export interface TodayReason {
   text: string;
   tone: 'danger' | 'warning' | 'positive' | 'muted';
 }
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function dueReason({ state, days, dueDate }: DueInvoice): TodayReason {
+/** How an unpaid invoice stands against its Zahlungsziel. */
+export function dueReason({ state, days, dueDate }: DueInvoice): TodayReason {
   if (state === 'ueberfaellig') {
     return { text: `seit ${count(-days, 'Tag', 'Tagen')} fällig`, tone: 'danger' };
   }

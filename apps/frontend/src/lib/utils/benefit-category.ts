@@ -8,8 +8,8 @@
  *
  * {@link resolveInvoiceBenefitCategories} is the one answer to „which Leistungsbereich
  * does this position belong to" — `InvoiceForm` uses it when saving, and everything
- * that reads stored positions (refund capture, the Erstattungs explanation, the
- * cross-invoice prior claims) uses it too, so a position without a stored
+ * that reads stored positions (the Erstattungs explanation, the cross-invoice prior
+ * claims) uses it too, so a position without a stored
  * `benefit_category` lands in the same bucket everywhere.
  *
  * Pure and injection-free so it is unit-testable in isolation.

@@ -38,10 +38,11 @@ import Layout from './+layout.svelte';
 import ContractDetail from './contracts/[id]/+page.svelte';
 import NewContract from './contracts/new/+page.svelte';
 import Contracts from './contracts/+page.svelte';
+import RefundInvoice from './invoices/[id]/refund/+page@.svelte';
+import SubmitInvoice from './invoices/[id]/submit/+page@.svelte';
+import NewInvoice from './invoices/new/+page@.svelte';
+import InvoiceBrowser from './invoices/+layout.svelte';
 import InvoiceDetail from './invoices/[id]/+page.svelte';
-import SubmitInvoice from './invoices/[id]/submit/+page.svelte';
-import NewInvoice from './invoices/new/+page.svelte';
-import Invoices from './invoices/+page.svelte';
 import PersonDetail from './persons/[id]/+page.svelte';
 import NewPerson from './persons/new/+page.svelte';
 import Persons from './persons/+page.svelte';
@@ -57,10 +58,10 @@ const pages: Array<{ name: string; Component: Component<Record<string, never>>; 
     { name: 'Verträge', Component: Contracts, heading: 'Verträge' },
     { name: 'Neuer Vertrag', Component: NewContract, heading: 'Neuer Vertrag' },
     { name: 'Vertragsdetail', Component: ContractDetail, heading: 'Vertragsdetail' },
-    { name: 'Rechnungen', Component: Invoices, heading: 'Rechnungen' },
     { name: 'Rechnung erfassen', Component: NewInvoice, heading: 'Rechnung erfassen' },
-    { name: 'Rechnungsdetail', Component: InvoiceDetail, heading: 'Rechnungsdetail' },
-    { name: 'Einreichung', Component: SubmitInvoice, heading: 'Einreichung' },
+    { name: 'Rechnung', Component: InvoiceDetail, heading: 'Rechnung' },
+    { name: 'Einreichen', Component: SubmitInvoice, heading: 'Einreichen' },
+    { name: 'Abrechnung', Component: RefundInvoice, heading: 'Abrechnung eintragen' },
     { name: 'Auswertung', Component: Stats, heading: 'Auswertung' },
     { name: 'Einstellungen', Component: Settings, heading: 'Einstellungen' },
   ];
@@ -69,6 +70,25 @@ describe('route pages (§5.2)', () => {
   it.each(pages)('$name renders its level-1 heading', ({ Component, heading }) => {
     render(Component);
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+  });
+});
+
+describe('invoice layout', () => {
+  const children = createRawSnippet(() => ({ render: () => `<h1>Praxis</h1>` }));
+
+  it('is the list page on its own', () => {
+    state.params = {};
+    render(InvoiceBrowser, {
+      props: { children: createRawSnippet(() => ({ render: () => `<i></i>` })) },
+    });
+    expect(screen.getByRole('heading', { level: 1, name: 'Rechnungen' })).toBeInTheDocument();
+  });
+
+  it('is a column beside an opened invoice, which has the page heading', () => {
+    state.params = { id: 'inv-1' };
+    render(InvoiceBrowser, { props: { children } });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Praxis');
+    expect(screen.getByRole('region', { name: 'Rechnungen' })).toHaveClass('hidden', 'lg:block');
   });
 });
 
@@ -111,11 +131,6 @@ describe('form primitives (issue #462)', () => {
     expect(container.querySelector('textarea')).toHaveAttribute('data-slot', 'textarea');
     // Vertragsart als shadcn-Select: Trigger-Button zeigt den gewählten Wert.
     expect(screen.getByText('Vollversicherung')).toBeInTheDocument();
-  });
-
-  it('renders the Einreichungsweg without a native select', () => {
-    const { container } = render(SubmitInvoice);
-    expect(container.querySelector('select')).toBeNull();
   });
 
   it('renders the Fälligkeits-Hinweise as a labelled Switch', () => {

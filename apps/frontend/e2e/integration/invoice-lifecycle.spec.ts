@@ -8,10 +8,14 @@
 // `refund_amount`) are recomputed server-side. A reload plus a direct API read
 // at the end prove the state came from the database, not from component state.
 
+import type { Page } from '@playwright/test';
 import { expect, test } from './backend';
 import { CURRENT_YEAR, scenarios } from './scenarios';
 
 const PAID_ON = `${CURRENT_YEAR}-02-01`;
+
+/** The step list of the invoice page. */
+const stepsOf = (page: Page) => page.getByRole('list').filter({ hasText: /Geprüft|Nicht geprüft/ });
 
 /** Per-position refund amounts of a persisted invoice, keyed by GOÄ-Ziffer. */
 function refundsByZiffer(
@@ -20,7 +24,7 @@ function refundsByZiffer(
   return Object.fromEntries(positions.map((p) => [p.goae_number, p.refund_amount]));
 }
 
-test('Prüfung, Zahlung und Einreichung/Erstattung laufen end-to-end durch', async ({
+test('Prüfen, bezahlen, einreichen und abrechnen laufen end-to-end durch', async ({
   page,
   seed,
 }) => {
@@ -29,47 +33,53 @@ test('Prüfung, Zahlung und Einreichung/Erstattung laufen end-to-end durch', asy
   await page.goto(`/invoices/${invoice.id}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Praxis Dr. Nowak' })).toBeVisible();
 
-  const workflow = page.locator('[data-slot="card"]').filter({ hasText: 'Workflow' });
-  await expect(workflow).toContainText('Geprüft');
-  await expect(workflow).toContainText('Offen');
-  await expect(workflow).toContainText('Nicht eingereicht');
+  const steps = stepsOf(page);
+  await expect(steps).toContainText('Geprüft');
+  await expect(steps).toContainText('Nicht bezahlt');
+  await expect(steps).toContainText('Nicht eingereicht');
 
-  // ── Track 1: Prüfung zurücknehmen und erneut prüfen ───────────────────────
-  await workflow.getByRole('button', { name: 'Prüfung zurücknehmen' }).click();
-  await expect(workflow).toContainText('Neu');
-  // Both other tracks stay locked until the invoice is geprüft.
-  await expect(workflow).toContainText('Erst nach der Prüfung möglich.');
+  // ── Prüfung zurücknehmen und erneut prüfen ────────────────────────────────
+  await page.getByRole('button', { name: 'Weitere Aktionen' }).click();
+  await page.getByRole('menuitem', { name: 'Prüfung zurücknehmen' }).click();
+  await expect(steps).toContainText('Nicht geprüft');
+  // Paying and submitting stay locked until the invoice is geprüft.
+  await expect(steps).toContainText('Erst nach der Prüfung');
+  await expect(steps.getByRole('button', { name: /^Ist bezahlt/ })).toHaveCount(0);
+  // The list beside the invoice follows.
+  await expect(page.getByRole('link', { name: /Praxis Dr\. Nowak Prüfen/ })).toBeVisible();
 
-  await workflow.getByRole('button', { name: 'Als geprüft markieren' }).click();
-  await expect(workflow).toContainText('Geprüft');
+  await page.getByRole('button', { name: 'Als geprüft markieren' }).click();
+  await expect(steps).toContainText('Geprüft');
 
-  // ── Track 2: Zahlung an den Arzt ──────────────────────────────────────────
-  await workflow.getByRole('button', { name: 'Als bezahlt markieren' }).click();
+  // ── Bezahlen ──────────────────────────────────────────────────────────────
+  await steps.getByRole('button', { name: /^Ist bezahlt/ }).click();
   await page.getByLabel('Zahlungsdatum').fill(PAID_ON);
-  await workflow.getByRole('button', { name: 'Speichern', exact: true }).click();
-  await expect(workflow).toContainText('Bezahlt');
+  await page.getByRole('button', { name: 'Speichern, weiter zum Einreichen' }).click();
 
-  // ── Track 3: Einreichung ──────────────────────────────────────────────────
-  await workflow.getByRole('button', { name: 'Einreichen …' }).click();
+  // ── Einreichen ────────────────────────────────────────────────────────────
   await expect(page).toHaveURL(new RegExp(`/invoices/${invoice.id}/submit$`));
-  await page.getByRole('button', { name: 'Einreichung speichern' }).click();
+  await page.getByRole('button', { name: 'Post' }).click();
+  await page.getByRole('button', { name: 'Ist eingereicht' }).click();
   await expect(page).toHaveURL(new RegExp(`/invoices/${invoice.id}$`));
-  await expect(workflow).toContainText('Eingereicht');
+  await expect(steps).toContainText(`Am 01.02.${CURRENT_YEAR}`);
+  await expect(steps).toContainText('per Post');
 
-  // ── Track 3: Erstattung je Position erfassen ──────────────────────────────
-  // Only the compliant Ziffer is reimbursable; the flagged one is rejected (0 €).
-  await workflow.getByRole('button', { name: 'Erstattung erfassen' }).click();
-  await workflow.getByRole('tab', { name: 'Je Position' }).click();
-  await workflow.getByLabel('Erstattungsbetrag für Position 0001').fill('10.72');
-  await workflow.getByLabel('Erstattungsbetrag für Position 0005').fill('0');
-  await workflow.getByRole('button', { name: 'Erstattung speichern' }).click();
-  await expect(workflow).toContainText('Erstattet');
+  // ── Abrechnung je Position eintragen ──────────────────────────────────────
+  // Only the compliant Ziffer is recognised; the flagged one is rejected (0 €).
+  await page.getByRole('link', { name: 'Abrechnung eintragen' }).click();
+  await expect(page).toHaveURL(new RegExp(`/invoices/${invoice.id}/refund$`));
+  await page.getByRole('button', { name: 'Je Position eintragen' }).click();
+  await page.getByLabel(/^0001/).fill('10.72');
+  await page.getByLabel(/^0005/).fill('0');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page).toHaveURL(new RegExp(`/invoices/${invoice.id}$`));
+  await expect(steps).toContainText('Abgerechnet');
 
   // ── Persistiert? Neu laden und beim Server gegenprüfen ────────────────────
   await page.reload();
-  await expect(workflow).toContainText('Geprüft');
-  await expect(workflow).toContainText('Bezahlt');
-  await expect(workflow).toContainText('Erstattet');
+  for (const title of ['Geprüft', 'Bezahlt', 'Eingereicht', 'Abgerechnet']) {
+    await expect(steps).toContainText(title);
+  }
 
   const persisted = await seed.getInvoice(invoice.id);
   expect(persisted.status).toMatchObject({
@@ -83,7 +93,9 @@ test('Prüfung, Zahlung und Einreichung/Erstattung laufen end-to-end durch', asy
   expect(refundsByZiffer(persisted.positions)).toEqual({ '0001': 10.72, '0005': 0 });
   // The anerkannte 10,72 € stay below the Selbstbehalt of 600 €, so nothing was paid out.
   expect(persisted.self_paid_amount).toBeCloseTo(27.03, 2);
-  await expect(page.getByText(/davon 10,72\s€ vom Selbstbehalt abgezogen/)).toBeVisible();
+  await expect(steps).toContainText('vom Selbstbehalt abgezogen');
+  await expect(page.getByText(/^Vom Selbstbehalt abgezogen\s*10,72\s€$/)).toBeVisible();
+  await expect(page.getByText(/^Selbst getragen\s*27,03\s€$/)).toBeVisible();
 });
 
 test('Klärung: fragen, Antwort steht aus, korrigierte Rechnung ersetzt die bisherige', async ({
@@ -93,15 +105,15 @@ test('Klärung: fragen, Antwort steht aus, korrigierte Rechnung ersetzt die bish
   const { invoice } = await scenarios.baseline(seed);
 
   await page.goto(`/invoices/${invoice.id}`);
-  const workflow = page.locator('[data-slot="card"]').filter({ hasText: 'Workflow' });
+  const steps = stepsOf(page);
 
   // ── Fragen: Text aus den Auffälligkeiten, verschickt wird nichts ──────────
-  await workflow.getByRole('button', { name: 'Praxis fragen' }).click();
-  const text = workflow.getByLabel('Text für die Praxis');
+  await page.getByRole('button', { name: 'Praxis fragen' }).click();
+  const text = steps.getByLabel('Text für die Praxis');
   await expect(text).toHaveValue(/Bei Ziffer 0005 steht Faktor 3,5\./);
   await expect(text).toHaveValue(/Mit freundlichen Grüßen\nMax Mustermann$/);
-  await workflow.getByRole('button', { name: 'Ich habe nachgefragt' }).click();
-  await expect(workflow).toContainText('In Klärung');
+  await steps.getByRole('button', { name: 'Ich habe nachgefragt' }).click();
+  await expect(steps).toContainText('In Klärung');
 
   // ── Auf der Startseite und in der Liste sichtbar ─────────────────────────
   await page.goto('/');
@@ -113,15 +125,16 @@ test('Klärung: fragen, Antwort steht aus, korrigierte Rechnung ersetzt die bish
     .click();
 
   // ── Neue Rechnung aufnehmen: gleiche Rechnung, neuer Inhalt ───────────────
-  await workflow.getByRole('button', { name: 'Antwort eintragen' }).click();
-  await workflow.getByRole('link', { name: /^Neue Rechnung ist da/ }).click();
+  await page.getByRole('button', { name: 'Antwort eintragen' }).click();
+  await steps.getByRole('link', { name: /^Neue Rechnung ist da/ }).click();
   await expect(page.getByRole('heading', { name: 'Neue Rechnung aufnehmen' })).toBeVisible();
   await page.getByLabel('Rechnungsnummer').fill('R-1001-K');
   await page.getByLabel('Rechnungsbetrag (€)').fill('21.44');
   await page.getByRole('button', { name: 'Rechnung speichern' }).click();
   await expect(page).toHaveURL(new RegExp(`/invoices/${invoice.id}$`));
-  await expect(workflow).toContainText('Geklärt');
-  await expect(workflow).toContainText('vorher Nr. R-1001, 27,03');
+  await expect(steps).toContainText('Geklärt');
+  await page.getByRole('button', { name: 'Verlauf' }).click();
+  await expect(page.getByText(/vorher Nr\. R-1001, 27,03/)).toBeVisible();
 
   const persisted = await seed.getInvoice(invoice.id);
   expect(persisted.status).toMatchObject({ clarification: 'geklärt', asked_on: null });
@@ -130,19 +143,22 @@ test('Klärung: fragen, Antwort steht aus, korrigierte Rechnung ersetzt die bish
   expect(persisted.positions).toHaveLength(0);
 });
 
-test('Statusverlauf und Sperren spiegeln die echten Serverregeln', async ({ page, seed }) => {
+test('Verlauf und Sperren spiegeln die echten Serverregeln', async ({ page, seed }) => {
   const { invoice } = await scenarios.baseline(seed);
   await seed.markPaid(invoice.id, PAID_ON);
 
   await page.goto(`/invoices/${invoice.id}`);
-  const workflow = page.locator('[data-slot="card"]').filter({ hasText: 'Workflow' });
-  await expect(workflow).toContainText('Bezahlt');
+  await expect(stepsOf(page)).toContainText('Bezahlt');
 
-  // Edit-lock (paid or submitted) — the detail page hides "Bearbeiten"…
-  await expect(page.getByRole('link', { name: 'Bearbeiten' })).toHaveCount(0);
-  // …and the review track can no longer be reverted while a payment is booked.
-  await expect(workflow.getByRole('button', { name: 'Prüfung zurücknehmen' })).toBeDisabled();
+  // Edit-lock (paid or submitted) — the page hides "Rechnung bearbeiten"…
+  await expect(page.getByRole('link', { name: 'Rechnung bearbeiten' })).toHaveCount(0);
+  // …and the check can no longer be taken back while a payment is booked.
+  await page.getByRole('button', { name: 'Weitere Aktionen' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Zahlung zurücknehmen' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Prüfung zurücknehmen' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   // The append-only event log is served by the backend, not synthesised client-side.
-  await expect(workflow).toContainText('GOÄ-Prüfung abgeschlossen');
+  await page.getByRole('button', { name: 'Verlauf' }).click();
+  await expect(page.getByText('GOÄ-Prüfung abgeschlossen')).toBeVisible();
 });

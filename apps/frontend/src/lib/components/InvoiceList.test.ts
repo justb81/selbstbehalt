@@ -146,6 +146,15 @@ describe('InvoiceList', () => {
     expect(screen.getAllByRole('link')).toHaveLength(13);
   });
 
+  it('marks the opened invoice, even in the folded part, and keeps the filter in the links', () => {
+    const invoices = Array.from({ length: 13 }, (_, i) => invoice(`${i}`, { status: PAID }));
+    renderList({ invoices, openId: '9', search: '?year=2025' });
+    const opened = screen.getByRole('link', { current: 'page' });
+    expect(opened).toHaveAttribute('href', '/invoices/9?year=2025');
+    // Same date, so sorted by name: „Praxis 9" is the last of the 13.
+    expect(screen.getAllByRole('link').at(-1)).toBe(opened);
+  });
+
   it('puts the section headings one level below their surroundings', () => {
     renderList({ invoices: [invoice('1')], headingLevel: 3 });
     expect(screen.getByRole('heading', { level: 3, name: 'Zu tun' })).toBeInTheDocument();

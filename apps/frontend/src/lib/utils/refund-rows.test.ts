@@ -3,47 +3,31 @@
 import { describe, expect, it } from 'vitest';
 import { invoice, position } from '@selbstbehalt/shared/testing';
 import type { InvoicePosition, InvoiceWithPositions } from '@selbstbehalt/shared';
-import {
-  buildCategoryRows,
-  buildRefundRows,
-  defaultPositionRefund,
-  refundPositionsPayload,
-} from './refund-rows';
-import { aggregatePriorClaims } from './prior-claims';
+import { buildRefundRows, defaultPositionRefund, refundTotal, spreadRefund } from './refund-rows';
 
-const BASE_POSITION: InvoicePosition = position({
-  goae_number: '1',
-  quantity: 1,
-  description: 'Beratung',
-  eligible_amount: 8.5,
-  refund_amount: null,
-  benefit_category: 'ambulant',
-  is_valid: true,
-  flag_reason: null,
+const pos = (over: Partial<InvoicePosition> = {}): InvoicePosition =>
+  position({ eligible_amount: 8.5, refund_amount: null, ...over });
+
+const invoiceWith = (positions: InvoicePosition[]): InvoiceWithPositions => ({
+  ...invoice({ status: { review: 'geprüft', submission: 'eingereicht' } }),
+  positions,
 });
 
-function pos(over: Partial<InvoicePosition> = {}): InvoicePosition {
-  return { ...BASE_POSITION, ...over };
-}
+/** Rows of a new statement, one per `[charged, eligible]`. */
+const rowsOf = (...lines: [charged: number, eligible: number | null][]) =>
+  buildRefundRows(
+    invoiceWith(
+      lines.map(([charged_amount, eligible_amount], i) =>
+        pos({ id: `pos-${i + 1}`, charged_amount, eligible_amount }),
+      ),
+    ),
+    'create',
+  );
 
-function invoiceWith(positions: InvoicePosition[]): InvoiceWithPositions {
-  return {
-    ...invoice({
-      invoice_number: 'R-1',
-      provider_type: 'arzt',
-      payment_due_date: null,
-      total_amount: positions.reduce((s, p) => s + p.charged_amount, 0),
-      eligible_amount: null,
-      status: { review: 'geprüft', submission: 'eingereicht' },
-      notes: null,
-      ocr_raw: null,
-    }),
-    positions,
-  };
-}
+const amounts = (rows: ReturnType<typeof rowsOf>) => rows.map((row) => row.refund_amount);
 
 describe('defaultPositionRefund', () => {
-  it('pre-fills a new capture with the tariff estimate', () => {
+  it('pre-fills a first statement with the tariff estimate', () => {
     expect(defaultPositionRefund(pos(), 'create')).toBe(8.5);
   });
 
@@ -71,135 +55,41 @@ describe('buildRefundRows', () => {
       'create',
     );
     expect(rows).toEqual([
-      expect.objectContaining({ id: 'pos-1', goae_number: '1', refund_amount: 8.5 }),
+      expect.objectContaining({ id: 'pos-1', goae_number: '0001', refund_amount: 8.5 }),
       expect.objectContaining({ id: 'pos-2', goae_number: '5', refund_amount: 8.5 }),
     ]);
-  });
-
-  it('normalises a missing description to null', () => {
-    const [row] = buildRefundRows(invoiceWith([pos({ description: null })]), 'create');
-    expect(row!.description).toBeNull();
+    expect(rows[0]!.description).toBeNull();
+    expect(refundTotal(rows)).toBe(17);
   });
 });
 
-describe('buildCategoryRows', () => {
-  it('groups positions by Leistungsbereich, in order of first appearance', () => {
-    const rows = buildCategoryRows(
-      invoiceWith([
-        pos({
-          id: 'a',
-          benefit_category: 'zahnbehandlung',
-          charged_amount: 20,
-          eligible_amount: 8,
-        }),
-        pos({ id: 'b', benefit_category: 'ambulant', charged_amount: 10, eligible_amount: 5 }),
-        pos({ id: 'c', benefit_category: 'zahnbehandlung', charged_amount: 5, eligible_amount: 2 }),
-      ]),
-      'create',
-    );
-    expect(rows.map((r) => r.category)).toEqual(['zahnbehandlung', 'ambulant']);
-    expect(rows[0]).toMatchObject({
-      label: 'Zahnbehandlung',
-      charged_amount: 25,
-      eligible_amount: 10,
-      refund_amount: 10,
-    });
+describe('spreadRefund', () => {
+  it('spreads the amount in proportion to the tariff estimate', () => {
+    expect(amounts(spreadRefund(rowsOf([40, 30], [20, 10]), 20))).toEqual([15, 5]);
   });
 
-  it('leaves the category estimate unknown (null) while no position carries one', () => {
-    const rows = buildCategoryRows(invoiceWith([pos({ eligible_amount: null })]), 'create');
-    expect(rows[0]!.eligible_amount).toBeNull();
-    expect(rows[0]!.refund_amount).toBe(10.72);
+  it('gives a position the tariff does not cover nothing', () => {
+    expect(amounts(spreadRefund(rowsOf([40, 30], [20, 0]), 20))).toEqual([20, 0]);
   });
 
-  it('sums the stored refunds when correcting', () => {
-    const rows = buildCategoryRows(
-      invoiceWith([pos({ refund_amount: 7.25 }), pos({ id: 'pos-2', refund_amount: 1.1 })]),
-      'edit',
-    );
-    expect(rows[0]!.refund_amount).toBe(8.35);
+  it('goes by the charged amounts where the tariff yields nothing', () => {
+    expect(amounts(spreadRefund(rowsOf([40, 0], [20, 0]), 30))).toEqual([20, 10]);
+    expect(amounts(spreadRefund(rowsOf([40, null], [20, null]), 30))).toEqual([20, 10]);
   });
 
-  it('buckets a legacy position without a stored category by provider type', () => {
-    const rows = buildCategoryRows(invoiceWith([pos({ benefit_category: null })]), 'create');
-    expect(rows[0]!.category).toBe('ambulant');
+  it('loses no cent', () => {
+    const rows = spreadRefund(rowsOf([50, 33], [50, 33], [50, 33]), 100);
+    expect(refundTotal(rows)).toBe(100);
   });
 
-  // Both sides of a tariff cap must agree on the Leistungsbereich of a stored position
-  // without a category, else prior volume is measured against another limit (#482).
-  it('buckets a position without a stored category like aggregatePriorClaims does', () => {
-    const stored = invoiceWith([
-      pos({
-        id: 'honorar',
-        goae_category: 'GOZ',
-        benefit_category: 'kieferorthopaedie',
-        charged_amount: 300,
-        eligible_amount: 0,
-      }),
-      pos({
-        id: 'lab',
-        goae_category: 'Material-/Laborkosten',
-        benefit_category: null,
-        charged_amount: 80,
-        eligible_amount: 60,
-      }),
-    ]);
-    stored.provider_type = 'zahnarzt';
-    stored.status = { ...stored.status, review: 'geprüft' };
-
-    const prior = aggregatePriorClaims({
-      invoices: [stored],
-      coverageStart: '2020-01-01',
-    });
-    const refundRows = buildCategoryRows(stored, 'create');
-
-    expect(Object.keys(prior.lebenslang ?? {})).toEqual(['kieferorthopaedie']);
-    expect(refundRows.map((r) => r.category)).toEqual(['kieferorthopaedie']);
+  it('writes 0 to every position for a rejected invoice', () => {
+    expect(amounts(spreadRefund(rowsOf([40, 30], [20, 10]), 0))).toEqual([0, 0]);
   });
 
-  it('returns no rows for an invoice without positions', () => {
-    expect(buildCategoryRows(invoiceWith([]), 'create')).toEqual([]);
-  });
-});
-
-describe('refundPositionsPayload', () => {
-  const inv = invoiceWith([
-    pos({ id: 'pos-1', eligible_amount: 30, charged_amount: 40 }),
-    pos({ id: 'pos-2', eligible_amount: 10, charged_amount: 20 }),
-  ]);
-
-  it('passes the per-position rows through verbatim', () => {
-    const rows = buildRefundRows(inv, 'create');
+  it('keeps amounts entered line by line while the total is unchanged', () => {
+    const rows = rowsOf([40, 30], [20, 10]);
+    rows[0]!.refund_amount = 12.34;
     rows[1]!.refund_amount = 0;
-    expect(refundPositionsPayload(inv, 'position', rows, [])).toEqual([
-      { id: 'pos-1', refund_amount: 30 },
-      { id: 'pos-2', refund_amount: 0 },
-    ]);
-  });
-
-  it('distributes a category amount across that category’s positions', () => {
-    const categoryRows = buildCategoryRows(inv, 'create');
-    categoryRows[0]!.refund_amount = 20;
-    expect(refundPositionsPayload(inv, 'category', [], categoryRows)).toEqual([
-      { id: 'pos-1', refund_amount: 15 },
-      { id: 'pos-2', refund_amount: 5 },
-    ]);
-  });
-
-  it('treats an emptied category field as an Ablehnung (0)', () => {
-    const categoryRows = buildCategoryRows(inv, 'create');
-    // A number input hands back '' once cleared.
-    categoryRows[0]!.refund_amount = '' as unknown as number;
-    expect(refundPositionsPayload(inv, 'category', [], categoryRows)).toEqual([
-      { id: 'pos-1', refund_amount: 0 },
-      { id: 'pos-2', refund_amount: 0 },
-    ]);
-  });
-
-  it('refunds 0 for a position whose category was not entered at all', () => {
-    expect(refundPositionsPayload(inv, 'category', [], [])).toEqual([
-      { id: 'pos-1', refund_amount: 0 },
-      { id: 'pos-2', refund_amount: 0 },
-    ]);
+    expect(amounts(spreadRefund(rows, 12.34))).toEqual([12.34, 0]);
   });
 });

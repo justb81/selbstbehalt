@@ -153,6 +153,7 @@
   // ---- Actions ----
   const invoiceHref = (invoice: Invoice) => resolve('/invoices/[id]', { id: invoice.id });
   const submitHref = (invoice: Invoice) => resolve('/invoices/[id]/submit', { id: invoice.id });
+  const refundHref = (invoice: Invoice) => resolve('/invoices/[id]/refund', { id: invoice.id });
 
   /** The one button of a task; without `href` it opens the payment dialog. */
   function actionOf({ step, invoice }: TodayTask): { label: string; href?: string } {
@@ -370,7 +371,9 @@
                       <Button
                         variant="outline"
                         class="h-11 px-4"
-                        href={invoiceHref(entry.invoice)}
+                        href={entry.waitingFor === 'versicherer'
+                          ? refundHref(entry.invoice)
+                          : invoiceHref(entry.invoice)}
                         aria-label={`${label}: ${entry.invoice.provider_name}`}
                       >
                         {label}

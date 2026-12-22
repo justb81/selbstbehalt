@@ -121,8 +121,8 @@ export function invoiceItem(overrides: Partial<typeof INVOICE_LIST_ITEM> = {}) {
   return { ...INVOICE_LIST_ITEM, ...overrides };
 }
 
-// `GET /api/invoices/:id/submission` — only reached once the invoice is
-// `eingereicht`, where /invoices/:id/submit doubles as the correction form (#230).
+// `GET /api/invoices/:id/submission` — only reached once the invoice is `eingereicht`:
+// the invoice page shows it, /invoices/:id/submit corrects it (#230).
 export const SUBMISSION = {
   id: SUBMISSION_ID,
   invoice_id: INVOICE_ID,
@@ -249,7 +249,7 @@ export async function mockBackend(page: Page, options: MockBackendOptions): Prom
     const detail = details.find((item) => item.id === id);
     return detail ? route.fulfill({ json: detail }) : route.fallback();
   });
-  // The invoice detail page's status-flow loads the event log on mount.
+  // Loaded when „Verlauf" is opened on the invoice page.
   await page.route('**/api/invoices/*/events', (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.fallback(),
   );

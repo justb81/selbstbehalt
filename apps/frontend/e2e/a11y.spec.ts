@@ -17,6 +17,7 @@ import {
   INVOICE,
   INVOICE_ID,
   abortApi,
+  insured,
   mockBackend,
   openFullyExpandedInsuredForm,
   PERSON,
@@ -152,6 +153,13 @@ const ROUTES: RouteState[] = [
     populated: true,
     ready: (page) => [page.getByRole('heading', { level: 1 })],
   },
+  // review = neu: the forms behind the invoice page say why they are not due yet. Their
+  // other states are in the core flows below.
+  {
+    path: `/invoices/${INVOICE_ID}/refund`,
+    populated: true,
+    ready: (page) => [page.getByRole('link', { name: 'Zur Rechnung' })],
+  },
   {
     path: '/contracts',
     populated: false,
@@ -286,15 +294,20 @@ test.describe('axe: core flows', () => {
     await expect(pay).toBeFocused();
   });
 
-  test('invoices list — with the search field open', async ({ page }) => {
-    await mockBackend(page, { populated: true });
+  test('invoices list — with person filter and the search field open', async ({ page }) => {
+    const other = insured({
+      id: '20000000-0000-4000-8000-000000000004',
+      person_id: '20000000-0000-4000-8000-000000000001',
+      person_name: 'Alice Anders',
+    });
+    await mockBackend(page, { populated: true, insured: [INSURED, other] });
     await page.goto('/invoices');
     await page.getByRole('button', { name: 'Suchen' }).click();
     await expect(page.getByLabel('Rechnungen durchsuchen')).toBeFocused();
     await expectNoViolations(page);
   });
 
-  test('invoice detail — including the delete confirmation dialog', async ({ page }) => {
+  test('invoice detail — including its menu and the delete confirmation', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await page.goto(`/invoices/${INVOICE_ID}`);
     await expect(
@@ -302,12 +315,17 @@ test.describe('axe: core flows', () => {
     ).toBeVisible();
     await expectNoViolations(page);
 
-    await page.getByRole('button', { name: 'Löschen' }).click();
+    await page.getByRole('button', { name: 'Verlauf' }).click();
+    await page.getByRole('button', { name: 'Weitere Aktionen' }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await expectNoViolations(page);
+
+    await page.getByRole('menuitem', { name: 'Rechnung löschen' }).click();
     await expect(page.getByRole('alertdialog')).toBeVisible();
     await expectNoViolations(page);
   });
 
-  // The Klärung card (ADR-0021) in each of its forms: findings with the question to
+  // The Klärung step (ADR-0021) in each of its forms: findings with the question to
   // the practice, and the answer once one is outstanding.
   test('invoice detail — asking the practice and recording its answer', async ({ page }) => {
     await mockBackend(page, { populated: true, invoiceStatus: { review: 'geprüft' } });
@@ -378,22 +396,20 @@ test.describe('axe: core flows', () => {
   });
 
   // /invoices/:id/submit renders three different bodies depending on the
-  // invoice's derived status tracks (#230), and only the middle one is a form —
-  // so all three are scanned.
+  // invoice's derived status tracks (#230), so all three are scanned.
   test('invoice submit form — blocked, create and correction mode', async ({ page }) => {
     // review = neu: not submittable yet, so the route explains why instead.
     await mockBackend(page, { populated: true });
     await page.goto(`/invoices/${INVOICE_ID}/submit`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Einreichung' })).toBeVisible();
-    await expect(page.getByText('kann derzeit nicht (mehr) eingereicht werden')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Einreichen' })).toBeVisible();
+    await expect(page.getByText('Prüfe die Rechnung, bevor du sie einreichst.')).toBeVisible();
     await expectNoViolations(page);
 
-    // review = geprüft + nicht_eingereicht: the actual submission form.
+    // review = geprüft + nicht_eingereicht: the verdict and the actual form.
     await mockBackend(page, { populated: true, invoiceStatus: { review: 'geprüft' } });
     await page.goto(`/invoices/${INVOICE_ID}/submit`);
     await expect(page.getByLabel('Eingereicht am')).toBeVisible();
-    await expect(page.getByLabel('Einreichungsweg')).toBeVisible();
-    await expect(page.getByLabel('Erwartete Erstattung (€)')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'App' })).toBeVisible();
     await expectNoViolations(page);
 
     // submission = eingereicht: the same form as the correction mode, prefilled
@@ -403,10 +419,27 @@ test.describe('axe: core flows', () => {
       invoiceStatus: { review: 'geprüft', submission: 'eingereicht' },
     });
     await page.goto(`/invoices/${INVOICE_ID}/submit`);
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Einreichung bearbeiten' }),
-    ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Änderungen speichern' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Einreichung ändern' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Speichern' })).toBeVisible();
+    await expectNoViolations(page);
+  });
+
+  test('invoice refund form — blocked, one amount and per position', async ({ page }) => {
+    await mockBackend(page, { populated: true, invoiceStatus: { review: 'geprüft' } });
+    await page.goto(`/invoices/${INVOICE_ID}/refund`);
+    await expect(page.getByText('Eine Abrechnung gibt es erst')).toBeVisible();
+    await expectNoViolations(page);
+
+    await mockBackend(page, {
+      populated: true,
+      invoiceStatus: { review: 'geprüft', submission: 'eingereicht' },
+    });
+    await page.goto(`/invoices/${INVOICE_ID}/refund`);
+    await expect(page.getByLabel('Von der Kasse anerkannt (€)')).toBeVisible();
+    await expectNoViolations(page);
+
+    await page.getByRole('button', { name: 'Je Position eintragen' }).click();
+    await expect(page.getByLabel(/^1/)).toBeVisible();
     await expectNoViolations(page);
   });
 
@@ -582,11 +615,9 @@ test.describe('keyboard operability', () => {
   }) => {
     await mockBackend(page, { populated: true });
     await page.goto(`/invoices/${INVOICE_ID}`);
-    // Exact: the dialog's own "Ja, löschen" button matches a substring search.
-    const deleteButton = page.getByRole('button', { name: 'Löschen', exact: true });
-    await expect(deleteButton).toBeVisible();
-
-    await deleteButton.click();
+    const menuButton = page.getByRole('button', { name: 'Weitere Aktionen' });
+    await menuButton.click();
+    await page.getByRole('menuitem', { name: 'Rechnung löschen' }).click();
     const dialog = page.getByRole('alertdialog');
     await expect(dialog).toBeVisible();
 
@@ -601,7 +632,7 @@ test.describe('keyboard operability', () => {
 
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
-    await expect(deleteButton).toBeFocused();
+    await expect(menuButton).toBeFocused();
   });
 
   // The Rechnungskopf is the a11y-critical part of the capture flow: every

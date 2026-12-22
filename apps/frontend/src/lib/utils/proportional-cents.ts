@@ -4,10 +4,10 @@
  * Splitting a Euro amount across weighted parts without losing cents.
  *
  * Rounding each part on its own drifts away from the total (3 × 33,333… → 99,99 instead of
- * 100,00). Since both the tariff estimate (`erstattungs-engine.ts`) and the entered insurer
- * refund (`refund-distribution.ts`) are persisted per position but displayed per
- * Leistungsbereich, that drift would make the shown category amount differ from the stored
- * sum — and feed through `invoice.eligible_amount` into R_Y and the Günstigerprüfung.
+ * 100,00). The tariff estimate (`erstattungs-engine.ts`) is capped per Leistungsbereich and
+ * the insurer's statement (`refund-rows.ts`) names one amount per invoice, while both are
+ * stored per position. That drift would make the stored sum differ from the amount shown,
+ * and feed through R_Y into the Günstigerprüfung.
  * The residual is therefore pushed onto the largest-weight part (largest remainder), so
  * Σ parts === total exactly.
  */

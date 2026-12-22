@@ -147,7 +147,7 @@
   <title>{contract ? `${contract.insurer_name} · Vertrag` : 'Vertragsdetail'} · selbstbehalt</title>
 </svelte:head>
 
-<div class="container mx-auto max-w-5xl space-y-6 px-4 py-8">
+<div class="container mx-auto max-w-5xl space-y-6 py-4 sm:px-4 sm:py-8">
   <h1 class="text-2xl font-bold tracking-tight">
     {contract?.insurer_name ?? 'Vertragsdetail'}
   </h1>

@@ -6,7 +6,7 @@
 
 /**
  * JSDOM does not implement the Pointer Capture API or Element.scrollIntoView; bits-ui
- * primitives (e.g. Select, HoverCard) call these from pointer/keyboard handlers, so
+ * primitives (e.g. Select) call these from pointer/keyboard handlers, so
  * without stubs a user-event click on a trigger throws mid-handler and the popover
  * never opens in component tests.
  */

@@ -32,9 +32,8 @@ const invoicePositionFields = z
      * Tarif-Leistungsbereich, unter dem die Position erstattet wird (`ambulant`,
      * `zahnbehandlung`, `kieferorthopaedie`, … — siehe {@link benefitCategoryValues}).
      * Wird beim Speichern aus der Gebühren-Tabelle bzw. der Auslagen-Herleitung
-     * aufgelöst (voller Rechnungskontext, `InvoiceForm`) und persistiert, damit die
-     * Erstattungs-Erfassung je Kategorie und spätere Auswertungen ohne erneuten
-     * Tabellen-Lookup gruppieren können. Nullable = Alt-Position vor #-Feature.
+     * aufgelöst (voller Rechnungskontext, `InvoiceForm`) und persistiert, damit
+     * spätere Auswertungen ohne erneuten Tabellen-Lookup gruppieren können. Nullable = Alt-Position vor #-Feature.
      */
     benefit_category: benefitCategorySchema.nullish(),
     /** Anzahl (quantity); omitted when not stated on the invoice line (backend defaults to 1). */

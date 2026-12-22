@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
-// The invoice list: sections, the whole row being a link, person and year in the URL, and
-// the search, which survives "open an invoice, go back" without being part of the URL.
+// The invoice list: sections, the whole row being a link, person and year in the URL, the
+// search, which survives "open an invoice, go back" without being part of the URL, and the
+// column beside an opened invoice.
 import { expect, test, type Page } from '@playwright/test';
 
 import { insured, invoiceItem, mockBackend } from './fixtures';
@@ -98,5 +99,41 @@ test('keeps the search on the way back from an invoice, but out of the URL', asy
   await expect(row(page, /Zahnarzt Weber/)).toBeHidden();
 
   await page.getByRole('button', { name: 'Suche schließen' }).click();
+  await expect(row(page, /Zahnarzt Weber/)).toBeVisible();
+});
+
+test('stays beside an opened invoice, filter included', async ({ page }) => {
+  await page.goto(`/invoices?person=${P_ALICE}`);
+  await row(page, /Dr\. Arzt/).click();
+  await expect(page).toHaveURL(new RegExp(`/invoices/${INV_A}\\?person=${P_ALICE}$`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Dr. Arzt' })).toBeVisible();
+
+  const list = page.getByRole('region', { name: 'Rechnungen', exact: true });
+  await expect(list.getByRole('link', { name: /Dr\. Arzt/ })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(list.getByRole('link', { name: /Zahnarzt Weber/ })).toBeHidden();
+
+  // Changing the filter keeps the invoice open, choosing another one opens that.
+  await list.getByRole('button', { name: 'Alle Personen' }).click();
+  await expect(page).toHaveURL(new RegExp(`/invoices/${INV_A}$`));
+  await list.getByRole('link', { name: /Zahnarzt Weber/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Zahnarzt Weber' })).toBeVisible();
+});
+
+test('gives an opened invoice the whole screen on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const listed: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/invoices?include=positions')) listed.push(request.url());
+  });
+  await page.goto(`/invoices/${INV_A}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Dr. Arzt' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Rechnungen', exact: true })).toBeHidden();
+  // Not loaded either, as long as nobody sees it.
+  expect(listed).toHaveLength(0);
+
+  await page.getByRole('main').getByRole('link', { name: 'Rechnungen' }).click();
   await expect(row(page, /Zahnarzt Weber/)).toBeVisible();
 });

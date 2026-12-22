@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 
-import { formatDate, formatDateTime, toDateTimeLocal, toIsoDate, todayIso } from './date.js';
+import { formatDate, formatDateTime, toIsoDate, todayIso } from './date.js';
 
 describe('formatDate', () => {
   it('formats an ISO date as de-DE', () => {
@@ -63,15 +63,5 @@ describe('todayIso', () => {
 
   it('defaults to now', () => {
     expect(todayIso()).toBe(toIsoDate(new Date()));
-  });
-});
-
-describe('toDateTimeLocal', () => {
-  it('formats a Date for an <input type="datetime-local">', () => {
-    expect(toDateTimeLocal(new Date(2026, 2, 16, 9, 30))).toBe('2026-03-16T09:30');
-  });
-
-  it('keeps the local day and time late in the evening', () => {
-    expect(toDateTimeLocal(new Date(2026, 2, 16, 23, 5))).toBe('2026-03-16T23:05');
   });
 });

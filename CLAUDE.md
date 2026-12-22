@@ -58,7 +58,7 @@ Keep both algorithms well-tested.
 - **`goae_category` ≠ `benefit_category`** (§8.4): fee schedule vs. tariff area; only the latter sets the reimbursement %.
 - **Zahlungsziel ≠ Zahlungsdatum** (§5.5): use `resolvePaymentDueDate`; a future `paid_on` is a Terminüberweisung, never overdue.
 - **Naming (§5.4):** insured persons only via `insuredPersonLabel(...)`, never `tariff_name ?? kvnr`.
-- **„Heute“ (§5.2):** new states or tracks go into its rule table, not into another list or tile. The invoice list (`utils/invoice-groups.ts`) reuses its tasks and always gets **all** invoices plus a filter, never a pre-filtered list.
+- **„Heute“ (§5.2):** new states or tracks go into its rule table, not into another list or tile. The invoice list (`utils/invoice-groups.ts`) reuses its tasks and always gets **all** invoices plus a filter, never a pre-filtered list. The invoice page (`utils/invoice-steps.ts`) takes its one main button from the same rules. The list stays beside it (`routes/invoices/+layout.svelte`): call `markInvoicesChanged()` after a change, else it shows the old state.
 - **No fan-outs** (§5.4): `insured.listAll()` and `invoices.listWithPositions()`, not one request per row.
 - **`CORS_ORIGINS` is also the CSRF write allow-list** (§7.3); `*` does not count.
 
