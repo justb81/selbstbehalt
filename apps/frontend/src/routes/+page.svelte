@@ -201,7 +201,7 @@
   <div class="flex items-center justify-between flex-wrap gap-3">
     <h1 class="text-2xl font-bold tracking-tight">Dashboard</h1>
     <div class="flex gap-2 flex-wrap">
-      <Button href={resolve('/invoices/scan')}>Rechnung scannen</Button>
+      <Button href={resolve('/invoices/new')}>Rechnung scannen</Button>
       <Button variant="outline" href={resolve('/contracts/new')}>Vertrag anlegen</Button>
     </div>
   </div>
@@ -350,11 +350,7 @@
                     <InvoiceBadge status={invoice.status.clarification} />
                   {/if}
                   <InvoiceBadge status={invoice.status.submission} />
-                  <PaymentDueBadge
-                    {invoice}
-                    leadDays={reminderLeadDays}
-                    termDays={$settings.defaultPaymentTermDays}
-                  />
+                  <PaymentDueBadge {invoice} />
                 </span>
               </span>
               <span class="flex items-center justify-between gap-2 sm:contents">

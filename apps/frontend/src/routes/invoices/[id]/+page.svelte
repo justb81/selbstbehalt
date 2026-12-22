@@ -39,7 +39,7 @@
   import { isNonReimbursable } from '#lib/utils/reimbursability.js';
   import { creditedToDeductible } from '#lib/utils/self-paid.js';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
-  import { resolvePaymentReminderLeadDays, settings } from '#lib/stores/settings.js';
+  import { settings } from '#lib/stores/settings.js';
   import InvoiceBadge from '#lib/components/InvoiceBadge.svelte';
   import PaymentDueBadge from '#lib/components/PaymentDueBadge.svelte';
   import InvoiceStatusFlow from '#lib/components/InvoiceStatusFlow.svelte';
@@ -278,11 +278,7 @@
             ? 'nicht_erstattungsfaehig'
             : invoice.status.submission}
         />
-        <PaymentDueBadge
-          {invoice}
-          leadDays={resolvePaymentReminderLeadDays($settings)}
-          termDays={$settings.defaultPaymentTermDays}
-        />
+        <PaymentDueBadge {invoice} />
       </div>
       <div class="flex gap-2 flex-wrap items-start">
         {#if invoice.status.payment === 'offen' && invoice.status.submission === 'nicht_eingereicht'}

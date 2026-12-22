@@ -10,8 +10,7 @@
   import { page } from '$app/state';
   import { onMount } from 'svelte';
   import { api, ApiError } from '#lib/api/index.js';
-  import type { Person } from '#lib/api/resources.js';
-  import { formatDate } from '@selbstbehalt/shared';
+  import { formatDate, type Person } from '@selbstbehalt/shared';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
   import { destructiveOutlineClass } from '#lib/utils/button-variants.js';
   import LoadingState from '#lib/components/LoadingState.svelte';

@@ -19,12 +19,6 @@ import { createApiClient } from './client.js';
 import { noteApiResponse, wrapWithReachability } from './reachability.js';
 import { createResources } from './resources.js';
 
-/** Build a fully-wired client (requester + typed resource namespaces). */
-export function createApi(options: Parameters<typeof createApiClient>[0]) {
-  const { request } = createApiClient(options);
-  return { request, ...createResources(request) };
-}
-
 /**
  * App-wide offline write-queue. Its IndexedDB store is opened lazily on first
  * use, so importing the client (in SSR/tests) never touches IndexedDB.
@@ -65,10 +59,5 @@ function createAppApi() {
 
 export const api = createAppApi();
 
-export { createApiClient } from './client.js';
-export { createResources, healthSchema } from './resources.js';
-export type { Health, Resources } from './resources.js';
-export type { ApiClientOptions, RequestOptions, QueryValue, ApiRequester } from './client.js';
-export { ApiError, isApiErrorBody } from './errors.js';
-export { serverStatus, resetServerStatus, type ServerStatus } from './reachability.js';
-export type { ApiErrorBody } from './errors.js';
+export { ApiError } from './errors.js';
+export { serverStatus } from './reachability.js';

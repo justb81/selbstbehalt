@@ -42,7 +42,6 @@
   import InvoiceBadge, { type InvoiceBadgeStatus } from '#lib/components/InvoiceBadge.svelte';
   import PaymentDueBadge from '#lib/components/PaymentDueBadge.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
-  import { resolvePaymentReminderLeadDays, settings } from '#lib/stores/settings.js';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '@selbstbehalt/ui/button';
   import { Input } from '@selbstbehalt/ui/input';
@@ -134,10 +133,6 @@
   let submissionFilter = $state<SubmissionFilterValue | typeof ALL>(initialSubmission ?? ALL);
   let providerTypeFilter = $state<ProviderType | typeof ALL>(ALL);
   let searchQuery = $state('');
-
-  // Fälligkeits-Hinweise (issue #288): null while switched off, which makes
-  // <PaymentDueBadge> render nothing.
-  const reminderLeadDays = $derived(resolvePaymentReminderLeadDays($settings));
 
   // insured_person_id -> person_id, so an invoice can be traced to its person.
   const personIdByInsured = $derived(new Map(insuredPersons.map((ip) => [ip.id, ip.person_id])));
@@ -377,11 +372,7 @@
                     {/if}
                     <InvoiceBadge status={invoice.status.payment} />
                     <InvoiceBadge status={submissionDisplay(invoice)} />
-                    <PaymentDueBadge
-                      {invoice}
-                      leadDays={reminderLeadDays}
-                      termDays={$settings.defaultPaymentTermDays}
-                    />
+                    <PaymentDueBadge {invoice} />
                   </div>
                 </TableCell>
               </TableRow>

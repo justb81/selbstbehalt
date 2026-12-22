@@ -69,7 +69,7 @@
 
       <!-- Center FAB: prominent global capture action -->
       <a
-        href={resolve('/invoices/scan')}
+        href={resolve('/invoices/new')}
         aria-label="Rechnung erfassen"
         class="flex flex-col items-center justify-center -mt-4 mx-2"
       >

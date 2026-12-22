@@ -96,7 +96,7 @@
 
   <!-- Global capture shortcut -->
   <a
-    href={resolve('/invoices/scan')}
+    href={resolve('/invoices/new')}
     class="inline-flex items-center gap-1.5 ml-1 px-3 py-2 rounded-md text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors no-underline"
   >
     <ScanLineIcon class="size-4 shrink-0" />

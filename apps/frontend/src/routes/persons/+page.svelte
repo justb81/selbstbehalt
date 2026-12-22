@@ -8,8 +8,7 @@
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import { api } from '#lib/api/index.js';
-  import type { Person } from '#lib/api/resources.js';
-  import { formatDate } from '@selbstbehalt/shared';
+  import { formatDate, type Person } from '@selbstbehalt/shared';
   import LoadingState from '#lib/components/LoadingState.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';

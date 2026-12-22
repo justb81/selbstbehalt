@@ -8,7 +8,7 @@
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import { api } from '#lib/api/index.js';
-  import type { Contract } from '#lib/api/resources.js';
+  import type { Contract } from '@selbstbehalt/shared';
   import ContractCard from '#lib/components/ContractCard.svelte';
   import LoadingState from '#lib/components/LoadingState.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';

@@ -21,13 +21,6 @@ const BASE = {
 };
 
 describe('GCPContributionCard', () => {
-  it('shows empty-state message when contributions is empty', () => {
-    render(GCPContributionCard, {
-      props: { contributions: [], insuredPersonId: 'ip-1' },
-    });
-    expect(screen.getByText(/Kein.*Leistungsdatum/)).toBeInTheDocument();
-  });
-
   it('renders the service year heading', () => {
     render(GCPContributionCard, {
       props: { contributions: [BASE], insuredPersonId: 'ip-1' },

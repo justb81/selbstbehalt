@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Invoice, PaymentStatus } from '@selbstbehalt/shared';
 import { render, screen } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// The badge falls back to the settings store, which reads $app/env/public.
+vi.mock('$app/env/public', () => ({ PUBLIC_API_URL: undefined }));
 
 import PaymentDueBadge from './PaymentDueBadge.svelte';
 
@@ -105,6 +108,14 @@ describe('PaymentDueBadge', () => {
       ),
     });
     expect(screen.getByText('Zahlungstermin nach Zahlungsziel 15.06.2026')).toBeInTheDocument();
+  });
+
+  it('takes lead time and Zahlungsfrist from the settings when not overridden', () => {
+    // Defaults: 30 days Zahlungsfrist → due 13.06., inside the 7-day lead on 10.06.
+    render(PaymentDueBadge, {
+      props: { invoice: invoice({ invoice_date: '2026-05-14' }), asOf: ASOF },
+    });
+    expect(screen.getByText('Fällig in 3 Tagen')).toBeInTheDocument();
   });
 
   it('derives the Zahlungsziel from the invoice date when none is stored', () => {

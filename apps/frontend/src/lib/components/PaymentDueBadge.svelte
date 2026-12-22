@@ -4,30 +4,39 @@
   Fälligkeits-Badge für eine Rechnung (issue #288): markiert überfällige und bald
   fällige Zahlungen sowie Terminüberweisungen. Rendert nichts, solange nichts
   anzumerken ist (offen/bezahlt) oder die Hinweise deaktiviert sind — deshalb
-  gefahrlos in jede Statuszelle einsetzbar.
+  gefahrlos in jede Statuszelle einsetzbar. Vorlauf und Zahlungsfrist kommen aus
+  den Einstellungen; die gleichnamigen Props überschreiben sie.
 -->
 <script lang="ts">
   import { formatDate, type Invoice, type PaymentDueState } from '@selbstbehalt/shared';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { cn } from '@selbstbehalt/ui/utils';
+  import { resolvePaymentReminderLeadDays, settings } from '#lib/stores/settings.js';
   import { classifyInvoiceDue, type PaymentDueOptions } from '#lib/utils/payment-reminders.js';
 
   let {
     invoice,
-    leadDays,
-    termDays,
+    leadDays = undefined,
+    termDays = undefined,
     asOf = undefined,
   }: {
     invoice: Invoice;
     /** Reminder lead time in days, or `null` when Fälligkeits-Hinweise are off. */
-    leadDays: number | null;
+    leadDays?: number | null;
     /** Standard-Zahlungsfrist for invoices without a stored Zahlungsziel. */
-    termDays: number;
+    termDays?: number;
     /** Reference day; defaults to today. */
     asOf?: PaymentDueOptions['asOf'];
   } = $props();
 
-  const due = $derived(classifyInvoiceDue(invoice, { leadDays, termDays, asOf }));
+  const due = $derived(
+    classifyInvoiceDue(invoice, {
+      // `null` is a value of its own (hints off), so only `undefined` falls back.
+      leadDays: leadDays === undefined ? resolvePaymentReminderLeadDays($settings) : leadDays,
+      termDays: termDays ?? $settings.defaultPaymentTermDays,
+      asOf,
+    }),
+  );
 
   /** Amber = needs attention soon, destructive = already missed. */
   const ATTENTION =

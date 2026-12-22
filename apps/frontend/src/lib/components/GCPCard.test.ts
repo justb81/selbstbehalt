@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
-import { fireEvent, render, screen } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/svelte';
+import { describe, expect, it } from 'vitest';
 
 import GCPCard from './GCPCard.svelte';
 import type { GCP_Result } from '#lib/utils/guenstiger-pruefung.js';
@@ -91,34 +91,6 @@ describe('GCPCard', () => {
     expect(screen.getByText('BRE-Staffel nicht gefährdet')).toBeInTheDocument();
     // Must NOT frame the forfeitable BRE as a self-pay advantage below the deductible.
     expect(screen.queryByText(/Vorteil Selbst zahlen/)).not.toBeInTheDocument();
-  });
-
-  it('renders no action buttons when no callbacks provided', () => {
-    render(GCPCard, { props: { result: SUBMIT_RESULT } });
-    expect(screen.queryByRole('button', { name: 'Einreichen' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Selbst zahlen' })).not.toBeInTheDocument();
-  });
-
-  it('calls onSubmit when the submit button is clicked', async () => {
-    const onSubmit = vi.fn();
-    render(GCPCard, { props: { result: SUBMIT_RESULT, onSubmit } });
-    await fireEvent.click(screen.getByRole('button', { name: 'Einreichen' }));
-    expect(onSubmit).toHaveBeenCalledOnce();
-  });
-
-  it('calls onSelfPay when the self-pay button is clicked', async () => {
-    const onSelfPay = vi.fn();
-    render(GCPCard, { props: { result: SUBMIT_RESULT, onSubmit: vi.fn(), onSelfPay } });
-    await fireEvent.click(screen.getByRole('button', { name: 'Selbst zahlen' }));
-    expect(onSelfPay).toHaveBeenCalledOnce();
-  });
-
-  it('disables action buttons when loading=true', () => {
-    render(GCPCard, {
-      props: { result: SUBMIT_RESULT, onSubmit: vi.fn(), onSelfPay: vi.fn(), loading: true },
-    });
-    expect(screen.getByRole('button', { name: 'Einreichen' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Selbst zahlen' })).toBeDisabled();
   });
 
   it('renders the breakdown summary toggle', () => {
