@@ -23,6 +23,13 @@ Tailwind has to see the package's classes: every consuming app lists
 
 Components only _one_ app uses stay in that app's own `src/lib/components/ui/`
 (today: `apps/frontend`). Move a folder here the moment a second package needs it.
+When the CLI adds one there, it writes `@selbstbehalt/ui/utils.js` imports — change
+them to the package export `@selbstbehalt/ui/utils` — and tends to add unused
+dependencies (`@internationalized/date`) to the app's `package.json`.
+
+`Checkbox` and `Switch` render as `<button role="checkbox">` / `role="switch"`, which
+a `<label for>` does not give an accessible name: pass `aria-labelledby` pointing at
+the `Label`, else axe reports `aria-toggle-field-name`.
 
 ## Test stubs
 
@@ -45,4 +52,4 @@ Afterwards rewrite the generated `$lib/…` imports to relative paths
 can place files.
 
 The components stay under shadcn-svelte's upstream licence and carry no SPDX
-header of ours (`scripts/check-spdx-headers.mjs` excludes `**/components/ui/**`).
+header of ours ([License headers](../../CONTRIBUTING.md#license-headers)).

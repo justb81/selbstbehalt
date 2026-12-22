@@ -33,27 +33,27 @@ Please include:
 
 ## Automated security tooling
 
-Several automated checks guard the codebase and its supply chain. They run on
-every pull request and push to `main`, plus a weekly schedule:
-
-- **CodeQL** static analysis for JavaScript/TypeScript
-  ([`.github/workflows/codeql.yml`](.github/workflows/codeql.yml)) — findings
-  surface under **Security → Code scanning**.
-- **Dependency audit** (`pnpm audit`, production deps) — fails on any
-  high/critical advisory.
-- **License compliance** — production dependencies must use an OSI-compatible
-  license ([`scripts/check-licenses.mjs`](scripts/check-licenses.mjs)).
-- **SBOM** — a CycloneDX software bill of materials is produced per build and
-  retained as a downloadable artifact.
-- **Dependabot** ([`.github/dependabot.yml`](.github/dependabot.yml)) — grouped,
-  cooldown-gated updates for npm packages, GitHub Actions and container base
-  images (tags only — image contents are not scanned).
-- **Workflow hardening** — every action is pinned to a full commit SHA (with the
-  version as a trailing comment), so a re-pointed upstream tag cannot inject
-  code into a run; every workflow declares a minimal `permissions:` block.
-
-These workflows live in [`.github/workflows/`](.github/workflows/) and are
-documented in the [README](README.md#security--supply-chain-automation).
+- **CodeQL** static analysis for JavaScript/TypeScript, `security-and-quality`
+  query suite ([`codeql.yml`](.github/workflows/codeql.yml)) — on pushes to `main`
+  and pull requests (docs-only changes are skipped) and weekly. Findings appear
+  under **Security → Code scanning**.
+- **[`security.yml`](.github/workflows/security.yml)**, one job, on changes to
+  manifests, lockfile or the license script, and weekly:
+  - `pnpm audit --prod --audit-level high` fails on any high/critical advisory in
+    a production dependency.
+  - [`scripts/check-licenses.mjs`](scripts/check-licenses.mjs) enforces an
+    OSI-compatible license allowlist over production dependencies
+    (`pnpm licenses:check`, [`docs/architecture.md`](docs/architecture.md) §11).
+  - A [CycloneDX](https://cyclonedx.org/) SBOM is uploaded as the
+    `sbom-cyclonedx` artifact.
+- **Dependabot** ([`dependabot.yml`](.github/dependabot.yml)) — grouped,
+  [cooldown-gated](README.md#dependency-hygiene-supply-chain-cooldown) updates for
+  npm packages, GitHub Actions and container base images (tags only — image
+  contents are not scanned).
+- **Workflow hardening** — every action is pinned to a full commit SHA with the
+  version as a trailing comment (Dependabot keeps the pins current), so a
+  re-pointed upstream tag cannot inject code; every workflow declares a minimal
+  `permissions:` block.
 
 **Secret scanning** and **push protection** are expected to be enabled for the
 repository (**Settings → Code security**) so that credentials cannot be committed
@@ -64,27 +64,17 @@ or pushed.
 Before exposing an instance beyond your own machine, work through
 [`docs/hardening.md`](docs/hardening.md) for the details behind each item:
 
-- [ ] **HTTPS reverse proxy with HTTP Basic Auth** in front of the app — see
-      [`deploy/reverse-proxy/traefik/`](deploy/reverse-proxy/traefik/),
-      [`deploy/reverse-proxy/nginx/`](deploy/reverse-proxy/nginx/) or
-      [`deploy/reverse-proxy/caddy/`](deploy/reverse-proxy/caddy/). Never run a
-      deployment reachable outside your own machine over plain HTTP, even on a
-      LAN — use a self-signed certificate there instead.
-- [ ] **CSP/security headers are intact.** Both services set their own
-      (`apps/frontend/security-headers.conf`, `apps/backend/src/app.ts`) — no
-      action needed unless you've modified either file, in which case rerun
-      `pnpm --filter @selbstbehalt/frontend test:e2e` (covers
-      `e2e/csp.spec.ts`) and re-check for `securitypolicyviolation` console
-      messages in the browser.
-- [ ] **`PKV_API_KEY`** is set if — and only if — the backend is reachable on
-      its own origin (a separate-origin/VPN deployment); leave it empty for
-      the default single-origin setup, where the reverse proxy's Basic Auth
-      already covers the API. See "External access" in
-      [`docs/hardening.md`](docs/hardening.md).
-- [ ] **`CORS_ORIGINS`** is a specific origin list, not `*`, whenever
-      `PKV_API_KEY` is set. It doubles as the CSRF write allow-list, so a
-      separate-origin deployment _must_ name the frontend's origin here —
-      with `*` every cross-site write is rejected (403).
+- [ ] **HTTPS reverse proxy with HTTP Basic Auth** in front of the app, never
+      plain HTTP — see
+      [Reverse proxy](docs/hardening.md#reverse-proxy-https--http-basic-auth).
+- [ ] **CSP/security headers are intact.** Nothing to do unless you modified
+      [them](docs/hardening.md#content-security-policy--security-headers); then
+      rerun `pnpm --filter @selbstbehalt/frontend test:e2e` (covers
+      `e2e/csp.spec.ts`) and check the browser console for
+      `securitypolicyviolation` messages.
+- [ ] **`PKV_API_KEY`** and **`CORS_ORIGINS`** are set if — and only if — the
+      backend is reachable on its own origin, see
+      [External access](docs/hardening.md#external-access-x-api-key-vpn--tailscale).
 - [ ] **`MCP_ENABLED`** stays off unless an agent needs it. With it on, use a
       random `MCP_API_KEY`; if `/api/mcp` is exempted from Basic Auth, that key
       is the only protection. See
@@ -94,8 +84,7 @@ Before exposing an instance beyond your own machine, work through
       unencrypted SQLite; protect exported copies with disk/volume encryption
       or an encrypted backup destination.
 - [ ] **Secret scanning and push protection** are enabled on the repository
-      (**Settings → Code security**) — see
-      [Security & supply-chain automation](README.md#security--supply-chain-automation).
+      (**Settings → Code security**).
 
 ## Scope
 

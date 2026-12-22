@@ -49,17 +49,8 @@ them manually before merging if your branch protection requires green CI.
 
 ## Using a release
 
-Pre-built images require no local build toolchain:
-
-```bash
-cp .env.example .env
-SELBSTBEHALT_VERSION=1.2.3 docker compose -f docker-compose.release.yml up -d
-```
-
-Leave `SELBSTBEHALT_VERSION` unset to track `latest`. See
-[`docker-compose.release.yml`](../docker-compose.release.yml) for the full
-option/volume reference (identical to `docker-compose.yml`, just pulling
-instead of building).
+Pre-built images need no build toolchain: see the
+[self-hosting quickstart](self-hosting.md#quickstart).
 
 ## Dry-running a release
 

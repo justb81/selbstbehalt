@@ -386,7 +386,9 @@
             file-Zweig `value`, und ein Datei-Input lässt sich programmatisch nur
             auf "" setzen — Svelte wirft beim Zurückschreiben. Bedient wird es
             ohnehin über den Button, es bleibt nur als sr-only-Fallback im
-            Fokus-/A11y-Baum.
+            Fokus-/A11y-Baum. sr-only gehört bei einer Komponente mit eigenem w-full
+            auf ein umschließendes Element: twMerge behält beide Klassen und die
+            CSS-Reihenfolge entscheidet (e2e/responsive.spec.ts fängt den Overflow).
           -->
           <input
             bind:this={fileInput}

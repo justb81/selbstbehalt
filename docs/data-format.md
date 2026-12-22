@@ -34,7 +34,7 @@ Kanonische Definitionen:
    Original-Gesetzeswortlaut (`sourceText`); jede Tabelle trägt ihre Provenienz
    (`source`). Re-Generierung erzeugt nachvollziehbare Diffs.
 4. **Keine Rückwärtskompatibilität nötig.** Die Tabellen werden ausschließlich
-   reproduzierbar erzeugt (siehe CLAUDE.md). Bei Formatänderungen wird die
+   reproduzierbar erzeugt (siehe `docs/architecture.md` §2.2). Bei Formatänderungen wird die
    `schema`-Version erhöht und alles neu generiert.
 
 ## 2. Struktur der drei Quellen (Befund aus `data/input/`)
@@ -200,31 +200,18 @@ Nummern:
 
 #### 5.2.1 `excludes` vs. `mutualExclusion` — bewusst zwei Formen
 
-Beide drücken **dieselbe** Tatsache aus: „diese Nummern dürfen nicht zusammen
-abgerechnet werden", und diese Unverträglichkeit ist **immer symmetrisch**.
-Der Unterschied ist rein die **Form** der Beziehung, die jede kompakt abbildet:
+Beide drücken dieselbe, immer symmetrische Unverträglichkeit aus („diese Nummern
+dürfen nicht zusammen abgerechnet werden") in verschiedener Form:
 
-- **`excludes` = Stern.** Eine Nummer gegen eine Liste. Sagt **nichts** darüber
-  aus, ob die gelisteten Nummern untereinander kollidieren. Beispiel: „Nr. 4 ist
-  neben 30, 34, 801 … nicht berechnungsfähig" — verboten sind 4↔30, 4↔34, 4↔801;
-  30↔34 bleibt erlaubt.
-- **`mutualExclusion` = Clique.** Ein ganzer Block, in dem **jede** Nummer mit
-  **jeder** anderen kollidiert. Beispiel: „Nummern 271 bis 276 nicht
-  nebeneinander" — alle Paare innerhalb 271…276 sind verboten.
+- **`excludes` = Stern.** Eine Nummer gegen eine Liste; über die gelisteten Nummern
+  untereinander sagt sie nichts. „Nr. 4 ist neben 30, 34, 801 … nicht
+  berechnungsfähig" verbietet 4↔30, 4↔34 und 4↔801, 30↔34 bleibt erlaubt.
+- **`mutualExclusion` = Clique.** Ein Block, in dem jede Nummer mit jeder anderen
+  kollidiert („Nummern 271 bis 276 nicht nebeneinander"), als **eine** Regel mit
+  einer `id` und einem `sourceText`.
 
-Beide Formen kommen real in den Quelldaten vor und sind **nicht ineinander
-überführbar**, ohne Information zu verlieren oder zu erfinden: Eine Clique ließe
-sich zwar als `excludes` an jedem Mitglied schreiben (redundant), ein Stern aber
-**nicht** zu einer Clique zusammenfassen (das erfände das Verbot 30↔34).
-
-**Warum beide behalten** (statt alles auf `excludes`-Paare zu reduzieren):
-Ein `mutualExclusion`-Eintrag ist **ein** Gesetzessatz mit **einem** `id` und
-**einem** `sourceText`. Diese Klammer bleibt erhalten, damit die spätere Prüfung
-**genau diese eine Regel als „angewendet" ausweisen** kann (z. B. „Regel
-`excl-271-276`: Nummern 271–276 nicht nebeneinander → angewendet auf 271, 274"),
-statt einer anonymen Menge von Paaren. Würde man die Gruppe in per-Eintrag-Paare
-auflösen, ginge sowohl diese Nachvollziehbarkeit als auch die einfache,
-einmalige Pflege verloren.
+Warum beide Formen erhalten bleiben, steht in
+[ADR-0004](./adr/0004-excludes-und-mutualexclusion.md).
 
 **Konsequenz für den Parser** (§6): `excludes` ist symmetrisch zu behandeln —
 ein `(4, 30)`-Konflikt ist ein Verstoß, egal ob die Kante an 4 oder an 30
@@ -319,4 +306,4 @@ Hinweis: Der Default-`GITHUB_TOKEN` löst auf dem erzeugten PR **keine** CI aus
 2. `pnpm fees:build` → erzeugt die JSON-Tabellen neu.
 3. `pnpm fees:validate` (lokal == CI).
 4. **Diff prüfen** und committen. Die Tabellen werden ausschließlich vom
-   Maintainer gepflegt (siehe CLAUDE.md / #7).
+   Maintainer gepflegt (siehe `docs/architecture.md` §2.2 und #7).

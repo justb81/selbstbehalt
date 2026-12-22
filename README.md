@@ -79,14 +79,14 @@ follows from each — in [`docs/architecture.md`](docs/architecture.md) §2.2 an
 
 A pnpm monorepo with seven workspaces:
 
-- **`apps/frontend/`** — SvelteKit (Svelte 5, TypeScript) Progressive Web App. Installable on Android/desktop, offline-capable.
-- **`apps/backend/`** — Hono (TypeScript) REST API on port 8080, backed by SQLite via Drizzle ORM.
-- **`apps/goae-waechter/`** — the standalone, backend-free GOÄ-Wächter demo (see [Live demo](#live-demo)).
-- **`packages/medic-invoice-check/`** — the shared scan-and-check engine: on-device OCR in a Web Worker via `ppu-paddle-ocr` (PP-OCRv6 on ONNX Runtime, WebGPU + WASM fallback), and the scan/review UI.
-- **`packages/ui/`** — the shadcn-svelte primitives shared by the two apps and the check engine, plus the `cn()` class helper.
-- **`packages/fee-rules/`** — GOÄ/GOZ/GOT tables, invoice parser and rule
+- [**`apps/frontend/`**](apps/frontend/) — SvelteKit (Svelte 5, TypeScript) Progressive Web App. Installable on Android/desktop, offline-capable.
+- [**`apps/backend/`**](apps/backend/) — Hono (TypeScript) REST API on port 8080, backed by SQLite via Drizzle ORM.
+- [**`apps/goae-waechter/`**](apps/goae-waechter/) — the standalone, backend-free GOÄ-Wächter demo (see [Live demo](#live-demo)).
+- [**`packages/medic-invoice-check/`**](packages/medic-invoice-check/) — the shared scan-and-check engine: on-device OCR in a Web Worker via `ppu-paddle-ocr` (PP-OCRv6 on ONNX Runtime, WebGPU + WASM fallback), and the scan/review UI.
+- [**`packages/ui/`**](packages/ui/) — the shadcn-svelte primitives shared by the two apps and the check engine, plus the `cn()` class helper.
+- [**`packages/fee-rules/`**](packages/fee-rules/) — GOÄ/GOZ/GOT tables, invoice parser and rule
   validation, shared by the check engine and the backend.
-- **`packages/shared/`** — Zod schemas, types and domain helpers used by all of the above.
+- [**`packages/shared/`**](packages/shared/) — Zod schemas, types and domain helpers used by all of the above.
 
 Deployed via Docker Compose, intended for a home network (Proxmox LXC / NAS) with optional VPN access.
 
@@ -100,7 +100,7 @@ See [`docs/architecture.md`](docs/architecture.md) — the architecture document
 
 ## Getting started (development)
 
-Prerequisites: **Node.js 24 LTS** (see [`.nvmrc`](.nvmrc)) and **pnpm 10+**. With [Corepack](https://nodejs.org/api/corepack.html) enabled (`corepack enable`), the pinned pnpm version is used automatically.
+Prerequisites: **Node.js 24 LTS** (see [`.nvmrc`](.nvmrc)) and **pnpm 11** (pinned via `packageManager`; with [Corepack](https://nodejs.org/api/corepack.html) enabled — `corepack enable` — that version is used automatically).
 
 ```bash
 pnpm install        # install all workspace dependencies
@@ -113,18 +113,7 @@ pnpm test           # run unit/component tests (test:coverage for coverage)
 pnpm test:e2e       # run Playwright end-to-end tests (frontend, then GOÄ-Wächter)
 ```
 
-The repository is a [pnpm workspace](https://pnpm.io/workspaces) monorepo — see
-[Architecture](#architecture) for what each workspace holds:
-
-- [`apps/frontend/`](apps/frontend/) — SvelteKit (Svelte 5, TypeScript) PWA
-- [`apps/backend/`](apps/backend/) — Hono REST API + SQLite
-- [`apps/goae-waechter/`](apps/goae-waechter/) — standalone GOÄ-Wächter demo PWA
-- [`packages/medic-invoice-check/`](packages/medic-invoice-check/) — OCR + GOÄ/GOZ/GOT check engine
-- [`packages/ui/`](packages/ui/) — shared shadcn-svelte primitives + `cn()`
-- [`packages/fee-rules/`](packages/fee-rules/) — fee tables and rule validation
-- [`packages/shared/`](packages/shared/) — Zod schemas, types, domain helpers
-
-Tooling is shared from the repo root to stay DRY: a single [`tsconfig.base.json`](tsconfig.base.json) (strict mode), one flat [`eslint.config.js`](eslint.config.js), and one [`.prettierrc.json`](.prettierrc.json). Each package extends/runs these. Unit and component tests use [Vitest](https://vitest.dev/) (with `@testing-library/svelte`); E2E uses [Playwright](https://playwright.dev/). Coverage is enforced via v8 thresholds — the domain-critical helpers under `apps/frontend/src/lib/utils/` (GOÄ parser, Günstigerprüfung) carry a stricter ≥90% bar.
+Tooling is shared from the repo root to stay DRY: a single [`tsconfig.base.json`](tsconfig.base.json) (strict mode), one flat [`eslint.config.js`](eslint.config.js), and one [`.prettierrc.json`](.prettierrc.json). Each package extends/runs these. Unit and component tests use [Vitest](https://vitest.dev/) (with `@testing-library/svelte`); E2E uses [Playwright](https://playwright.dev/). Coverage is enforced via v8 thresholds — the domain-critical code, `apps/frontend/src/lib/utils/` (Günstigerprüfung) and `packages/fee-rules/` (GOÄ parser), carries a stricter ≥90% bar.
 
 #### E2E profiles
 
@@ -141,146 +130,51 @@ Tooling is shared from the repo root to stay DRY: a single [`tsconfig.base.json`
 - **pre-commit** — runs [lint-staged](https://github.com/lint-staged/lint-staged): ESLint `--fix` + Prettier on staged files.
 - **commit-msg** — runs [commitlint](https://commitlint.js.org/) against the [Conventional Commits](https://www.conventionalcommits.org/) convention (e.g. `feat:`, `fix:`, `chore:`).
 
-### Continuous integration & branch protection
+### Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push to `main` and every pull request, with a per-ref concurrency group that cancels superseded runs. It executes lint → format check → typecheck → test (with coverage) → build (matrixed over the active Node LTS), plus a separate Playwright E2E job that uploads its report on failure.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push to `main` and every pull request (docs- and asset-only changes are skipped), with a per-ref concurrency group that cancels superseded runs. It executes lint → format check → typecheck → test (with coverage) → build (matrixed over the active Node LTS), plus a separate Playwright E2E job that uploads its report on failure.
 
-`main` should be protected so these checks are **required** before merge. In **Settings → Branches → Branch protection rules** for `main`, enable _Require status checks to pass before merging_ and select **`Lint · Typecheck · Test · Build`** and **`E2E (Playwright)`**.
+Merge a code change only when both jobs, **`Lint · Typecheck · Test · Build`** and **`E2E (Playwright)`**, are green. Docs-only changes need no CI run. Do not mark the two jobs as _required status checks_ on GitHub: they never start for a docs-only pull request, which would then wait for them forever.
 
 ### Dependency hygiene (supply-chain cooldown)
 
 To avoid pulling in freshly published — and potentially compromised — releases, a **7-day cooldown** applies everywhere: [Dependabot](.github/dependabot.yml) (`cooldown.default-days: 7`) and pnpm itself ([`minimumReleaseAge: 10080`](pnpm-workspace.yaml) minutes). A package version must be at least 7 days old before it is adopted by an update or a manual `pnpm add`/`pnpm update`.
 
-The cooldown is also enforced **against the committed lockfile**: pnpm 11 verifies every `pnpm-lock.yaml` entry on install, `--frozen-lockfile` included, so a lockfile carrying a too-young version fails CI with `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`. Dependabot regenerates the lockfile with its own resolver, which does not apply `minimumReleaseAge`, so its PRs can drift unrelated transitive dependencies to versions the policy rejects — even when the bump itself is old enough. The fix is to redo that bump locally (`pnpm install --lockfile-only`, where pnpm applies the cooldown during resolution) rather than to relax the policy; see the note in [`CLAUDE.md`](CLAUDE.md).
+The cooldown is also enforced **against the committed lockfile**: pnpm 11 verifies every `pnpm-lock.yaml` entry on install, `--frozen-lockfile` included, so a lockfile carrying a too-young version fails CI with `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`. Dependabot regenerates the lockfile with its own resolver, which does not apply `minimumReleaseAge`, so its PRs can drift unrelated transitive dependencies to versions the policy rejects — even when the bump itself is old enough. Every job that installs dependencies then fails at once: CI, E2E and the security job (audit, license check, SBOM). The fix is to redo that bump locally rather than to relax the policy: edit the manifest, run `pnpm install --lockfile-only` (pnpm applies the cooldown during resolution, so it cannot pick a too-young version) and check that `git diff pnpm-lock.yaml` touches only the intended package. Do not run the error message's suggested `pnpm clean --lockfile` (it churns hundreds of entries) and do not extend `minimumReleaseAgeExclude`, which is for deliberate exceptions only. A local `pnpm install --frozen-lockfile` that passes will pass in CI too, because the later CI run has the later cutoff.
 
 ### Security & supply-chain automation
 
-Because the app handles Art. 9 DSGVO health data and forbids runtime third-party
-dependencies, vulnerabilities and license/supply-chain risks are caught
-automatically. Two workflows run on every push to `main` and every pull request
-(plus a weekly schedule):
-
-- [`codeql.yml`](.github/workflows/codeql.yml) — GitHub **CodeQL** static analysis
-  for JavaScript/TypeScript (`security-and-quality` query suite); results appear
-  under the repository's **Security → Code scanning** tab.
-- [`security.yml`](.github/workflows/security.yml) — one job, three checks:
-  - **Dependency audit** — `pnpm audit --prod --audit-level high` fails the build
-    on any high/critical advisory in a production dependency (`pnpm audit` locally).
-  - **License compliance** — [`scripts/check-licenses.mjs`](scripts/check-licenses.mjs)
-    enforces an OSI-compatible allowlist over all production dependencies
-    (`pnpm licenses:check` locally); see [`docs/architecture.md`](docs/architecture.md) §11.
-  - **SBOM** — a [CycloneDX](https://cyclonedx.org/) SBOM (`sbom.cdx.json`) is
-    generated per build and uploaded as the `sbom-cyclonedx` artifact.
-
-[Dependabot](.github/dependabot.yml) keeps npm packages, GitHub Actions and
-container base images (Dockerfiles, reverse-proxy compose files) patched with
-grouped, cooldown-gated PRs (see above). It only bumps image tags — what an image
-contains (apt packages, embedded binaries) needs an image scanner. Every action is pinned to a
-full commit SHA with its version as a trailing comment — a re-pointed upstream
-tag can therefore not change what a workflow runs, and Dependabot keeps the pins
-current. Each workflow also declares the minimal `permissions:` it needs
-(`contents: read` unless it has to write).
-
-**GitHub-side settings** (enable once, in **Settings → Code security**):
-**Secret scanning** and **Push protection** should be on so credentials cannot be
-committed or pushed. Report vulnerabilities via [`SECURITY.md`](SECURITY.md).
-
-The privacy-by-design and DSGVO review — the documented proof that invoice images
-never leave the device, that nothing third-party loads at runtime, and that
-erasure/portability work for every entity, plus the threat model and Art.-9
-processing overview — lives in
-[`docs/privacy-threat-model.md`](docs/privacy-threat-model.md).
+CodeQL, a dependency audit, a license check, an SBOM, Dependabot and pinned
+GitHub Actions guard the code and its supply chain; [`SECURITY.md`](SECURITY.md#automated-security-tooling)
+describes them and how to report a vulnerability. The privacy review and threat
+model are in [`docs/privacy-threat-model.md`](docs/privacy-threat-model.md).
 
 ### License headers
 
-Apache-2.0 keeps the copyright notice _out_ of the license text — § 4(c) obliges
-redistributors to preserve the notices found in the original, and the appendix of
-[`LICENSE`](LICENSE) is only a template for file headers. Every first-party file
-therefore states both halves itself, as adjacent [SPDX](https://spdx.dev/)
-short-form lines at the top (the full license text lives in [`LICENSE`](LICENSE)):
+Every first-party file opens with two [SPDX](https://spdx.dev/) lines, checked in CI:
 
 ```ts
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
 ```
 
-Use the comment syntax of the respective language (`#` for YAML/shell, `<!-- -->`
-for HTML/Svelte markup, `/* */` for CSS, etc.). Where a file must open with
-something else — a shebang, a `# syntax=` directive, a doctype, a
-`/// <reference>` block — the header follows directly below it.
-
-[`scripts/check-spdx-headers.mjs`](scripts/check-spdx-headers.mjs) enforces the
-pair in CI ([`headers.yml`](.github/workflows/headers.yml)); run `pnpm
-headers:check` locally, or `pnpm headers:check --fix` to insert what is missing.
-Deliberately out of scope are vendored third-party code (see
-[Third-party components](#third-party-components)) and generated artifacts
-(Drizzle migrations, `CHANGELOG.md`, the lockfile), each listed with its reason
-in the script's `EXCLUDES`. File types the script does not map are not checked at
-all: the official fee-schedule XML under [`data/input/`](data/input/) (amtliche
-Werke, § 5 UrhG) and formats that cannot carry a comment (JSON, including the
-generated fee-schedule tables, and images). Claiming
-copyright over any of those would be a false assertion, so full
-[REUSE](https://reuse.software/) conformance — which would need a `REUSE.toml`
-for the JSON and binary files — is not a goal.
+The rule and its exceptions: [`CONTRIBUTING.md`](CONTRIBUTING.md#license-headers).
 
 ## Running with Docker (self-hosting)
 
-The stack ships as two lean, non-root container images orchestrated by
-[`docker-compose.yml`](docker-compose.yml) — a Hono/SQLite backend and an
-nginx-served static PWA — sized for a home network (Proxmox LXC / NAS /
-Coolify / Portainer). Prerequisite: Docker with the Compose v2 plugin.
+With Docker and the Compose v2 plugin:
 
 ```bash
-cp .env.example .env          # then edit .env for your host (see below)
-docker compose up -d --build  # build images and start both services
+cp .env.example .env          # then edit .env for your host
+docker compose up -d --build
 ```
 
-Prefer not to build locally? Every [release](https://github.com/justb81/selbstbehalt/releases)
-publishes multi-arch (amd64/arm64) images to GHCR — use
-[`docker-compose.release.yml`](docker-compose.release.yml) instead:
-
-```bash
-cp .env.example .env
-SELBSTBEHALT_VERSION=1.2.3 docker compose -f docker-compose.release.yml up -d
-```
-
-- The services **do not publish host ports**. They are meant to sit behind a
-  reverse proxy (e.g. Coolify/Traefik), which routes to them over the Docker
-  network; the internal ports are documented via `expose` (frontend `3000`,
-  backend `8080`). In the default **single-origin** setup you only route the
-  reverse proxy to the **frontend** — its nginx proxies `/api` to the backend
-  over the Docker network, so the browser only ever talks to one origin and the
-  proxy's Basic Auth covers the API too (no CORS, no separate backend route).
-  Add a `ports:` mapping locally if you want to reach a service directly.
-- SQLite and any saved invoice files live in bind-mounted volumes
-  (`./data/db`, `./data/files`), so data survives `docker compose restart`,
-  `down`/`up`, and image rebuilds. The backend entrypoint repairs the
-  ownership of these directories on startup (they are created root-owned by
-  the Docker daemon) and then runs the server as the unprivileged `node`
-  user, so no manual `chown` is needed.
-- Leave **`PUBLIC_API_URL`** empty for the single-origin setup above. Set it
-  only to point the browser at a **separate** backend origin (e.g.
-  `https://api.example.com`); it is baked into the frontend bundle at build
-  time, so re-run `docker compose build frontend` after changing it (or override
-  it at runtime in the app's settings). A separate origin also requires
-  `PKV_API_KEY` (the SPA does not send Basic Auth cross-origin) and
-  `CORS_ORIGINS`.
-- Set **`PKV_API_KEY`** to require an `X-API-Key` header (for external/VPN
-  access, or a separate backend origin); leave it empty when relying on the
-  reverse proxy's auth in the single-origin setup.
-
-The backend exposes an unauthenticated `/api/health` endpoint that drives the
-container healthcheck; the frontend only starts once the backend reports
-healthy (`depends_on: service_healthy`). For HTTPS + HTTP Basic Auth in front
-of the app, the CSP/security headers already baked into both services, and
-when you actually need `PKV_API_KEY`, see [`docs/hardening.md`](docs/hardening.md)
-and the checklist in [`SECURITY.md`](SECURITY.md#hardening-checklist).
-
-**[`docs/self-hosting.md`](docs/self-hosting.md)** is the full guide: Proxmox
-LXC/NAS deployment notes, the complete `.env` reference, VPN/Tailscale remote
-access, backup/restore (including the `/api/export/db` + `/api/import/db`
-endpoints), updating, and a troubleshooting/FAQ section (OCR/WebGPU, the
-handwriting limitation, camera/HTTPS requirements).
+The containers publish no host ports and belong behind an HTTPS reverse proxy.
+**[`docs/self-hosting.md`](docs/self-hosting.md)** is the full guide: pre-built
+release images, the `.env` reference, reverse proxy and remote access,
+backup/restore, updating and troubleshooting. For the security side see
+[`docs/hardening.md`](docs/hardening.md) and the checklist in
+[`SECURITY.md`](SECURITY.md#hardening-checklist).
 
 ## Releases
 

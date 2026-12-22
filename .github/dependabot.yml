@@ -15,7 +15,7 @@ updates:
     # updates, and the transitive packages dragged along when the lockfile is
     # rebuilt, are not covered by it. Those still land too young and fail CI's
     # `minimumReleaseAge` check; redo such a bump locally instead of widening
-    # any policy (see CLAUDE.md, "Working notes").
+    # any policy (see CLAUDE.md, "Gotchas").
     cooldown:
       default-days: 7
     # At most three npm PRs a week: every minor/patch bump together, every major
