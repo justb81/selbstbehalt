@@ -48,7 +48,7 @@ function errorMessage(err: unknown): string {
  * worker stays alive and the client's pending request settles.
  */
 export function createOcrWorkerCore(deps: OcrWorkerCoreDeps) {
-  const detect = deps.detectBackend ?? defaultDetectBackend;
+  const detectBackend = deps.detectBackend ?? defaultDetectBackend;
   let engine: OcrEngine | null = null;
 
   const fail = (id: number, code: OcrErrorCode, err: unknown): void => {
@@ -66,7 +66,7 @@ export function createOcrWorkerCore(deps: OcrWorkerCoreDeps) {
         await engine.dispose();
         engine = null;
       }
-      const backend = await detect(request.preferredBackend);
+      const backend = await detectBackend(request.preferredBackend);
       const config: OcrEngineConfig = { ...DEFAULT_ENGINE_CONFIG, ...request.config };
       const created = await deps.createEngine(backend, config);
       await created.init(reportProgress(id));
@@ -91,25 +91,6 @@ export function createOcrWorkerCore(deps: OcrWorkerCoreDeps) {
       deps.post({ type: 'result', id, results });
     } catch (err) {
       fail(id, 'recognize_failed', err);
-    }
-  }
-
-  async function handleDetect(id: number, request: Extract<OcrWorkerRequest, { type: 'detect' }>) {
-    if (!engine) {
-      fail(id, 'not_initialized', 'OCR engine not initialised — send an init message first.');
-      return;
-    }
-    if (typeof engine.detect !== 'function') {
-      // `detect` is optional on the engine seam, so an engine without it is a
-      // distinct, actionable outcome rather than a generic failure.
-      fail(id, 'detect_unsupported', 'This OCR engine does not support detection-only runs.');
-      return;
-    }
-    try {
-      const boxes = await engine.detect(request.image);
-      deps.post({ type: 'detected', id, boxes });
-    } catch (err) {
-      fail(id, 'detect_failed', err);
     }
   }
 
@@ -139,9 +120,6 @@ export function createOcrWorkerCore(deps: OcrWorkerCoreDeps) {
           return;
         case 'recognize':
           await handleRecognize(message.id, message);
-          return;
-        case 'detect':
-          await handleDetect(message.id, message);
           return;
         case 'dispose':
           await handleDispose(message.id);

@@ -5,7 +5,7 @@
  *
  * Wraps the worker behind a promise-based API: `init` resolves with the chosen
  * backend, `recognize` resolves with the recognised lines, and progress is
- * surfaced per call or globally. Requests are correlated by id so several can be
+ * surfaced per call. Requests are correlated by id so several can be
  * in flight, and the worker lifecycle (creation, error propagation, teardown) is
  * managed here so callers never touch `postMessage` directly.
  *
@@ -14,7 +14,6 @@
  */
 import type {
   OcrBackend,
-  OcrBoundingBox,
   OcrEngineConfig,
   OcrProgress,
   OcrResult,
@@ -36,8 +35,6 @@ export interface OcrWorkerLike {
 export interface OcrClientOptions {
   /** Factory for the underlying worker; defaults to the real module worker. */
   createWorker?: () => OcrWorkerLike;
-  /** Global progress sink, in addition to any per-call handler. */
-  onProgress?: (progress: OcrProgress) => void;
 }
 
 export interface OcrInitOptions {
@@ -63,13 +60,11 @@ function defaultCreateWorker(): OcrWorkerLike {
 export class OcrClient {
   #worker: OcrWorkerLike | null = null;
   #createWorker: () => OcrWorkerLike;
-  #onProgress?: (progress: OcrProgress) => void;
   #pending = new Map<number, Pending>();
   #nextId = 1;
 
   constructor(options: OcrClientOptions = {}) {
     this.#createWorker = options.createWorker ?? defaultCreateWorker;
-    this.#onProgress = options.onProgress;
   }
 
   #ensureWorker(): OcrWorkerLike {
@@ -86,7 +81,6 @@ export class OcrClient {
   #onMessage(message: OcrWorkerResponse): void {
     if (message.type === 'progress') {
       this.#pending.get(message.id)?.onProgress?.(message.progress);
-      this.#onProgress?.(message.progress);
       return;
     }
     const pending = this.#pending.get(message.id);
@@ -98,9 +92,6 @@ export class OcrClient {
         return;
       case 'result':
         pending.resolve(message.results);
-        return;
-      case 'detected':
-        pending.resolve(message.boxes);
         return;
       case 'disposed':
         pending.resolve(undefined);
@@ -154,21 +145,6 @@ export class OcrClient {
       (id) => ({ message: { type: 'recognize', id, image }, transfer: [image.data.buffer] }),
       onProgress,
     );
-  }
-
-  /**
-   * Locates text regions without reading them (detection model only). Same
-   * zero-copy transfer caveat as {@link recognize}: the passed {@link ImageData}
-   * must not be reused afterwards.
-   *
-   * Rejects with `detect_unsupported` when the engine offers no detection-only
-   * path.
-   */
-  detect(image: ImageData): Promise<OcrBoundingBox[]> {
-    return this.#request<OcrBoundingBox[]>((id) => ({
-      message: { type: 'detect', id, image },
-      transfer: [image.data.buffer],
-    }));
   }
 
   /** Releases the model in the worker while keeping the worker alive. */

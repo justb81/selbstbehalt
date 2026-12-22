@@ -12,10 +12,7 @@
  * ever happens here (docs/architecture.md §2.2, §8.1). Canvas/codec/PDF dependencies are
  * injectable, keeping the control flow unit-testable without a real DOM.
  */
-import {
-  extractOrRenderAllPdfPages as defaultExtractOrRenderAllPdfPages,
-  renderPdfPage as defaultRenderPdfPage,
-} from './pdf';
+import { extractOrRenderAllPdfPages as defaultExtractOrRenderAllPdfPages } from './pdf';
 import { pickSharpestFrame } from './quality';
 import type { ScanPage } from './types';
 
@@ -49,8 +46,6 @@ export interface CaptureDeps {
   ) => Promise<ImageData> | ImageData;
   /** Decodes an image blob (defaults to `createImageBitmap`). */
   decode?: (blob: Blob) => Promise<ImageBitmap>;
-  /** Renders a single PDF page to {@link ImageData} (defaults to {@link renderPdfPage}). */
-  renderPdfPage?: (file: Blob, pageNumber: number) => Promise<ImageData>;
   /**
    * Reads every PDF page, preferring each page's text layer and falling back
    * to rasterisation per page (defaults to {@link extractOrRenderAllPdfPages}).
@@ -273,9 +268,7 @@ export async function capturePhoto(
  * carries its text-layer lines when usable and only falls back to a
  * rasterised image per page otherwise (issue #278 — see
  * {@link extractOrRenderAllPdfPages}); a plain image file produces a single
- * `{ kind: 'image' }` entry. This is the multi-page counterpart of
- * {@link fileToImageData} — prefer it when the full document must be scanned
- * (e.g. a two-page invoice).
+ * `{ kind: 'image' }` entry.
  */
 export async function fileToAllPages(file: File, deps: CaptureDeps = {}): Promise<ScanPage[]> {
   const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
@@ -283,7 +276,7 @@ export async function fileToAllPages(file: File, deps: CaptureDeps = {}): Promis
     const extractOrRenderAll = deps.extractOrRenderAllPdfPages ?? defaultExtractOrRenderAllPdfPages;
     return extractOrRenderAll(file);
   }
-  return [{ kind: 'image', image: await fileToImageData(file, {}, deps) }];
+  return [{ kind: 'image', image: await fileToImageData(file, deps) }];
 }
 
 /**
@@ -330,20 +323,11 @@ export function sortFilesByName(files: readonly File[]): File[] {
 }
 
 /**
- * Loads a user-selected file into {@link ImageData}: PDFs are rendered (first
- * page by default), images are decoded and rasterised. Unknown types and decode
- * failures surface as {@link CaptureError}s.
+ * Loads a user-selected image file into {@link ImageData}: decoded and
+ * rasterised. Unknown types and decode failures surface as {@link CaptureError}s.
+ * PDFs take the page-wise path of {@link fileToAllPages}.
  */
-export async function fileToImageData(
-  file: File,
-  options: { pdfPage?: number } = {},
-  deps: CaptureDeps = {},
-): Promise<ImageData> {
-  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-  if (isPdf) {
-    const renderPdfPage = deps.renderPdfPage ?? defaultRenderPdfPage;
-    return renderPdfPage(file, options.pdfPage ?? 1);
-  }
+export async function fileToImageData(file: File, deps: CaptureDeps = {}): Promise<ImageData> {
   if (file.type && !file.type.startsWith('image/')) {
     throw new CaptureError('unsupported_file', `Nicht unterstützter Dateityp: ${file.type}`);
   }

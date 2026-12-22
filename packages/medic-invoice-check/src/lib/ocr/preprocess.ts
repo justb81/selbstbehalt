@@ -3,8 +3,8 @@
 /**
  * Client-side image preprocessing for OCR (docs/architecture.md §6.1, issues #25/#279).
  *
- * Pure, deterministic pixel transforms — grayscale, contrast enhancement and an
- * optional perspective (homography) correction — that raise OCR quality before
+ * Pure, deterministic pixel transforms — grayscale and contrast enhancement —
+ * that raise OCR quality before
  * the frame is handed to the worker (#24), plus the {@link measureImageQuality}
  * metrics that judge whether a frame is worth recognising at all (#279).
  * Everything runs on plain {@link ImageData} buffers in memory; no canvas, DOM
@@ -67,76 +67,22 @@ export function enhanceContrast(image: ImageData, factor: number): ImageData {
   return makeImageData(out, image.width, image.height);
 }
 
-/** Row-major 3×3 homography matrix mapping **destination → source** pixels. */
-export type Homography = readonly [
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-];
-
-/** Identity homography (no warp). */
-export const IDENTITY_HOMOGRAPHY: Homography = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-
-/**
- * Applies an inverse-mapped perspective warp: for each destination pixel the
- * matrix yields the source coordinate, which is sampled by nearest neighbour.
- * Pixels mapping outside the source are filled opaque white (invoice paper) so
- * the OCR sees clean margins. Deliberately a small, extensible step — the
- * corner-detection that produces the matrix can be layered on later.
- */
-export function applyHomography(image: ImageData, matrix: Homography): ImageData {
-  const { width, height } = image;
-  const src = image.data;
-  const out = new Uint8ClampedArray(src.length);
-  const [a, b, c, d, e, f, g, h, i] = matrix;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const w = g * x + h * y + i;
-      const sx = w === 0 ? -1 : Math.round((a * x + b * y + c) / w);
-      const sy = w === 0 ? -1 : Math.round((d * x + e * y + f) / w);
-      const di = (y * width + x) * 4;
-      if (sx < 0 || sy < 0 || sx >= width || sy >= height) {
-        out[di] = 255;
-        out[di + 1] = 255;
-        out[di + 2] = 255;
-        out[di + 3] = 255;
-        continue;
-      }
-      const si = (sy * width + sx) * 4;
-      out[di] = src[si] ?? 0;
-      out[di + 1] = src[si + 1] ?? 0;
-      out[di + 2] = src[si + 2] ?? 0;
-      out[di + 3] = src[si + 3] ?? 0;
-    }
-  }
-  return makeImageData(out, width, height);
-}
-
 /** Options for the {@link preprocess} pipeline. */
 export interface PreprocessOptions {
   /** Convert to grayscale (default `true`). */
   grayscale?: boolean;
   /** Contrast factor; `1` (default) leaves contrast unchanged. */
   contrast?: number;
-  /** Optional perspective correction applied first when provided. */
-  homography?: Homography;
 }
 
 /**
- * Runs the standard preprocessing pipeline — optional perspective correction,
- * then grayscale, then contrast — returning the {@link ImageData} to feed the
+ * Runs the standard preprocessing pipeline — grayscale, then contrast —
+ * returning the {@link ImageData} to feed the
  * OCR worker. Each enabled step produces a fresh buffer; the input is untouched.
  */
 export function preprocess(image: ImageData, options: PreprocessOptions = {}): ImageData {
-  const { grayscale = true, contrast = 1, homography } = options;
+  const { grayscale = true, contrast = 1 } = options;
   let result = image;
-  if (homography) result = applyHomography(result, homography);
   if (grayscale) result = toGrayscale(result);
   if (contrast !== 1) result = enhanceContrast(result, contrast);
   return result;
@@ -166,7 +112,7 @@ export const CLIPPING_LUMA = 250;
  * Box averaging rather than nearest neighbour is deliberate: point-sampling a
  * sharp, high-resolution photo aliases, which would show up as *more* apparent
  * high-frequency energy and make a crisp image look noisy to
- * {@link laplacianVariance}. Averaging low-passes uniformly, so the sharpness
+ * the sharpness metric. Averaging low-passes uniformly, so the sharpness
  * reading reflects the original rather than the sampling grid.
  */
 export function downscale(image: ImageData, maxSide: number): ImageData {
@@ -231,7 +177,16 @@ export function lumaPlane(image: ImageData): Uint8ClampedArray {
   return out;
 }
 
-/** Variance of the 3×3 Laplacian over the interior pixels of a luma plane. */
+/**
+ * Sharpness: the variance of the 3×3 Laplacian (`[0,1,0; 1,-4,1; 0,1,0]`) over
+ * the interior pixels of a luma plane. A crisp photo of printed text carries a
+ * lot of high-frequency edge energy and scores high; a blurred or shaken one
+ * scores near zero. Returns `0` for images too small to have an interior.
+ *
+ * Note the reading also drops when the image is simply low-contrast, which is
+ * why {@link measureImageQuality} reports contrast separately — the two hints a
+ * user needs ("hold still" vs. "flatten the page") are different.
+ */
 function planeLaplacianVariance(plane: Uint8ClampedArray, width: number, height: number): number {
   if (width < 3 || height < 3) return 0;
   let sum = 0;
@@ -275,7 +230,12 @@ function planeStdDev(plane: Uint8ClampedArray): number {
   return Math.sqrt(sumSquares / plane.length);
 }
 
-/** Share of a luma plane at or above {@link CLIPPING_LUMA}, in `[0, 1]`. */
+/**
+ * Glare / overexposure: the share of a luma plane at or above
+ * {@link CLIPPING_LUMA}, in `[0, 1]`. Specular reflections on glossy invoice
+ * paper blow out to pure white and wipe out the text underneath; correctly
+ * exposed paper white stays below the threshold.
+ */
 function planeClippedFraction(plane: Uint8ClampedArray): number {
   if (plane.length === 0) return 0;
   let clipped = 0;
@@ -283,40 +243,6 @@ function planeClippedFraction(plane: Uint8ClampedArray): number {
     if ((plane[i] ?? 0) >= CLIPPING_LUMA) clipped++;
   }
   return clipped / plane.length;
-}
-
-/**
- * Sharpness: the variance of the 3×3 Laplacian (`[0,1,0; 1,-4,1; 0,1,0]`) over
- * the image's interior. A crisp photo of printed text carries a lot of
- * high-frequency edge energy and scores high; a blurred or shaken one scores
- * near zero. Returns `0` for images too small to have an interior.
- *
- * Note the reading also drops when the image is simply low-contrast, which is
- * why {@link measureImageQuality} reports contrast separately — the two hints a
- * user needs ("hold still" vs. "flatten the page") are different.
- */
-export function laplacianVariance(image: ImageData): number {
-  return planeLaplacianVariance(lumaPlane(image), image.width, image.height);
-}
-
-/** Brightness: mean luma across the image, in `[0, 255]`. */
-export function meanLuma(image: ImageData): number {
-  return planeMean(lumaPlane(image));
-}
-
-/** Contrast: standard deviation of the luma across the image. */
-export function lumaStdDev(image: ImageData): number {
-  return planeStdDev(lumaPlane(image));
-}
-
-/**
- * Glare / overexposure: the share of pixels clipped to near-white, in `[0, 1]`.
- * Specular reflections on glossy invoice paper blow out to pure white and wipe
- * out the text underneath; correctly exposed paper white stays below
- * {@link CLIPPING_LUMA}.
- */
-export function clippedFraction(image: ImageData): number {
-  return planeClippedFraction(lumaPlane(image));
 }
 
 /** The four raw quality readings of one frame; see `./quality` for the verdict. */
@@ -340,8 +266,7 @@ export interface MeasureQualityOptions {
 /**
  * Measures all four quality metrics of a frame in one pass: downscale once,
  * build one luma plane, read four numbers off it. This is the entry point the
- * scan gate (#279) and the live preview (#281) use; the individual metric
- * functions above exist for targeted tests and standalone use.
+ * scan gate (#279) and the live preview (#281) use.
  */
 export function measureImageQuality(
   image: ImageData,

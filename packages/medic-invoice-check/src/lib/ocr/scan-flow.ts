@@ -63,12 +63,6 @@ export interface ScanResult {
   meanConfidence: number;
 }
 
-/** An insured person the scanned invoice can be filed under (review dropdown). */
-export interface InsuredOption {
-  id: string;
-  label: string;
-}
-
 /** Joins recognised OCR lines into a single text block for the parser. */
 export function ocrResultsToText(results: OcrResult[]): string {
   // One text line per result, so a parsed position's `sourceLineIndex` is an

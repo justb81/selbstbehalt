@@ -3,19 +3,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  applyHomography,
-  clippedFraction,
   downscale,
   enhanceContrast,
-  IDENTITY_HOMOGRAPHY,
-  laplacianVariance,
   lumaPlane,
-  lumaStdDev,
-  meanLuma,
   measureImageQuality,
   preprocess,
   toGrayscale,
-  type Homography,
 } from './preprocess';
 
 /** Builds an ImageData-like value from RGBA bytes. */
@@ -75,22 +68,6 @@ describe('enhanceContrast', () => {
   });
 });
 
-describe('applyHomography', () => {
-  it('identity returns the same pixels', () => {
-    const input = img(2, 1, [10, 20, 30, 255, 40, 50, 60, 255]);
-    const out = applyHomography(input, IDENTITY_HOMOGRAPHY);
-    expect([...out.data]).toEqual([...input.data]);
-  });
-
-  it('fills out-of-source pixels with opaque white', () => {
-    // Shift source by +1 in x: dest(0,0) samples src(1,0); dest(1,0) samples src(2,0) -> out of range.
-    const shift: Homography = [1, 0, 1, 0, 1, 0, 0, 0, 1];
-    const input = img(2, 1, [10, 20, 30, 255, 40, 50, 60, 255]);
-    const out = applyHomography(input, shift);
-    expect([...out.data]).toEqual([40, 50, 60, 255, 255, 255, 255, 255]);
-  });
-});
-
 describe('preprocess', () => {
   it('defaults to grayscale only', () => {
     const out = preprocess(img(1, 1, [255, 0, 0, 255]));
@@ -101,13 +78,6 @@ describe('preprocess', () => {
     const out = preprocess(img(1, 1, [100, 150, 200, 255]), { grayscale: false, contrast: 2 });
     // (100-128)*2+128=72 ; (150-128)*2+128=172 ; (200-128)*2+128=272->255
     expect([...out.data]).toEqual([72, 172, 255, 255]);
-  });
-
-  it('applies homography before grayscale', () => {
-    const shift: Homography = [1, 0, 1, 0, 1, 0, 0, 0, 1];
-    const out = preprocess(img(2, 1, [255, 0, 0, 255, 0, 0, 255, 255]), { homography: shift });
-    // dest(0,0) <- src(1,0)=(0,0,255) -> luma 29 ; dest(1,0) out of range -> white luma 255
-    expect([...out.data]).toEqual([29, 29, 29, 255, 255, 255, 255, 255]);
   });
 });
 
@@ -148,49 +118,50 @@ describe('lumaPlane', () => {
   });
 });
 
-describe('laplacianVariance', () => {
+/** The readings of a frame at its own size. */
+const measure = (image: ImageData) => measureImageQuality(image, { maxSide: 0 });
+
+describe('sharpness', () => {
+  const sharpness = (image: ImageData) => measure(image).sharpness;
+
   it('is zero for a flat image (no edges at all)', () => {
-    expect(laplacianVariance(gray(4, 4, Array<number>(16).fill(128)))).toBe(0);
+    expect(sharpness(gray(4, 4, Array<number>(16).fill(128)))).toBe(0);
   });
 
   it('is zero for an image too small to have an interior', () => {
-    expect(laplacianVariance(gray(2, 2, [0, 255, 255, 0]))).toBe(0);
+    expect(sharpness(gray(2, 2, [0, 255, 255, 0]))).toBe(0);
   });
 
   it('is high for a hard-edged checkerboard', () => {
     // Each of the four interior pixels sees ±(4 * 255) = ±1020, mean 0.
-    expect(laplacianVariance(checkerboard(0, 255))).toBeCloseTo(1020 * 1020);
+    expect(sharpness(checkerboard(0, 255))).toBeCloseTo(1020 * 1020);
   });
 
   it('drops as the same pattern loses amplitude (blur reads as lower energy)', () => {
-    expect(laplacianVariance(checkerboard(100, 156))).toBeLessThan(
-      laplacianVariance(checkerboard(0, 255)),
-    );
+    expect(sharpness(checkerboard(100, 156))).toBeLessThan(sharpness(checkerboard(0, 255)));
   });
 });
 
-describe('meanLuma and lumaStdDev', () => {
+describe('brightness and contrast', () => {
   it('report the mean and spread of the luma', () => {
-    const image = gray(2, 1, [0, 255]);
-    expect(meanLuma(image)).toBeCloseTo(127.5);
-    expect(lumaStdDev(image)).toBeCloseTo(127.5);
+    const { brightness, contrast } = measure(gray(2, 1, [0, 255]));
+    expect(brightness).toBeCloseTo(127.5);
+    expect(contrast).toBeCloseTo(127.5);
   });
 
   it('report zero spread for a flat image', () => {
-    const image = gray(2, 2, [90, 90, 90, 90]);
-    expect(meanLuma(image)).toBe(90);
-    expect(lumaStdDev(image)).toBe(0);
+    expect(measure(gray(2, 2, [90, 90, 90, 90]))).toMatchObject({ brightness: 90, contrast: 0 });
   });
 });
 
-describe('clippedFraction', () => {
+describe('clipped share', () => {
   it('counts pixels at or above the clipping luma', () => {
     // 249 is below the 250 threshold; 250 and 255 are not.
-    expect(clippedFraction(gray(4, 1, [249, 250, 255, 0]))).toBeCloseTo(0.5);
+    expect(measure(gray(4, 1, [249, 250, 255, 0])).clipped).toBeCloseTo(0.5);
   });
 
   it('is zero for a correctly exposed image', () => {
-    expect(clippedFraction(gray(2, 1, [180, 240]))).toBe(0);
+    expect(measure(gray(2, 1, [180, 240])).clipped).toBe(0);
   });
 });
 

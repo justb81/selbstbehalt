@@ -1092,8 +1092,7 @@ sequenceDiagram
    (Luma-Standardabweichung), Glanz/Überbelichtung (Anteil geclippter Pixel).
    Bei schlechter Bewertung eine Warnung mit konkreten Hinweisen **vor** dem
    OCR-Lauf; nie blockierend („Trotzdem erkennen", ADR-0012).
-4. **Bildvorverarbeitung** (Canvas API): Graustufen, Kontrastverstärkung,
-   optional Entzerrung (perspektivische Korrektur via Homographie).
+4. **Bildvorverarbeitung** (Canvas API): Graustufen, Kontrastverstärkung.
 5. **Texterkennung** mit PP-OCRv6 (`ppu-paddle-ocr`, ONNX Runtime,
    WebGPU/WASM) im Web Worker → Array von `{ text, bbox, confidence }`.
 6. **GOÄ-Strukturparser:** Regex-Extraktion der Rechnungsfelder,
@@ -1626,34 +1625,12 @@ vorgenommen; zeigt die lokale Prüfung eine Regression, ist ein Rollback auf
 v5-latin mechanisch identisch (nur `scripts/fetch-ocr-models.mjs`/
 `models.sha256` zurückändern).
 
-#### Reine Texterkennungs-Suche (`detect`) und Zuschnitt
+#### Zuschnitt vor der Erkennung
 
-`ppu-paddle-ocr` 6.1.0 bietet `detect()` — nur das Detektionsmodell, ohne
-Erkennung. Der Adapter macht das über den Engine-Seam verfügbar
-(`OcrEngine.detect`, Worker-Nachricht `detect` → `detected`, `OcrClient.detect`);
-`mapPaddleDetectResult` übersetzt die achsenparallelen `Box`-Werte der Bindung in
-dieselben Vierecke, die `recognize` liefert.
-
-**Wofür `detect` *nicht* gedacht ist:** die Seitenvorschau braucht es nicht —
-`recognize` liefert dieselben Boxen bereits mit, ein vorgeschalteter `detect`-Lauf
-würde also eine zweite Detektions-Inferenz bezahlen, um zu erfahren, was uns
-gleich ohnehin mitgeteilt wird. Für die Live-Kameraschleife (alle 400 ms) ist es
-ebenfalls viel zu langsam.
-
-**Wofür es sich anbietet:** den Zuschnitt *vor* der Erkennung. Der Detektor
-skaliert jeden Frame auf ein festes Längstkanten-Budget herunter; bei einem Foto,
-auf dem die Rechnung nur die halbe Bildfläche einnimmt, geht die Hälfte dieses
-Budgets für Schreibtisch drauf. Die Hülle der erkannten Boxen (`ocr/crop.ts`:
-`hullOfQuads`, `isCropWorthwhile`, `cropImageData`, `uncropQuad`) begrenzt den
-Frame auf den bedruckten Bereich, sodass die Erkennung die volle Auflösung auf die
-Seite legt.
-
-> **Bewusst noch nicht in der Standard-Pipeline aktiv.** Das ist ein plausibles
-> Argument, kein Messergebnis, und es kostet eine zusätzliche Inferenz pro Seite.
-> Vor einer Aktivierung: an echten Rechnungsfotos gegenmessen (Erkennungsqualität
-> *und* Laufzeit) und bei fehlendem Gewinn wieder verwerfen. Solche Fixtures
-> können nicht ins Repository — Rechnungen sind Art.-9-Daten (§8.1) —, die Messung
-> läuft also lokal, und nur die aggregierten Zahlen gehören in den PR.
+Nicht umgesetzt, siehe #316: Ein Zuschnitt auf den bedruckten Bereich (reine
+Detektion vorab, dann Erkennung auf dem Ausschnitt) ist erst einzubauen, wenn
+eine Messung an echten Aufnahmen den Gewinn gegen die zusätzliche Inferenz
+belegt.
 
 ### 8.3 Gebührenordnungen: Datenformat und Regelprüfung
 

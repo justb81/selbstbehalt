@@ -261,8 +261,7 @@ export function pageIndexForLine(lineIndex: number, ranges: readonly PageLineRan
  * what the page's own recognised text *is* (issue #362). Only lines belonging to
  * no page at all are dropped — an image page past {@link PREVIEW_MAX_PAGES} — so
  * `ScanPreview.lines` is still **not** index-aligned with `lines`. Each entry
- * therefore carries its own text and confidence, and
- * {@link findPreviewLineIndex} maps a scan line index onto it.
+ * therefore carries its own text, confidence and scan-line index.
  */
 export function buildScanPreview(
   pages: PagePreview[],
@@ -285,13 +284,4 @@ export function buildScanPreview(
     });
   }
   return { pages, lines: previewLines, documentPageCount };
-}
-
-/**
- * Index into {@link ScanPreview.lines} for a given scan-line index, or `-1` when
- * that line has no preview. Lets the review screen light up the source line for
- * a position row, which carries the scan-line index (`ReviewPositionRow.line_index`).
- */
-export function findPreviewLineIndex(preview: ScanPreview, sourceLineIndex: number): number {
-  return preview.lines.findIndex((line) => line.sourceLineIndex === sourceLineIndex);
 }
