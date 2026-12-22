@@ -51,7 +51,7 @@
   {#if loading}
     <LoadingState label="Personen werden geladen …" />
   {:else if error}
-    <ErrorState title="Fehler beim Laden" message={error} onRetry={load} />
+    <ErrorState message={error} onRetry={load} />
   {:else if persons.length === 0}
     <EmptyState message="Noch keine Personen angelegt.">
       {#snippet action()}

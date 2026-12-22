@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 
-import { insuredPersonLabel } from './insured-person-label.js';
+import { insuredPersonLabel, personLabel } from './insured-person-label.js';
 
 describe('insuredPersonLabel', () => {
   it('names the person, not her tariff', () => {
@@ -36,5 +36,21 @@ describe('insuredPersonLabel', () => {
 
   it('trims the name it returns', () => {
     expect(insuredPersonLabel({ person_name: ' Anna Muster ' })).toBe('Anna Muster');
+  });
+});
+
+describe('personLabel', () => {
+  const person = { name: 'Erika Muster', birth_date: '1980-03-07' };
+
+  it('is the plain name by default', () => {
+    expect(personLabel(person)).toBe('Erika Muster');
+  });
+
+  it('appends the birth date on request', () => {
+    expect(personLabel(person, { withBirthDate: true })).toBe('Erika Muster (geb. 07.03.1980)');
+  });
+
+  it('stays the name when no birth date is stored', () => {
+    expect(personLabel({ name: 'Erika Muster' }, { withBirthDate: true })).toBe('Erika Muster');
   });
 });

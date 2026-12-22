@@ -10,9 +10,9 @@
   import { onMount } from 'svelte';
   import { api, ApiError } from '#lib/api/index.js';
   import {
+    personLabel,
     CONTRACT_TYPE_LABELS,
     contractTypeValues,
-    formatDate,
     todayIso,
     type ContractType,
     type Person,
@@ -25,9 +25,6 @@
   import { Textarea } from '@selbstbehalt/ui/textarea';
   import OptionSelect from '#lib/components/OptionSelect.svelte';
   import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-
-  const personLabel = (person: Person) =>
-    `${person.name}${person.birth_date ? ` (geb. ${formatDate(person.birth_date)})` : ''}`;
 
   let persons = $state<Person[]>([]);
   let loadingPersons = $state(true);
@@ -243,7 +240,10 @@
                       id="person"
                       value={policyholderPersonId}
                       onValueChange={(v) => (policyholderPersonId = v)}
-                      items={persons.map((p) => ({ value: p.id, label: personLabel(p) }))}
+                      items={persons.map((p) => ({
+                        value: p.id,
+                        label: personLabel(p, { withBirthDate: true }),
+                      }))}
                       placeholder="Bitte wählen …"
                     />
                   {/if}

@@ -39,7 +39,10 @@
     type SubmissionStatus,
   } from '@selbstbehalt/shared';
   import { isNonReimbursable } from '#lib/utils/reimbursability.js';
-  import InvoiceBadge, { type InvoiceBadgeStatus } from '#lib/components/InvoiceBadge.svelte';
+  import InvoiceBadge, {
+    INVOICE_BADGE_LABELS,
+    type InvoiceBadgeStatus,
+  } from '#lib/components/InvoiceBadge.svelte';
   import PaymentDueBadge from '#lib/components/PaymentDueBadge.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { Badge } from '#lib/components/ui/badge/index.js';
@@ -80,23 +83,6 @@
     /** Preselects the Einreichung filter (e.g. from a `?submission=` deep link, issue #261). */
     initialSubmission?: SubmissionStatus;
   } = $props();
-
-  const CLARIFICATION_LABELS: Record<ClarificationStatus, string> = {
-    keine_rückfrage: 'Keine Rückfrage',
-    in_klärung: 'In Klärung',
-    geklärt: 'Geklärt',
-    strittig: 'Strittig',
-  };
-  const PAYMENT_LABELS: Record<PaymentStatus, string> = {
-    offen: 'Offen',
-    bezahlt: 'Bezahlt',
-  };
-  const SUBMISSION_LABELS: Record<SubmissionFilterValue, string> = {
-    nicht_eingereicht: 'Nicht eingereicht',
-    eingereicht: 'Eingereicht',
-    erstattet: 'Erstattet',
-    nicht_erstattungsfaehig: 'Nicht erstattungsfähig',
-  };
 
   /**
    * The Einreichung filter splits the `nicht_eingereicht` state in two, because the
@@ -159,15 +145,15 @@
 
   const clarificationItems = $derived([
     { value: ALL, label: 'Alle' },
-    ...clarificationStatusValues.map((s) => ({ value: s, label: CLARIFICATION_LABELS[s] })),
+    ...clarificationStatusValues.map((s) => ({ value: s, label: INVOICE_BADGE_LABELS[s] })),
   ]);
   const paymentItems = $derived([
     { value: ALL, label: 'Alle' },
-    ...paymentStatusValues.map((s) => ({ value: s, label: PAYMENT_LABELS[s] })),
+    ...paymentStatusValues.map((s) => ({ value: s, label: INVOICE_BADGE_LABELS[s] })),
   ]);
   const submissionItems = $derived([
     { value: ALL, label: 'Alle' },
-    ...submissionFilterValues.map((s) => ({ value: s, label: SUBMISSION_LABELS[s] })),
+    ...submissionFilterValues.map((s) => ({ value: s, label: INVOICE_BADGE_LABELS[s] })),
   ]);
   const providerTypeItems = $derived([
     { value: ALL, label: 'Alle' },

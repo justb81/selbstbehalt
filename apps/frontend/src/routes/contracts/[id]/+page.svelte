@@ -15,6 +15,7 @@
   import { onMount } from 'svelte';
   import { api, ApiError } from '#lib/api/index.js';
   import {
+    personLabel,
     CONTRACT_TYPE_LABELS,
     formatDate,
     formatEur,
@@ -24,7 +25,7 @@
     type Person,
   } from '@selbstbehalt/shared';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
-  import { destructiveOutlineClass } from '#lib/utils/button-variants.js';
+  import { destructiveOutlineClass } from '#lib/utils/variant-classes.js';
   import BRETracker from '#lib/components/BRETracker.svelte';
   import ContractEditDialog from '#lib/components/ContractEditDialog.svelte';
   import InsuredPersonForm from '#lib/components/InsuredPersonForm.svelte';
@@ -137,7 +138,8 @@
   }
 
   function personName(personId: string): string {
-    return persons.find((p) => p.id === personId)?.name ?? personId;
+    const person = persons.find((p) => p.id === personId);
+    return person ? personLabel(person) : personId;
   }
 </script>
 
@@ -153,7 +155,7 @@
   {#if loading}
     <LoadingState label="Vertragsdaten werden geladen …" />
   {:else if loadError}
-    <ErrorState title="Fehler" message={loadError} onRetry={load} />
+    <ErrorState message={loadError} onRetry={load} />
   {:else if contract}
     <!-- Contract header -->
     <div class="flex flex-wrap items-start justify-between gap-4">

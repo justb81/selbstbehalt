@@ -38,6 +38,7 @@
 import { addMonths, differenceInYears, isBefore } from 'date-fns';
 import {
   BENEFIT_CATEGORY_LABELS,
+  BENEFIT_LIMIT_SCOPE_LABELS,
   roundCents,
   toCalendarDate,
   type AnnualStaffelEntry,
@@ -173,12 +174,11 @@ function applyTiers(amount: number, tiers: BenefitTier[]): number {
   return eligible;
 }
 
-/** German wording for a `limits` scope, used in the per-category `note`. */
-const LIMIT_SCOPE_LABELS: Record<BenefitLimit['scope'], string> = {
-  behandlung: 'je Behandlung',
-  jahr: 'im Leistungsjahr',
-  lebenslang: 'lebenslang',
-};
+/** A `limits` scope as it reads mid-sentence in the per-category `note`. */
+function scopeInNote(scope: BenefitLimit['scope']): string {
+  const label = BENEFIT_LIMIT_SCOPE_LABELS[scope];
+  return label.charAt(0).toLowerCase() + label.slice(1);
+}
 
 /** Whether an age-bound `limit` applies to the given patient age. */
 function limitAppliesToAge(limit: BenefitLimit, patientAge: number | undefined): boolean {
@@ -277,8 +277,8 @@ function computeCategory(
         cappedBy = 'limit';
         notes.push(
           prior > 0
-            ? `gedeckelt auf ${roundCents(available)} € (${limit.max_amount} € ${LIMIT_SCOPE_LABELS[limit.scope]}, davon ${roundCents(prior)} € bereits verbraucht)`
-            : `gedeckelt auf ${available} € (${LIMIT_SCOPE_LABELS[limit.scope]})`,
+            ? `gedeckelt auf ${roundCents(available)} € (${limit.max_amount} € ${scopeInNote(limit.scope)}, davon ${roundCents(prior)} € bereits verbraucht)`
+            : `gedeckelt auf ${available} € (${scopeInNote(limit.scope)})`,
         );
       }
     }

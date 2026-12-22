@@ -17,6 +17,8 @@
   import { onMount, tick } from 'svelte';
   import { api, ApiError } from '#lib/api/index.js';
   import {
+    BRE_UNIT_LABELS,
+    personLabel,
     type BRELevel,
     type BREStructure,
     type IncludedBenefits,
@@ -106,7 +108,7 @@
     void tick().then(() => personTrigger?.focus());
   });
 
-  const personOptions = $derived(persons.map((p) => ({ value: p.id, label: p.name })));
+  const personOptions = $derived(persons.map((p) => ({ value: p.id, label: personLabel(p) })));
 
   const BRE_COLUMNS: RepeaterColumn[] = [
     { key: 'years', label: 'Leistungsfreie Jahre' },
@@ -114,10 +116,10 @@
     { key: 'refund', label: 'Rückerstattung' },
   ];
 
-  const BRE_UNIT_ITEMS: { value: BreLevelForm['unit']; label: string }[] = [
-    { value: 'pct', label: '% × Monate' },
-    { value: 'eur', label: 'Fixer €-Betrag' },
-  ];
+  const BRE_UNIT_ITEMS = (['pct', 'eur'] as const).map((unit) => ({
+    value: unit,
+    label: BRE_UNIT_LABELS[unit],
+  }));
 
   function addBreLevel() {
     const last = breLevels[breLevels.length - 1]?.claim_free_years ?? 0;

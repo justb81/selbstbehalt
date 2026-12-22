@@ -18,6 +18,7 @@
   import { onMount } from 'svelte';
   import { api, ApiError } from '#lib/api/index.js';
   import {
+    SUBMISSION_CHANNEL_LABELS,
     formatDate,
     submissionChannelValues,
     toDateTimeLocal,
@@ -33,12 +34,6 @@
   import { Card, CardContent } from '@selbstbehalt/ui/card';
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
   import OptionSelect from '#lib/components/OptionSelect.svelte';
-
-  const CHANNEL_LABELS: Record<SubmissionChannel, string> = {
-    app: 'App',
-    post: 'Post',
-    email: 'E-Mail',
-  };
 
   const invoiceId = $derived(page.params.id as string);
 
@@ -133,7 +128,7 @@
   {#if loading}
     <LoadingState label="Rechnungsdaten werden geladen …" />
   {:else if loadError}
-    <ErrorState title="Fehler" message={loadError} onRetry={loadInvoice} />
+    <ErrorState message={loadError} onRetry={loadInvoice} />
   {:else if invoice && !mode}
     <Card>
       <CardContent class="pt-4 space-y-3">
@@ -179,7 +174,7 @@
                   onValueChange={(v) => (submittedVia = v as SubmissionChannel)}
                   items={submissionChannelValues.map((ch) => ({
                     value: ch,
-                    label: CHANNEL_LABELS[ch],
+                    label: SUBMISSION_CHANNEL_LABELS[ch],
                   }))}
                   placeholder="Bitte wählen …"
                 />

@@ -6,6 +6,7 @@
   BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr und Rechnungsliste.
 -->
 <script lang="ts">
+  import EmptyState from '#lib/components/EmptyState.svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
@@ -176,7 +177,7 @@
   {#if loading}
     <LoadingState label="Daten werden geladen …" />
   {:else if loadError}
-    <ErrorState title="Fehler" message={loadError} onRetry={load} />
+    <ErrorState message={loadError} onRetry={load} />
   {:else if insuredPerson}
     <!-- Header -->
     <h1 class="text-2xl font-bold tracking-tight">{insuredPersonLabel(insuredPerson)}</h1>
@@ -277,27 +278,26 @@
             {#if verdict.gcp}
               <GCPCard result={verdict.gcp} />
             {:else if !insuredPerson.bre_structure}
-              <div
-                class="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground"
+              {@const contractId = insuredPerson.contract_id}
+              <EmptyState
+                bordered
+                message="Keine BRE-Staffel konfiguriert — Günstigerprüfung nicht möglich."
               >
-                Keine BRE-Staffel konfiguriert — Günstigerprüfung nicht möglich.
-                <a
-                  href={resolve('/contracts/[id]', { id: insuredPerson.contract_id })}
-                  class="ml-1 underline"
-                >
-                  Im Vertrag konfigurieren.
-                </a>
-              </div>
+                {#snippet action()}
+                  <a href={resolve('/contracts/[id]', { id: contractId })} class="ml-1 underline">
+                    Im Vertrag konfigurieren.
+                  </a>
+                {/snippet}
+              </EmptyState>
             {:else}
               <!-- Eine BRE-Staffel ist da, die Berechnung ist trotzdem
                    fehlgeschlagen (siehe den catch bei calculateGCP). Ohne
                    diesen Zweig fehlte der eigentliche Zweck der Seite
                    kommentarlos (issue #396). -->
-              <div
-                class="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground"
-              >
-                Günstigerprüfung konnte für dieses Jahr nicht berechnet werden.
-              </div>
+              <EmptyState
+                bordered
+                message="Günstigerprüfung konnte für dieses Jahr nicht berechnet werden."
+              />
             {/if}
           </div>
         {/each}

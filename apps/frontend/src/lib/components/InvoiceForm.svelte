@@ -27,7 +27,6 @@
     type BenefitCategory,
     type InvoicePositionInput,
     type InvoiceWithPositions,
-    type InsuredPerson,
     type ProviderType,
   } from '@selbstbehalt/shared';
   import {
@@ -49,6 +48,7 @@
   import { Label } from '@selbstbehalt/ui/label';
   import { Textarea } from '@selbstbehalt/ui/textarea';
   import OptionSelect from '#lib/components/OptionSelect.svelte';
+  import type { InsuredOption } from '#lib/api/invoice-form-data.js';
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
   import { Checkbox } from '#lib/components/ui/checkbox/index.js';
   import ErrorState from '#lib/components/ErrorState.svelte';
@@ -94,12 +94,8 @@
      * `persons.birth_date` — it feeds the Erstattungs-Engine's age-bound limits and
      * may legitimately be absent (the engine then skips them with a note).
      */
-    insuredOptions: {
-      id: string;
-      label: string;
-      insuredPerson?: InsuredPerson;
-      birthDate?: string | null;
-    }[];
+    insuredOptions: (Pick<InsuredOption, 'id' | 'label'> &
+      Partial<Pick<InsuredOption, 'insuredPerson' | 'birthDate'>>)[];
     /** Snippet rendered next to the submit button — typically a cancel link from the parent. */
     cancel?: Snippet;
     disabled?: boolean;

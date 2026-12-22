@@ -140,7 +140,7 @@
   {#if loading}
     <LoadingState label="Rechnungsdaten werden geladen …" />
   {:else if loadError}
-    <ErrorState title="Fehler" message={loadError} onRetry={load} />
+    <ErrorState message={loadError} onRetry={load} />
   {:else if invoice && !isEditable}
     <Card>
       <CardContent class="pt-4 space-y-3">

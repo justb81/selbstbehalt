@@ -6,6 +6,8 @@
   and the full status-workflow card (InvoiceStatusFlow).
 -->
 <script lang="ts">
+  import EmptyState from '#lib/components/EmptyState.svelte';
+  import { destructiveOutlineClass } from '#lib/utils/variant-classes.js';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -94,6 +96,10 @@
       loading = false;
     }
   }
+
+  // A constant, because the ASCII closing quote cannot sit inside an attribute value.
+  const UNREVIEWED_HINT =
+    'Rechnung im Status „neu" — Günstigerprüfung erst nach Prüfung der Positionen möglich.';
 
   onMount(load);
 
@@ -247,7 +253,7 @@
   {#if loading}
     <LoadingState label="Rechnungsdaten werden geladen …" />
   {:else if loadError}
-    <ErrorState title="Fehler" message={loadError} onRetry={load} />
+    <ErrorState message={loadError} onRetry={load} />
   {:else if invoice}
     <!-- Header: date, number, badge and quick-access buttons -->
     <div class="flex items-start justify-between gap-4 flex-wrap">
@@ -283,7 +289,7 @@
         <Button
           variant="outline"
           size="sm"
-          class="border-destructive text-destructive hover:bg-destructive/10"
+          class={destructiveOutlineClass}
           onclick={() => {
             confirmDeleteInvoice = true;
           }}
@@ -386,17 +392,12 @@
         insuredLabel={insuredPersonLabel(insuredPerson)}
       />
     {:else if invoice.status.review === 'neu'}
-      <div
-        class="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground"
-      >
-        Rechnung im Status „neu" — Günstigerprüfung erst nach Prüfung der Positionen möglich.
-      </div>
+      <EmptyState bordered message={UNREVIEWED_HINT} />
     {:else if invoice.positions.every((p) => !p.treatment_date)}
-      <div
-        class="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground"
-      >
-        Kein Leistungsdatum in den Positionen — Günstigerprüfung nicht möglich.
-      </div>
+      <EmptyState
+        bordered
+        message="Kein Leistungsdatum in den Positionen — Günstigerprüfung nicht möglich."
+      />
     {/if}
 
     <!-- Positions -->
