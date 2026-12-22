@@ -68,7 +68,7 @@ Keep both algorithms well-tested.
 - **E2E:** three profiles (`README.md`, „E2E profiles“). A page calling a new endpoint needs a mock in `mockBackend` (`apps/frontend/e2e/fixtures.ts`), else a11y/responsive specs go stale; new routes and states go into `ROUTES` in `e2e/a11y.spec.ts` (§8.7). Block the backend with `abortApi`, never a `**/api/**` glob (it also hits `/src/lib/api`). The integration profile must set `CORS_ORIGINS` to the dev-server origin, else browser writes get 403.
 - **e2e in this sandbox:** the pinned browser is not installed; run `PLAYWRIGHT_CHROMIUM_PATH=/opt/pw-browsers/chromium pnpm --filter @selbstbehalt/frontend exec playwright test <spec> --project=chromium`.
 - **`ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`** (7-day cooldown; typically a Dependabot PR): edit the manifest, then `pnpm install --lockfile-only` **locally** and check the lockfile diff touches only that package. **Never** run `pnpm clean --lockfile`, **never** extend `minimumReleaseAgeExclude`. Background: `README.md`, „Dependency hygiene“.
-- Form primitives, `svelte/no-navigation-without-resolve`: the traps are commented in the components, `eslint.config.js` and `packages/ui/README.md`.
+- Form primitives, `svelte/no-navigation-without-resolve`: read `packages/ui/README.md` and the comments in the components using them and in `eslint.config.js`.
 
 ## Repository hygiene & change policy
 

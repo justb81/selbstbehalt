@@ -27,6 +27,10 @@ When the CLI adds one there, it writes `@selbstbehalt/ui/utils.js` imports — c
 them to the package export `@selbstbehalt/ui/utils` — and tends to add unused
 dependencies (`@internationalized/date`) to the app's `package.json`.
 
+`Checkbox` and `Switch` render as `<button role="checkbox">` / `role="switch"`, which
+a `<label for>` does not give an accessible name: pass `aria-labelledby` pointing at
+the `Label`, else axe reports `aria-toggle-field-name`.
+
 ## Test stubs
 
 `@selbstbehalt/ui/test/jsdom-stubs` fills the browser APIs these primitives call
