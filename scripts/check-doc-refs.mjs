@@ -32,6 +32,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { trackedFiles } from './lib/repo.mjs';
 
 const DOC = 'docs/architecture.md';
 const OLD_DOC_NAME = 'design.md';
@@ -180,10 +181,7 @@ function reportAffectedDocs() {
   );
 }
 
-const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf8' })
-  .split('\n')
-  .filter(Boolean)
-  .filter((p) => !EXCLUDED.some((skip) => skip(p)));
+const tracked = trackedFiles().filter((p) => !EXCLUDED.some((skip) => skip(p)));
 
 /** The §-numbers the architecture doc actually defines, e.g. "8.5.1". */
 function definedSections() {

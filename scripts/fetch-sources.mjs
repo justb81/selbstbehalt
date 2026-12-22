@@ -28,10 +28,8 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, copyFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+import { join } from 'node:path';
+import { ROOT, curl } from './lib/repo.mjs';
 
 // gesetze-im-internet.de download slugs (verified against its gii-toc.xml).
 const SOURCES = [
@@ -39,10 +37,6 @@ const SOURCES = [
   { dir: 'data/input/goz', url: 'https://www.gesetze-im-internet.de/goz_1987/xml.zip' },
   { dir: 'data/input/got', url: 'https://www.gesetze-im-internet.de/got_2022/xml.zip' },
 ];
-
-function curl(args) {
-  execFileSync('curl', args, { stdio: ['ignore', 'ignore', 'inherit'] });
-}
 
 // Fetches `url` via the Wayback Machine: triggers a fresh capture and then
 // downloads the raw bytes of that capture with the `id_` modifier (the

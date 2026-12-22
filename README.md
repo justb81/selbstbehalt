@@ -212,12 +212,13 @@ something else — a shebang, a `# syntax=` directive, a doctype, a
 [`scripts/check-spdx-headers.mjs`](scripts/check-spdx-headers.mjs) enforces the
 pair in CI ([`headers.yml`](.github/workflows/headers.yml)); run `pnpm
 headers:check` locally, or `pnpm headers:check --fix` to insert what is missing.
-Three groups are deliberately out of scope, each listed with its reason in the
-script's `EXCLUDES`: vendored third-party code (see
-[Third-party components](#third-party-components)), generated artifacts (Drizzle
-migrations, the fee-schedule tables, `CHANGELOG.md`, the lockfile), the official
-fee-schedule XML under [`data/input/`](data/input/) (amtliche Werke, § 5 UrhG),
-and formats that cannot carry a comment at all (JSON, images). Claiming
+Deliberately out of scope are vendored third-party code (see
+[Third-party components](#third-party-components)) and generated artifacts
+(Drizzle migrations, `CHANGELOG.md`, the lockfile), each listed with its reason
+in the script's `EXCLUDES`. File types the script does not map are not checked at
+all: the official fee-schedule XML under [`data/input/`](data/input/) (amtliche
+Werke, § 5 UrhG) and formats that cannot carry a comment (JSON, including the
+generated fee-schedule tables, and images). Claiming
 copyright over any of those would be a false assertion, so full
 [REUSE](https://reuse.software/) conformance — which would need a `REUSE.toml`
 for the JSON and binary files — is not a goal.

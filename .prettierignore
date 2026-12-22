@@ -8,11 +8,6 @@ build/
 coverage/
 playwright-report/
 test-results/
-# Generated fee-schedule lookup tables (formatted by scripts/build-fee-schedules.mjs;
-# the reproducibility check in CI is the real gate, not Prettier).
-packages/fee-rules/src/data/goae.json
-packages/fee-rules/src/data/goz.json
-packages/fee-rules/src/data/got.json
 
 # Dependencies & lockfile
 node_modules/
@@ -28,14 +23,7 @@ data/
 # On-device OCR assets fetched/copied at build time (git-ignored vendor binaries
 # + their emscripten glue): PP-OCRv6 models and the ONNX Runtime WASM. Populated
 # by `pnpm ocr:models` / `scripts/copy-ort-wasm.mjs`, never hand-formatted.
-apps/frontend/static/models/ocr/*.onnx
-apps/frontend/static/models/ocr/dict.txt
-apps/frontend/static/models/ort/*.mjs
-apps/frontend/static/models/ort/*.wasm
-apps/goae-waechter/static/models/ocr/*.onnx
-apps/goae-waechter/static/models/ocr/dict.txt
-apps/goae-waechter/static/models/ort/*.mjs
-apps/goae-waechter/static/models/ort/*.wasm
+**/static/models/**
 
 # Authored long-form German documentation (single source of truth — kept
 # hand-formatted, not reflowed by Prettier).

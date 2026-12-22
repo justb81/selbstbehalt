@@ -24,8 +24,7 @@ export default tseslint.config(
       'data/**',
       // On-device OCR assets fetched/copied at build time (git-ignored vendor
       // binaries + their emscripten glue), not project source.
-      'apps/frontend/static/models/**',
-      'apps/goae-waechter/static/models/**',
+      '**/static/models/**',
     ],
   },
 

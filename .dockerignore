@@ -17,8 +17,7 @@
 *.tsbuildinfo
 
 # Local runtime data: generated SQLite DBs, uploaded files, fee-schedule build
-# inputs (the generated JSON tables live in apps/frontend/src/lib/data and are
-# kept).
+# inputs under /data (the generated JSON tables are package sources and kept).
 data
 *.sqlite
 *.sqlite3

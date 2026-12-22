@@ -112,7 +112,3 @@ minimumReleaseAgeExclude:
   # Dependabot patch update serialize-javascript 7.1.1 → 7.1.2 (PR #532).
   # Newly published; excluded from the 7-day cooldown so the update can land.
   - serialize-javascript@7.1.2
-
-onlyBuiltDependencies:
-  - better-sqlite3
-  - esbuild
