@@ -92,9 +92,13 @@ The pixels never reach the API layer, let alone the network:
    back **only** `OcrResult[]` = `{ text, bbox, confidence }`. No response type
    carries pixels (`packages/medic-invoice-check/src/lib/ocr/types.ts`). The
    worker performs no network I/O.
-5. `OCRScanner.svelte` (`runPages`) holds each full-resolution frame in a
-   loop-local and drops it once recognition returns — no field, no store. The
-   camera stream is torn down on capture/destroy.
+5. `OCRScanner.svelte` holds the full-resolution frames of the invoice being
+   captured in component state only — no store — so that a single page can be
+   retaken (`ocr/captured-pages.ts`). They are dropped once the invoice has been
+   read, when reading is cancelled, and when the view is left. `CameraView.svelte`
+   owns the camera stream and stops it when it closes. On iPhones the photo comes
+   from the phone's own camera app through a file input, which hands it to the
+   page only.
 6. A **downscaled copy** of each page (`ocr/preview.ts`, ≤1024 px on the long
    edge, ≤12 pages) is handed to the review screen alongside the parsed result,
    so the user can check a suspect Ziffer against the paper it came from (§6.1

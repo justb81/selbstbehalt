@@ -3,14 +3,15 @@
 import { invoice } from '@selbstbehalt/shared/testing';
 import { expect, test } from '@playwright/test';
 
-import { INSURED, INSURED_ID, insured, mockBackend, NOW } from './fixtures';
-
-// A 1×1 PNG — enough for the real capture/preprocess path to decode a frame; the
-// OCR step itself is stubbed (see below), so the recognised text is fixed.
-const PNG_1x1 = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-  'base64',
-);
+import {
+  INSURED,
+  INSURED_ID,
+  insured,
+  mockBackend,
+  NOW,
+  stubScan,
+  uploadInvoice,
+} from './fixtures';
 
 const OCR_TEXT = [
   'Praxis Dr. med. Mustermann',
@@ -59,29 +60,10 @@ test('scan → parse → save files a metadata-only invoice', async ({ page }) =
   await page.goto('/invoices/new');
   await expect(page.getByRole('heading', { level: 1, name: 'Rechnung erfassen' })).toBeVisible();
 
-  // The OCR scanner section is always visible inside the form (no toggle).
-  // Drive the scan from fixture text via the dev-only hook: it bypasses the
-  // headless-incompatible image codec and the model-downloading OCR binding,
-  // while the upload UI, parsing, and save all run for real.
-  await page.waitForFunction(
-    () =>
-      typeof (window as unknown as { __selbstbehaltStubScan?: unknown }).__selbstbehaltStubScan ===
-      'function',
-  );
-  await page.evaluate(
-    (text) =>
-      (window as unknown as { __selbstbehaltStubScan: (t: string) => void }).__selbstbehaltStubScan(
-        text,
-      ),
-    OCR_TEXT,
-  );
-
-  // Upload a fixture image; the flow preprocesses, OCRs and parses it.
-  await page.setInputFiles('input[type="file"]', {
-    name: 'rechnung.png',
-    mimeType: 'image/png',
-    buffer: PNG_1x1,
-  });
+  // Only the capture is there at first: nothing to fill in, nothing to save.
+  await expect(page.getByRole('button', { name: 'Rechnung speichern' })).toHaveCount(0);
+  await stubScan(page, OCR_TEXT);
+  await uploadInvoice(page);
 
   // Review screen: parsed header + the §5-flagged position are shown.
   await expect(page.getByLabel('Leistungserbringer')).toHaveValue('Praxis Dr. med. Mustermann');

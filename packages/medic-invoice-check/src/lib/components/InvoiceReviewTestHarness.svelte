@@ -22,6 +22,7 @@
     sharedFile = null,
     showBenefitCategory = false,
     paymentTermDays = undefined,
+    initialStep = 'review',
     initialPositions = [],
     initialInvoiceDate = '',
     initialPaymentDueDate = '',
@@ -36,6 +37,8 @@
     sharedFile?: File | null;
     showBenefitCategory?: boolean;
     paymentTermDays?: number;
+    /** Most tests are about the form, so it is the default in create mode too. */
+    initialStep?: 'capture' | 'review';
     initialPositions?: ReviewPositionRow[];
     initialInvoiceDate?: string;
     initialPaymentDueDate?: string;
@@ -55,6 +58,7 @@
   let providerType = $state<ProviderType>(untrack(() => initialProviderType));
   let totalAmount = $state(untrack(() => initialTotalAmount));
   let scanResult = $state<ScanResult | null>(null);
+  let step = $state(untrack(() => initialStep));
 </script>
 
 <InvoiceReview
@@ -72,4 +76,5 @@
   bind:totalAmount
   bind:positions
   bind:scanResult
+  bind:step
 />

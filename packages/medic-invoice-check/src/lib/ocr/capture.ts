@@ -118,6 +118,37 @@ export async function requestCameraStream(
   }
 }
 
+/** How this device takes the photo of an invoice, see {@link cameraPlan}. */
+export type CameraPlan = 'at-once' | 'camera-app' | 'on-click';
+
+/**
+ * Picks the camera by what the browser can do, not by its name (issue #380).
+ *
+ * - `at-once`: a touch device whose browser takes full-resolution stills. The camera
+ *   opens by itself, with live advice while framing.
+ * - `camera-app`: a touch device whose browser does not, or that gets no camera at all
+ *   because the page is not served over HTTPS. Pictures of video quality would be all
+ *   that is left, and OCR reads them markedly worse than a photo from the phone's own
+ *   camera app. A browser opens that app on a tap only, never by itself.
+ * - `on-click`: a computer. Its webcam is an option, not the default.
+ *
+ * iPhones and iPads belong to the second group although Safari has had `ImageCapture`
+ * since 18.4: WebKit's `takePhoto()` picks the *smallest* photo size of the running video
+ * format. They are told by a CSS property that only WebKit on iOS knows.
+ */
+export function cameraPlan(): CameraPlan {
+  const scope = globalThis as {
+    matchMedia?: (query: string) => { matches: boolean };
+    navigator?: Navigator;
+    ImageCapture?: unknown;
+    CSS?: { supports?: (property: string, value: string) => boolean };
+  };
+  if (!scope.matchMedia?.('(pointer: coarse)').matches) return 'on-click';
+  const isIos = scope.CSS?.supports?.('-webkit-touch-callout', 'none') ?? false;
+  const takesStills = scope.ImageCapture && scope.navigator?.mediaDevices?.getUserMedia;
+  return takesStills && !isIos ? 'at-once' : 'camera-app';
+}
+
 /** Stops every track of a stream — call this to release the camera. */
 export function stopStream(stream: MediaStream): void {
   for (const track of stream.getTracks()) track.stop();

@@ -60,6 +60,7 @@ import {
   validatePositions,
 } from '@selbstbehalt/fee-rules';
 import { toReviewPositions } from '../ocr/scan-flow';
+import { loadAllInvoicePages } from '../ocr/scan-ocr';
 import { imageData } from '../test-utils/images';
 
 beforeEach(() => {
@@ -122,18 +123,45 @@ async function waitPastDebounce() {
 const SAMPLE_OCR_TEXT = 'Praxis Dr. med. Mustermann\n1  Beratung  2,3  10.73';
 
 describe('InvoiceReview — create mode', () => {
-  it('always renders the OCR scanner (no toggle button)', () => {
-    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
-    expect(screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)')).toBeInTheDocument();
-    expect(screen.queryByText('Rechnung scannen / hochladen')).not.toBeInTheDocument();
+  const fileInput = () => screen.queryByLabelText('Rechnungsdateien (Bilder oder PDFs)');
+
+  it('starts with the capture alone and goes on to the form by hand', async () => {
+    const user = userEvent.setup();
+    render(InvoiceReviewTestHarness, { props: { mode: 'create', initialStep: 'capture' } });
+    expect(fileInput()).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Rechnungsdatum/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Von Hand eintragen' }));
+
+    expect(fileInput()).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Rechnungsdatum/)).toBeInTheDocument();
+    expect(screen.getByText('Ohne Scan, von Hand eingetragen')).toHaveFocus();
   });
 
-  it('accepts a shared file without a toggle (issue #158)', async () => {
+  it('returns from a second capture without losing the form', async () => {
+    const user = userEvent.setup();
+    render(InvoiceReviewTestHarness, { props: { mode: 'create', initialStep: 'capture' } });
+    await user.click(screen.getByRole('button', { name: 'Von Hand eintragen' }));
+    await user.type(screen.getByLabelText(/Leistungserbringer/), 'Praxis Muster');
+
+    await user.click(screen.getByRole('button', { name: 'Rechnung aufnehmen' }));
+    await user.click(screen.getByRole('button', { name: 'Zurück zur Rechnung' }));
+
+    expect(screen.getByLabelText(/Leistungserbringer/)).toHaveValue('Praxis Muster');
+  });
+
+  it('scans a shared file at once, and only once (issue #158)', async () => {
+    const user = userEvent.setup();
     const sharedFile = new File(['x'], 'geteilte-rechnung.pdf', { type: 'application/pdf' });
-    render(InvoiceReviewTestHarness, { props: { mode: 'create', sharedFile } });
-    await waitFor(() =>
-      expect(screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)')).toBeInTheDocument(),
-    );
+    render(InvoiceReviewTestHarness, {
+      props: { mode: 'create', initialStep: 'capture', sharedFile },
+    });
+    const again = await screen.findByRole('button', { name: 'Neu aufnehmen' });
+    expect(loadAllInvoicePages).toHaveBeenCalledOnce();
+
+    await user.click(again);
+    expect(fileInput()).toBeInTheDocument();
+    expect(loadAllInvoicePages).toHaveBeenCalledOnce();
   });
 
   it('shows the "empty positions" hint initially', () => {
@@ -178,7 +206,7 @@ describe('InvoiceReview — create mode', () => {
       },
     ] satisfies ReviewPositionRow[]);
 
-    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
+    render(InvoiceReviewTestHarness, { props: { mode: 'create', initialStep: 'capture' } });
     const file = new File(['x'], 'rechnung.png', { type: 'image/png' });
     await userEvent.upload(screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'), file);
 
@@ -292,7 +320,7 @@ describe('InvoiceReview — Zahlungsziel (issue #288)', () => {
       printedTotal: null,
     } as never);
 
-    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
+    render(InvoiceReviewTestHarness, { props: { mode: 'create', initialStep: 'capture' } });
     const file = new File(['x'], 'rechnung.png', { type: 'image/png' });
     await userEvent.upload(screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'), file);
 
@@ -309,7 +337,7 @@ describe('InvoiceReview — Zahlungsziel (issue #288)', () => {
       printedTotal: null,
     } as never);
 
-    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
+    render(InvoiceReviewTestHarness, { props: { mode: 'create', initialStep: 'capture' } });
     const file = new File(['x'], 'rechnung.png', { type: 'image/png' });
     await userEvent.upload(screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'), file);
 
@@ -394,7 +422,7 @@ describe('InvoiceReview — printed total against the sum of the positions', () 
       violations: [],
       printedTotal: 107.4,
     } as never);
-    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
+    render(InvoiceReviewTestHarness, { props: { mode: 'create', initialStep: 'capture' } });
     const file = new File(['x'], 'rechnung.png', { type: 'image/png' });
     await userEvent.upload(screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'), file);
     await waitFor(() => expect(totalInput()).toHaveValue(107.4));

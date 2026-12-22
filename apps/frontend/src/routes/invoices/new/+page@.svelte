@@ -45,6 +45,8 @@
   // was stored in, then strip the query param so a reload doesn't retry an
   // already-consumed id.
   let sharedFile = $state<File | null>(null);
+  /** Read once: the parameter is gone by the time the form appears. */
+  const isShared = page.url.searchParams.has('share');
 
   onMount(async () => {
     const shareId = page.url.searchParams.get('share');
@@ -111,6 +113,8 @@
       {saving}
       {formError}
       {sharedFile}
+      openCamera={!isShared}
+      leaveHref={resolve('/')}
       invoiceHistory={loadInvoiceHistory}
       onSave={handleSave}
     >

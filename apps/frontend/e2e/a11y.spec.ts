@@ -19,9 +19,14 @@ import {
   abortApi,
   insured,
   mockBackend,
+  mockCamera,
   openFullyExpandedInsuredForm,
   PERSON,
   PERSON_ID,
+  PHONE,
+  pointCameraAt,
+  stubScan,
+  uploadInvoice,
 } from './fixtures';
 
 /** The mobile bottom nav is `sm:hidden`, so its tests need a sub-640px viewport. */
@@ -141,7 +146,7 @@ const ROUTES: RouteState[] = [
     populated: true,
     ready: (page) => [page.getByRole('region', { name: 'Zu tun' })],
   },
-  // The OCR scanner panel is always visible (no toggle), so it is covered here.
+  // The choice how to capture; the form behind it is in the core flows below.
   {
     path: '/invoices/new',
     populated: true,
@@ -389,19 +394,8 @@ test.describe('axe: core flows', () => {
     await page.goto('/invoices/new');
     await expect(page.getByRole('heading', { level: 1, name: 'Rechnung erfassen' })).toBeVisible();
 
-    // Drive the scan through the dev-only hook, as scan.spec.ts does: it
-    // bypasses the headless-incompatible image codec and the model-downloading
-    // OCR binding, while parsing, review and the preview render for real.
-    await page.waitForFunction(
-      () =>
-        typeof (window as unknown as { __selbstbehaltStubScan?: unknown })
-          .__selbstbehaltStubScan === 'function',
-    );
-    await page.evaluate(
-      (text) =>
-        (
-          window as unknown as { __selbstbehaltStubScan: (t: string) => void }
-        ).__selbstbehaltStubScan(text),
+    await stubScan(
+      page,
       [
         'Praxis Dr. med. Mustermann',
         'Alice Anders',
@@ -409,14 +403,7 @@ test.describe('axe: core flows', () => {
         '250 Blutentnahme 2,3 5,36',
       ].join('\n'),
     );
-    await page.setInputFiles('input[type="file"]', {
-      name: 'rechnung.png',
-      mimeType: 'image/png',
-      buffer: Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
-        'base64',
-      ),
-    });
+    await uploadInvoice(page);
 
     await expect(page.getByText('Gescannte Vorlage')).toBeVisible();
     await expect(page.getByRole('img', { name: /Vorschau der gescannten Rechnung/ })).toBeVisible();
@@ -605,11 +592,38 @@ test.describe('axe: form validation error states', () => {
   test('invoice new form rejects a missing Leistungserbringer', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await page.goto('/invoices/new');
-    await expect(page.getByRole('heading', { level: 1, name: 'Rechnung erfassen' })).toBeVisible();
+    await page.getByRole('button', { name: 'Von Hand eintragen' }).click();
     // The form is `novalidate`, so its own checks run on an untouched form.
     await page.getByRole('button', { name: 'Rechnung speichern' }).click();
 
     await expect(page.getByRole('alert')).toHaveText('Bitte den Leistungserbringer eingeben.');
+    await expectNoViolations(page);
+  });
+});
+
+test.describe('axe: capturing on a phone', () => {
+  test.use(PHONE);
+
+  test('the camera, a page that is hard to read, and the pages so far', async ({ page }) => {
+    await mockBackend(page, { populated: true });
+    await mockCamera(page);
+    await page.goto('/invoices/new');
+    await pointCameraAt(page, 'readable');
+    await expectNoViolations(page);
+
+    await page.getByRole('button', { name: 'Seite aufnehmen' }).click();
+    await expect(page.getByRole('button', { name: 'Fertig' })).toBeVisible();
+    await expectNoViolations(page);
+
+    await page.getByRole('button', { name: '1 Seite ansehen' }).click();
+    await expect(page.getByRole('heading', { name: '1 Seite aufgenommen' })).toBeFocused();
+    await expectNoViolations(page);
+
+    await page.getByRole('button', { name: 'Weitere Seite' }).click();
+    await pointCameraAt(page, 'washed-out');
+    await page.getByRole('button', { name: 'Weitere Seite aufnehmen' }).click();
+    await page.getByRole('button', { name: 'Fertig' }).click();
+    await expect(page.getByRole('heading', { name: 'Seite 2 ist zu blass' })).toBeFocused();
     await expectNoViolations(page);
   });
 });
@@ -673,6 +687,7 @@ test.describe('keyboard operability', () => {
   test('invoice form exposes its fields to Tab in visual order', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await page.goto('/invoices/new');
+    await page.getByRole('button', { name: 'Von Hand eintragen' }).click();
     const insured = page.locator('#field-insured');
     await expect(insured).toBeVisible();
 

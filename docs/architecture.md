@@ -322,7 +322,7 @@ die ONNX-Runtime-WASM (`scripts/copy-ort-wasm.mjs`).
 /insured                → Alle versicherten Personen (Top-Level-Einstieg, gruppiert nach Vertrag)
 /insured/[id]           → Versicherte Person: BRE-Staffel + Günstigerprüfungs-Verdikt je Leistungsjahr + Rechnungsliste
 /invoices               → Rechnungsliste (alle Rechnungen, nach nächstem Schritt gegliedert; Person, Jahr, Suche)
-/invoices/new           → Rechnung erfassen (manuell oder via OCR-Scan)
+/invoices/new           → Rechnung erfassen: erst aufnehmen (Foto, PDF) oder von Hand, dann das Formular (§6.1)
 /invoices/[id]          → Rechnung: ihre Schritte, der nächste als Hauptknopf, Beträge, Positionen, Verlauf
 /invoices/[id]/edit     → Rechnung bearbeiten oder durch eine korrigierte ersetzen (`?replace=1`)
 /invoices/[id]/submit   → Einreichen: ob es sich lohnt, dann Weg und Datum (auch zum Korrigieren)
@@ -455,7 +455,7 @@ nicht.
 
 | Komponente | Datei | Zweck |
 |---|---|---|
-| `OCRScanner` | `packages/medic-invoice-check/src/lib/components/OCRScanner.svelte` | Kamera-Aufnahme + PaddleOCR-Aufruf |
+| `OCRScanner` | `packages/medic-invoice-check/src/lib/components/OCRScanner.svelte` | Von der Papierrechnung, dem Foto oder dem PDF bis zum `ScanResult`: Kameraweg wählen, Seiten klären, erkennen (§6.1); darin `CameraView` (Kamera der App) und `CapturedPages` (aufgenommene Seiten) |
 | `InvoicePagePreview` | `packages/medic-invoice-check/src/lib/components/InvoicePagePreview.svelte` | Seitenvorschau je Dokumentseite (§6.1): gescannte Seite mit eingezeichneten erkannten Textzeilen, Textlayer-Seite als benannter Zustand ohne Bild; hebt in beiden Fällen die Quellzeile der geprüften Position hervor |
 | `GCPCard` | `lib/components/GCPCard.svelte` | Günstigerprüfungs-Verdikt je Leistungsjahr (auf `/insured/[id]`) |
 | `InvoiceDetail` | `lib/components/InvoiceDetail.svelte` | Die Rechnungsseite: Kopf, Schrittliste, Hauptknopf, Beträge, Positionen, Verlauf; führt jede Statusänderung aus und meldet sie der ladenden Seite |
@@ -531,13 +531,15 @@ was er liefert, sind erkannte Positionen und Beanstandungen.
 
 | Modul | Aufgabe |
 |---|---|
-| `ocr/capture.ts`, `ocr/preprocess.ts`, `ocr/quality.ts` | Aufnahme, Bildvorverarbeitung, Qualitätsbewertung vor dem OCR-Lauf |
+| `ocr/capture.ts`, `ocr/preprocess.ts`, `ocr/quality.ts` | Aufnahme und Wahl des Kamerawegs, Bildvorverarbeitung, Qualitätsbewertung vor dem OCR-Lauf |
+| `ocr/captured-pages.ts` | die Seiten einer Rechnung zwischen Aufnahme und Erkennung: Herkunft und Urteil je Seite, anhängen und ersetzen |
 | `ocr/pdf.ts` | Textlayer-zuerst-Pfad für digital erzeugte PDFs (`pdfjs`) |
 | `ocr/engine.ts`, `ocr/ocr-client.ts`, `workers/ocr.worker.ts` | injizierbare Engine-Naht, Worker-Protokoll, ONNX-Runtime-Anbindung (Kapitel 8.2) |
 | `ocr/scan-flow.ts`, `ocr/scan-ocr.ts` | Verkettung Aufnahme → Erkennung → Parsen → Ergebnis |
 | `ocr/preview.ts` | heruntergerechnete Seitenkopie für den Review (nie persistiert) |
 | `@selbstbehalt/fee-rules` (eigenes Paket, `packages/fee-rules`) | Strukturparser, Regelprüfung, Betragsprüfung (`charged-amount.ts`) und die versionierten Lookup-Tabellen (Kapitel 8.3); wird hier re-exportiert |
-| `components/OCRScanner.svelte`, `InvoiceReview.svelte`, `InvoicePagePreview.svelte` | Scan- und Review-Oberfläche |
+| `components/OCRScanner.svelte` mit `CameraView.svelte` und `CapturedPages.svelte` | Aufnahme-Oberfläche |
+| `components/InvoiceReview.svelte`, `InvoicePagePreview.svelte` | Review-Oberfläche; `InvoiceReview` zeigt beim Anlegen zuerst nur die Aufnahme und meldet den Wechsel über `step` |
 
 Die Engine-Naht ist der Grund, warum das Paket testbar ist: die eigentliche
 ONNX-Runtime hängt hinter einer injizierbaren Schnittstelle und landet in einem
@@ -1168,7 +1170,10 @@ sequenceDiagram
             P-->>S: Zeilen (confidence = 1)
         else Foto oder Seite ohne Textlayer
             S->>Q: Schärfe, Helligkeit, Kontrast, Glanz (256-px-Kopie)
-            Q-->>S: Warnung mit Hinweis — nie blockierend
+            Q-->>S: Urteil je Seite — nie blockierend
+            opt Seite schlecht lesbar
+                S->>N: „Seite 2 ist unscharf“: neu aufnehmen oder so lassen?
+            end
             S->>W: ImageData (Transfer, Zero-Copy)
             W-->>S: Zeilen { text, bbox, confidence }
         end
@@ -1182,7 +1187,7 @@ sequenceDiagram
 
 1. **Aufnahme.** Der Nutzer fotografiert die Rechnung (Kamera, mehrere Seiten
    in Folge) oder wählt PDF(s)/Bild(er) — auch gemischt; alle Seiten bilden
-   **eine** Rechnung.
+   **eine** Rechnung. Welche Kamera aufgeht, hängt vom Gerät ab (s. u.).
 2. **Textlayer-Pfad** für digital erzeugte PDFs (Praxissoftware, „als PDF
    drucken"): `pdfjs` liest den Textlayer je Seite direkt aus
    (`getTextContent()`, Issue #278) — kein Rasterisieren, kein OCR nötig. Eine
@@ -1194,8 +1199,8 @@ sequenceDiagram
    heruntergerechneten Kopie (längste Kante 256 px): Schärfe (Varianz des
    Laplace-Operators), Helligkeit (mittlere Luma) und Kontrast
    (Luma-Standardabweichung), Glanz/Überbelichtung (Anteil geclippter Pixel).
-   Bei schlechter Bewertung eine Warnung mit konkreten Hinweisen **vor** dem
-   OCR-Lauf; nie blockierend („Trotzdem erkennen", ADR-0012).
+   Eine schlecht lesbare Seite wird **vor** dem OCR-Lauf benannt, mit konkretem
+   Hinweis; nie blockierend („So lassen", ADR-0012).
 4. **Bildvorverarbeitung** (Canvas API): Graustufen, Kontrastverstärkung.
 5. **Texterkennung** mit PP-OCRv6 (`ppu-paddle-ocr`, ONNX Runtime,
    WebGPU/WASM) im Web Worker → Array von `{ text, bbox, confidence }`.
@@ -1204,6 +1209,22 @@ sequenceDiagram
 7. **Person erkennen** (nur in der Hauptanwendung, s. u.).
 8. **Review-Screen** mit Seitenvorschau (s. u.); bei Bestätigung `POST` an die
    API — ausschließlich strukturierte Metadaten.
+
+**Welche Kamera? (`cameraPlan` in `ocr/capture.ts`, Issue #380).** Entscheidend ist, wie gut das
+Foto wird, das der Browser liefern kann:
+
+| Gerät | Aufnahme |
+|---|---|
+| Handy oder Tablet, dessen Browser Fotos in voller Auflösung macht (Chrome auf Android) | Die Kamera der App öffnet sich von selbst, mit Live-Hinweisen im Sucher |
+| iPhone und iPad; jedes Touch-Gerät ohne `ImageCapture` oder ohne Kamerazugriff (kein HTTPS) | „Rechnung fotografieren" öffnet die Kamera-App des Geräts (`<input capture>`) |
+| Computer | Datei wählen oder hineinziehen steht vorn, die Webcam ist ein Angebot |
+
+Auf dem iPhone kostet das die Live-Hinweise und einen Tipp, denn ein Browser öffnet die Kamera-App
+nie von selbst. Dafür ist das Foto deutlich besser lesbar. Dass es `ImageCapture` gibt, reicht als
+Merkmal nicht: Safari hat es seit 18.4, `takePhoto()` nimmt in WebKit aber die **kleinste**
+Fotogröße des laufenden Videoformats. Erkannt wird iOS deshalb an der CSS-Eigenschaft
+`-webkit-touch-callout`, die nur WebKit dort kennt, nicht am User-Agent. Die Prüfung aus Schritt 3
+gilt für beide Wege.
 
 **Für wen ist die Rechnung? (`lib/utils/person-recognition.ts`).** Die Person entscheidet, auf
 welchen Selbstbehalt und welche BRE eine Rechnung zählt, und in der Anschrift steht oft nicht sie,
@@ -1266,29 +1287,25 @@ Seitennummer, sobald eine Seite keinen Eintrag hat (Textlayer bis Issue #362,
 „Seite 1 von 1", und eine Kürzung durch `PREVIEW_MAX_PAGES` wird als Hinweis
 sichtbar statt stillschweigend.
 
-Dieselbe Komponente zeigt auch die Aufnahme, die die Qualitätswarnung
-(Schritt 2b) beanstandet — „zu dunkel" ist deutlich leichter zu befolgen, wenn
-das Foto daneben steht. Dort ist die Zeilenliste per `showRecognizedLines={false}`
-abgeschaltet: die Erkennung ist noch nicht gelaufen, eine Null wäre also nicht
-„nichts gefunden", sondern „nichts versucht".
-
 **Mehrseitige Rechnungen.** Mehrseitigkeit ist nicht auf PDFs beschränkt: eine
 zweiseitige Papierrechnung darf als mehrere Fotos ausgewählt (`<input multiple>`,
 `filesToAllPages`) oder in einer Kamerasitzung in Folge aufgenommen werden — der
-Auslöser hängt eine Seite an und lässt die Kamera offen, „Fertig – erkennen"
-startet die Erkennung. Gemischte Auswahlen (zwei Fotos + ein PDF) werden zu
+Auslöser hängt eine Seite an und lässt die Kamera offen, „Fertig" startet die
+Erkennung. Die Kamera zu schließen wirft nichts weg, es zeigt die bisherigen
+Seiten. Gemischte Auswahlen (zwei Fotos + ein PDF) werden zu
 *einer* Seitenfolge verkettet. Die Reihenfolge einer Dateiauswahl ist
 browserabhängig und wird daher numerisch nach Dateiname sortiert (`seite-2` vor
 `seite-10`); eine Drag-&-Drop-Reihenfolge bleibt unangetastet, denn die hat der
 Nutzer gewählt. Die Seitenvorschau macht eine falsche Reihenfolge sichtbar.
 
-Weil `mergeQualityReports` die Einzelurteile bewusst zu einem zusammenfasst,
-behält der Scanner die Berichte je Seite und nennt über `failingPageNumbers` die
-beanstandete Seite („Betrifft Seite 2 von 2") — sonst müsste der Nutzer alle
-Blätter neu fotografieren. Jeder Bericht trägt dafür seine
-**Dokument**-Seitennummer (`PageQualityReport`): bewertet werden nur
-rasterisierte Seiten, in einem PDF mit Textlayer-Seiten ist der n-te Bericht also
-nicht das n-te Blatt (Issue #362).
+**Nur die schlechte Seite noch einmal (`ocr/captured-pages.ts`).** Jede Seite
+trägt ihr eigenes Urteil und ihre Herkunft. Ist eine schlecht lesbar, hält der
+Ablauf an, zeigt alle Seiten nebeneinander und nennt die eine („Seite 2 ist
+unscharf"): neu aufnehmen bzw. durch eine andere Datei ersetzen, so lassen oder
+löschen. Die übrigen Seiten und die Reihenfolge bleiben. Ist nichts mehr offen,
+liest er von selbst weiter. Während des Lesens steht da, welche Seite gerade an
+der Reihe ist; „Abbrechen" beendet den Worker, weil sich eine laufende Erkennung
+nicht unterbrechen lässt.
 
 Die Entscheidung Textlayer-vs-OCR fällt **pro Seite**, nicht pro Dokument — ein
 mehrseitiges PDF kann digital erzeugte und gescannte Seiten mischen. Beide
@@ -1296,7 +1313,7 @@ Pfade münden in derselben `OcrResult[]`-Form (Textlayer-Zeilen mit fixer
 `confidence: 1`), sodass Parser und Review-Screen die Quelle nicht
 unterscheiden müssen.
 
-**Qualitätsprüfung (Schritt 2b, Issues #279/#281).** Die Metriken liegen in
+**Qualitätsprüfung (Schritt 3, Issues #279/#281).** Die Metriken liegen in
 `ocr/preprocess.ts`, die Schwellen und Hinweistexte in `ocr/quality.ts` — rein
 lokal, deterministisch, ohne Canvas/DOM/Netzwerk. Sie greifen quellenübergreifend
 an genau einer Stelle (`OCRScanner`), also gleichermaßen für Kameraaufnahme,
@@ -1322,7 +1339,7 @@ als unscharf gemessenen Bildes („Reflexion vermeiden" statt „ruhig halten") 
 Reflexionen löschen den Text darunter aus, ein heller Scan behält seine
 Buchstabenkanten.
 
-Dieselben Metriken speisen die Live-Hinweise in der Kameravorschau (Issue #281):
+Dieselben Metriken speisen die Live-Hinweise in der Kamera der App (Issue #281):
 Der Vorschauframe wird ~2,5-mal pro Sekunde direkt in verkleinerter Auflösung
 abgegriffen und bewertet; das Overlay zeigt den obersten Hinweis bzw. ein
 „Passt"-Signal. Beim Auslösen bleibt `ImageCapture.takePhoto()` erste Wahl

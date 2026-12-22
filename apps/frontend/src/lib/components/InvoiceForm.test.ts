@@ -224,6 +224,23 @@ describe('InvoiceForm — create mode (wrapper)', () => {
   });
 });
 
+describe('InvoiceForm — while capturing', () => {
+  it('offers nothing to fill in or to save, and keeps what was typed', async () => {
+    const user = userEvent.setup();
+    render(InvoiceForm, {
+      props: { mode: 'create', insuredOptions: INSURED_OPTIONS, onSave: vi.fn() },
+    });
+    await user.type(screen.getByRole('textbox', { name: 'Notizen' }), 'Knie');
+
+    await user.click(screen.getByRole('button', { name: 'Erfassen' }));
+    expect(screen.queryByRole('textbox', { name: 'Notizen' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rechnung speichern' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Zum Formular' }));
+    expect(screen.getByRole('textbox', { name: 'Notizen' })).toHaveValue('Knie');
+  });
+});
+
 describe('InvoiceForm — who the invoice is for', () => {
   const FAMILY = [
     { id: 'ip-t', name: 'Thomas Berger', birthDate: '1980-02-01' },

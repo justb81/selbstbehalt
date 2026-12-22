@@ -342,3 +342,87 @@ export async function openFullyExpandedInsuredForm(
   await page.getByRole('button', { name: /Grenze hinzufügen/ }).click();
   await expect(page.getByRole('columnheader', { name: 'Bis (€)' })).toBeVisible();
 }
+
+/** Enough of a file for the picker; {@link stubScan} replaces what is read from it. */
+const PNG_1x1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+/**
+ * On a page with the scanner: makes every scan recognise `text`, through the dev-only
+ * hook of `scan-ocr.ts`. It bypasses the headless-incompatible image codec and the
+ * model-downloading OCR binding, while capture, parsing, review and save run for real.
+ */
+export async function stubScan(page: Page, text: string): Promise<void> {
+  type Hook = { __selbstbehaltStubScan?: (text: string) => void };
+  await page.waitForFunction(() => !!(window as unknown as Hook).__selbstbehaltStubScan);
+  await page.evaluate((t) => (window as unknown as Hook).__selbstbehaltStubScan!(t), text);
+}
+
+/** Picks a picture of an invoice in the scanner's file dialog. */
+export async function uploadInvoice(page: Page): Promise<void> {
+  await page.getByLabel('Rechnungsdateien (Bilder oder PDFs)').setInputFiles({
+    name: 'rechnung.png',
+    mimeType: 'image/png',
+    buffer: PNG_1x1,
+  });
+}
+
+/** Browser contexts for a phone; add {@link mockCamera} for the camera itself. */
+export const PHONE = {
+  viewport: { width: 390, height: 844 },
+  hasTouch: true,
+  isMobile: true,
+};
+
+/**
+ * Gives the page a camera that films a drawn sheet, `readable` or washed out, see
+ * {@link pointCameraAt}. Call it before the first navigation. With `ios` the browser
+ * looks like the one of an iPhone, which has `ImageCapture` too.
+ */
+export async function mockCamera(page: Page, { ios = false } = {}): Promise<void> {
+  await page.addInitScript((isIos) => {
+    const scope = window as unknown as { __sheet: string; ImageCapture: unknown };
+    scope.__sheet = 'readable';
+    // The still photo itself fails, so the app falls back to the frames of the canvas.
+    scope.ImageCapture = class {
+      takePhoto = () => Promise.reject(new Error('no still'));
+    };
+    if (isIos) {
+      const supports = CSS.supports.bind(CSS) as (...args: string[]) => boolean;
+      CSS.supports = (...args: string[]) =>
+        args[0] === '-webkit-touch-callout' || supports(...args);
+    }
+    const media = {
+      async getUserMedia() {
+        const canvas = Object.assign(document.createElement('canvas'), { width: 540, height: 960 });
+        const context = canvas.getContext('2d')!;
+        const draw = () => {
+          context.fillStyle = scope.__sheet === 'readable' ? '#ddd' : '#888';
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          if (scope.__sheet === 'readable') {
+            context.fillStyle = '#111';
+            for (let y = 60; y < 900; y += 40) {
+              for (let x = 40; x < 500; x += 24) context.fillRect(x, y, 14, 18);
+            }
+          }
+        };
+        draw();
+        setInterval(draw, 50);
+        return canvas.captureStream(20);
+      },
+    };
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: media });
+  }, ios);
+}
+
+/** Changes what {@link mockCamera} films. */
+export async function pointCameraAt(page: Page, sheet: 'readable' | 'washed-out'): Promise<void> {
+  await page.evaluate((s) => {
+    (window as unknown as { __sheet: string }).__sheet = s;
+  }, sheet);
+  await expect(
+    page.getByText(sheet === 'readable' ? /jetzt auslösen|Weiter auslösen/ : /kontrastarm/),
+  ).toBeVisible();
+}

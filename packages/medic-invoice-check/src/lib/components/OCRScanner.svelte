@@ -1,86 +1,73 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  OCRScanner (docs/architecture.md §6.1/§5.2, issue #26): captures an invoice frame —
-  from the camera, a file/PDF upload, or a drag-and-drop — preprocesses it,
-  runs client-side OCR with live progress, parses it against a fee schedule
-  guessed from the recognised text (issues #183/#224 — see `detectProviderType`
-  in `../utils/goae-parser`), and hands the resulting `ScanResult` to its
-  parent for review. There is no manual pre-scan schedule selection; a wrong
-  guess is corrected afterwards via the per-position Kategorie picker in
-  `InvoiceReview`, same as any other misread field.
+  OCRScanner (docs/architecture.md §6.1/§5.2, issue #26): from a paper invoice, photos or
+  a PDF to a parsed `ScanResult`. It captures the pages, has the user settle the ones that
+  are hard to read, recognises them on the device and parses them against a fee schedule
+  guessed from the text (issues #183/#224). A wrong guess is corrected afterwards via the
+  per-position Kategorie in `InvoiceReview`, like any other misread field.
 
-  Capture quality is judged before the expensive step, not after it: every
-  rasterised page is measured (issue #279) and a frame that reads as blurred,
-  dark or glare-struck raises a warning with concrete advice *before* OCR runs.
-  The warning never blocks — "Trotzdem erkennen" always proceeds. During the
-  live camera preview the same metrics drive an overlay that guides the shot as
-  it is framed (issue #281).
+  Which camera takes the photo is decided by `cameraPlan` (issue #380): the in-app one,
+  which can open by itself, or the phone's own camera app.
 
-  Privacy by design: the frame is recognised on-device and only the parsed
-  text/metadata leaves this component — never the image — and nothing is uploaded
-  here (docs/architecture.md §2.2, §8.1). A downscaled copy of each page is handed to the
-  parent alongside the result so the review screen can show what was read; it
-  lives in memory only, is never persisted, and the parent drops it when the
-  invoice is saved or abandoned (docs/architecture.md §8.1).
+  Capture quality is judged before the expensive step, not after it (issue #279). The
+  verdict never blocks (ADR-0012), and only the page in question is taken again.
 
-  The capture/preprocess/recognise steps are injectable via `deps` so the flow
-  is unit-testable without a real camera, worker or DOM.
+  Privacy by design: frames are recognised on-device and only the parsed text/metadata
+  leaves this component, together with a downscaled copy of each page for the review
+  screen, which the parent drops when the invoice is saved or abandoned. Nothing is
+  uploaded or persisted here (docs/architecture.md §2.2, §8.1).
+
+  The capture/preprocess/recognise steps are injectable via `deps` so the flow is
+  unit-testable without a real camera, worker or DOM.
 -->
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
 
   import {
+    cameraPlan as defaultCameraPlan,
     capturePhoto as defaultCapturePhoto,
     grabPreviewFrame as defaultGrabPreviewFrame,
     requestCameraStream as defaultRequestCameraStream,
     stopStream as defaultStopStream,
     sortFilesByName,
-    CaptureError,
+    type CameraPlan,
   } from '../ocr/capture';
-  import { preprocess as defaultPreprocess, QUALITY_METRIC_MAX_SIDE } from '../ocr/preprocess';
   import {
-    assessImageQuality as defaultAssessQuality,
-    failingPageNumbers,
-    mergeQualityReports,
-    QUALITY_OK_HINT,
-    type PageQualityReport,
-    type QualityReport,
-  } from '../ocr/quality';
-  import { loadAllInvoicePages, recognizeInvoiceImage } from '../ocr/scan-ocr';
+    isDoubtful,
+    placePages,
+    type CapturedPage,
+    type CaptureTarget,
+    type PageSource,
+  } from '../ocr/captured-pages';
+  import { preprocess as defaultPreprocess, QUALITY_METRIC_MAX_SIDE } from '../ocr/preprocess';
+  import { assessImageQuality as defaultAssessQuality } from '../ocr/quality';
+  import { disposeScanOcr, loadAllInvoicePages, recognizeInvoiceImage } from '../ocr/scan-ocr';
   import { buildScanResult, type ScanResult } from '../ocr/scan-flow';
   import {
     buildScanPreview,
-    createPagePreview,
     createTextPagePreview,
-    PREVIEW_MAX_PAGES,
-    type ImagePagePreview,
     type PageLineRange,
     type PagePreview,
     type ScanPreview,
   } from '../ocr/preview';
   import { SUPPORTED_INVOICE_SCHEDULES, loadFeeTable } from '@selbstbehalt/fee-rules';
-  import {
-    isScanImagePage,
-    type OcrProgress,
-    type OcrResult,
-    type ScanImagePage,
-    type ScanPage,
-  } from '../ocr/types';
-  import LoadingState from './LoadingState.svelte';
-  import InvoicePagePreview from './InvoicePagePreview.svelte';
+  import type { OcrProgress, OcrResult, ScanPage } from '../ocr/types';
+  import CameraView, { type CameraDeps } from './CameraView.svelte';
+  import CapturedPages from './CapturedPages.svelte';
+  import PageThumbnail from './PageThumbnail.svelte';
   import { Button } from '@selbstbehalt/ui/button';
   import { Progress } from '@selbstbehalt/ui/progress';
-  import { Alert, AlertDescription, AlertTitle } from '@selbstbehalt/ui/alert';
+  import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
   import CameraIcon from '@lucide/svelte/icons/camera';
   import FileIcon from '@lucide/svelte/icons/file';
+  import FileTextIcon from '@lucide/svelte/icons/file-text';
+  import PencilIcon from '@lucide/svelte/icons/pencil';
   import ScanIcon from '@lucide/svelte/icons/scan';
-  import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
-  import XIcon from '@lucide/svelte/icons/x';
   import { cn } from '@selbstbehalt/ui/utils';
 
   /** Injection points so the scanner can run without a camera/worker (tests). */
-  interface ScannerDeps {
+  interface ScannerDeps extends CameraDeps {
     /** Expands the whole selection into one page list (multi-sheet invoices). */
     filesToPages: (files: File[]) => Promise<ScanPage[]>;
     preprocess: (image: ImageData) => ImageData;
@@ -88,566 +75,383 @@
       image: ImageData,
       onProgress?: (progress: OcrProgress) => void,
     ) => Promise<OcrResult[]>;
-    requestCameraStream: () => Promise<MediaStream>;
-    stopStream: (stream: MediaStream) => void;
-    capturePhoto: (stream: MediaStream, video: HTMLVideoElement) => Promise<ImageData>;
-    /** Judges one frame's capture quality (issues #279/#281). */
-    assessQuality: (image: ImageData) => QualityReport;
-    /** Grabs a small preview frame for the live quality overlay (issue #281). */
-    grabPreviewFrame: (video: HTMLVideoElement) => Promise<ImageData | null>;
+    cameraPlan: () => CameraPlan;
   }
-
-  /**
-   * How often the live preview is sampled, in milliseconds (issue #281). At
-   * ~2.5 samples a second the advice keeps up with the user repositioning the
-   * page, while leaving the main thread free between ticks — each tick only
-   * touches a 256 px copy, but the preview must never stutter.
-   */
-  const LIVE_SAMPLE_INTERVAL_MS = 400;
 
   let {
     onScanned,
-    deps = {},
+    onSkip,
+    resuming = false,
+    openCamera = false,
+    leaveHref = undefined,
     autoFile = null,
+    deps = {},
   }: {
     /**
-     * Called with the parsed result once a frame has been recognised, plus the
-     * in-memory page previews the review screen draws the recognised lines on
-     * (docs/architecture.md §6.1). The preview holds pixels — it is never persisted or
-     * uploaded, and the caller must drop it when the scan is saved or abandoned.
+     * Called with the parsed result once the pages have been recognised, plus the
+     * in-memory page previews the review screen draws the recognised lines on. The
+     * preview holds pixels: it is never persisted or uploaded, and the caller must drop
+     * it when the scan is saved or abandoned.
      */
     onScanned: (result: ScanResult, preview: ScanPreview) => void;
-    deps?: Partial<ScannerDeps>;
-    /**
-     * A file supplied by the caller (e.g. a PWA share target, issue #158)
-     * that is scanned immediately on mount, without user interaction.
-     */
+    /** On to the form without a (new) scan. */
+    onSkip: () => void;
+    /** The user comes from the form and may want to go back to it. */
+    resuming?: boolean;
+    /** Open the camera right away where the device is made for it ({@link CameraPlan}). */
+    openCamera?: boolean;
+    /** Where closing a camera that opened by itself leads; without it, to the choice. */
+    leaveHref?: string;
+    /** A file supplied by the caller (PWA share target, issue #158), scanned at once. */
     autoFile?: File | null;
+    deps?: Partial<ScannerDeps>;
   } = $props();
-
-  const DEFAULT_DEPS: ScannerDeps = {
-    filesToPages: (files) => loadAllInvoicePages(files),
-    preprocess: (image) => defaultPreprocess(image, { contrast: 1.2 }),
-    recognize: recognizeInvoiceImage,
-    requestCameraStream: () => defaultRequestCameraStream(),
-    stopStream: defaultStopStream,
-    capturePhoto: (s, v) => defaultCapturePhoto(s, v),
-    assessQuality: (image) => defaultAssessQuality(image),
-    grabPreviewFrame: (v) => defaultGrabPreviewFrame(v, QUALITY_METRIC_MAX_SIDE),
-  };
 
   // `deps` is injected once (tests) and never changes; capturing the initial
   // value here is intentional, so silence the seed-once reactivity warning.
   // svelte-ignore state_referenced_locally
-  const injected = { ...DEFAULT_DEPS, ...deps };
-  const {
-    filesToPages,
-    preprocess,
-    recognize,
-    requestCameraStream,
-    stopStream,
-    capturePhoto,
-    assessQuality,
-    grabPreviewFrame,
-  } = injected;
+  const steps: ScannerDeps = {
+    filesToPages: (files) => loadAllInvoicePages(files),
+    preprocess: (image) => defaultPreprocess(image, { contrast: 1.2 }),
+    recognize: recognizeInvoiceImage,
+    cameraPlan: defaultCameraPlan,
+    requestCameraStream: () => defaultRequestCameraStream(),
+    stopStream: defaultStopStream,
+    capturePhoto: (stream, video) => defaultCapturePhoto(stream, video),
+    assessQuality: (image) => defaultAssessQuality(image),
+    grabPreviewFrame: (video) => defaultGrabPreviewFrame(video, QUALITY_METRIC_MAX_SIDE),
+    ...deps,
+  };
+  const plan = steps.cameraPlan();
 
-  type Phase = 'idle' | 'camera' | 'processing' | 'quality-warning';
-  let phase = $state<Phase>('idle');
-  let progress = $state<OcrProgress | null>(null);
+  type Phase = 'start' | 'camera' | 'pages' | 'reading';
+  let phase = $state<Phase>('start');
   let error = $state<string | null>(null);
-  let stream: MediaStream | null = null;
-  let video = $state<HTMLVideoElement | null>(null);
-  let fileInput = $state<HTMLInputElement | null>(null);
-  let dragDepth = $state(0);
-  const isDragging = $derived(dragDepth > 0);
-
-  /** A document parked by the quality gate, awaiting the user's call (issue #279). */
-  interface PendingScan {
-    pages: ScanPage[];
-    /**
-     * Previews of {@link pages}, so the warning can show the frame it faults.
-     * Image pages only — a text-layer page has no frame to fault, and explaining
-     * that next to capture advice would be noise.
-     */
-    previews: ImagePagePreview[];
-    quality: QualityReport;
-    /** Document page numbers of the pages that failed, so the warning can name them. */
-    failingPages: number[];
-    /** How many pages the document has — the warning only names a sheet when >1. */
-    pageCount: number;
-    /** Which entry point produced the pages — drives the retake action. */
-    source: 'camera' | 'file';
-  }
-
-  // Raw: replaced as a whole, and the frames must not be wrapped in proxies.
-  let pending = $state.raw<PendingScan | null>(null);
 
   /**
-   * Sheets shot in the current camera session, awaiting "Fertig". Full-resolution
-   * frames, so they are dropped on cancel/unmount as well as after recognition.
-   * The array itself is not reactive (the frames are heavy and never rendered);
-   * {@link capturedCount} drives the UI.
+   * Full-resolution frames of the current invoice. Raw, because they must not be wrapped
+   * in proxies, and dropped as soon as they are read or the view is left.
    */
-  let capturedPages: ScanPage[] = [];
-  let capturedCount = $state(0);
+  let pages = $state.raw<CapturedPage[]>([]);
+  let target = $state<CaptureTarget>('new');
+  /** No more pages to come: once none is doubtful, recognition starts by itself. */
+  let complete = false;
 
-  /** Latest live verdict on the camera preview, or null before the first tick. */
-  let liveQuality = $state<QualityReport | null>(null);
-  /** Cancels the preview sampling loop; bumped on every teardown. */
-  let sampleToken = 0;
+  let openedByItself = $state(false);
+  let fileInput = $state<HTMLInputElement | null>(null);
+  let photoInput = $state<HTMLInputElement | null>(null);
 
-  /** The single line the live overlay shows: the root cause, or the all-clear. */
-  const liveHint = $derived(
-    liveQuality === null ? null : (liveQuality.issues[0]?.liveHint ?? QUALITY_OK_HINT),
+  let progress = $state<OcrProgress | null>(null);
+  let readIndex = $state(0);
+  /** Name of a single chosen file, shown while it is read. */
+  let documentName = $state<string | null>(null);
+  /** Identifies the run in flight; a newer one or a cancel makes it stale. */
+  let run = 0;
+
+  const retakeNumber = $derived(
+    typeof target === 'number' ? pages.findIndex((page) => page.id === target) + 1 : null,
   );
+  const lastImage = $derived(pages.at(-1)?.preview?.image ?? null);
+  const readingImage = $derived(pages[readIndex]?.preview?.image ?? null);
+  const readingLabel = $derived.by(() => {
+    if (progress?.phase === 'init') return 'Texterkennung wird vorbereitet …';
+    if (pages.length > 1) return `Seite ${readIndex + 1} von ${pages.length}`;
+    return 'Text wird erkannt …';
+  });
 
   function messageFor(err: unknown): string {
-    if (err instanceof CaptureError) return err.message;
-    if (err instanceof Error) return err.message;
-    return 'Die Rechnung konnte nicht verarbeitet werden.';
+    return err instanceof Error ? err.message : 'Die Rechnung konnte nicht verarbeitet werden.';
   }
 
-  /**
-   * Preprocess → OCR → parse one or more pages, then surface the result. A
-   * page already carrying text-layer lines (PDF, issue #278) skips
-   * preprocessing and OCR entirely; an image page still runs through both.
-   * For multi-page documents every page's lines are recognised/read in order
-   * and concatenated before parsing, so the full document is treated as one
-   * invoice. Frames are discarded as soon as recognition finishes
-   * (Datenminimierung §8.1).
-   */
-  /**
-   * `imagePreviews` are the snapshots of the rasterised pages, in page order,
-   * built by {@link processPages} *before* recognition — `recognize` transfers the
-   * pixel buffer to the worker, so a copy taken afterwards may already be
-   * detached. Shared by the quality warning (which shows the frame it is judging)
-   * and the review screen (which draws the recognised lines on it).
-   *
-   * The walk below is in **document** order and produces the preview entries and
-   * their line ranges together, so the two cannot drift apart. A text-layer page
-   * gets an entry too — it carries no pixels, but it is a page of the document,
-   * and without an entry its lines were attributed to nothing and silently
-   * dropped from the review screen (issue #362).
-   */
-  async function runPages(pages: ScanPage[], imagePreviews: ImagePagePreview[]): Promise<void> {
-    phase = 'processing';
-    error = null;
-    progress = { phase: 'recognize', ratio: null, message: 'Bild wird vorverarbeitet …' };
-    try {
-      const tables = await Promise.all(SUPPORTED_INVOICE_SCHEDULES.map(loadFeeTable));
-      const allResults: OcrResult[] = [];
-      const previews: PagePreview[] = [];
-      const ranges: PageLineRange[] = [];
-      let imageIndex = 0;
-      for (let i = 0; i < pages.length; i++) {
-        const page = pages[i]!;
-        const start = allResults.length;
-        if (page.kind === 'text') {
-          allResults.push(...page.lines);
-          previews.push(createTextPagePreview(i + 1));
-          ranges.push({ start, end: allResults.length });
-          continue;
-        }
-        // `undefined` past PREVIEW_MAX_PAGES: the page is still recognised, it
-        // just gets no entry, hence no range — its lines belong to no page.
-        const imagePreview = imagePreviews[imageIndex];
-        imageIndex += 1;
-        const prepared = preprocess(page.image);
-        const results = await recognize(prepared, (p) => (progress = p));
-        allResults.push(...results);
-        if (imagePreview) {
-          previews.push(imagePreview);
-          ranges.push({ start, end: allResults.length });
-        }
-      }
-      onScanned(
-        buildScanResult(allResults, tables),
-        buildScanPreview(previews, allResults, ranges, pages.length),
-      );
-    } catch (err) {
-      error = messageFor(err);
-    }
-    phase = 'idle';
-    progress = null;
+  // ---------------------------------------------------------------------------
+  // Capturing
+  // ---------------------------------------------------------------------------
+
+  function addPages(loaded: ScanPage[], source: PageSource): void {
+    pages = placePages(pages, loaded, { target, source, assess: steps.assessQuality });
+    if (target === 'new') complete = source === 'file';
+    target = 'append';
   }
 
-  /**
-   * The capture-quality gate (issue #279). Judges every page that will actually
-   * be recognised — pages read from a PDF text layer have no image to fault —
-   * and, when any of them looks unusable, parks the document and asks first
-   * instead of burning an OCR run on it.
-   *
-   * Sitting here rather than inside {@link runPages} makes the check
-   * source-agnostic for free: camera shots, uploaded photos and rasterised
-   * scan-PDF pages all arrive through this one funnel.
-   */
-  async function processPages(pages: ScanPage[], source: 'camera' | 'file'): Promise<void> {
-    // Pair with the document index *before* filtering: only rasterised pages are
-    // judged and previewed, so their position among themselves is not their page
-    // number in a PDF that also has text-layer pages (issue #362).
-    const imagePages = pages
-      .map((page, index) => ({ page, documentPage: index + 1 }))
-      .filter((entry): entry is { page: ScanImagePage; documentPage: number } =>
-        isScanImagePage(entry.page),
-      );
-    const reports: PageQualityReport[] = imagePages.map((entry) => ({
-      documentPage: entry.documentPage,
-      report: assessQuality(entry.page.image),
-    }));
-    // Snapshot every image page up front, while the buffers are still intact.
-    const previews = imagePages
-      .slice(0, PREVIEW_MAX_PAGES)
-      .map((entry) => createPagePreview(entry.page.image, { documentPage: entry.documentPage }));
-    const verdict = mergeQualityReports(reports.map((entry) => entry.report));
-    if (!verdict.ok) {
-      pending = {
-        pages,
-        previews,
-        quality: verdict,
-        failingPages: failingPageNumbers(reports),
-        pageCount: pages.length,
-        source,
-      };
-      error = null;
-      phase = 'quality-warning';
-      return;
-    }
-    await runPages(pages, previews);
+  /** Goes on with the pages at hand: ask about a doubtful one, wait for more, or read. */
+  async function proceed(): Promise<void> {
+    if (pages.length === 0) phase = 'start';
+    else if (complete && !pages.some(isDoubtful)) await readPages();
+    else phase = 'pages';
   }
 
-  /** Takes the parked document out of the quality gate. */
-  function takePending(): PendingScan | null {
-    const parked = pending;
-    pending = null;
-    return parked;
-  }
-
-  /** "Trotzdem erkennen": the warning is advice, never a wall. */
-  async function confirmQuality(): Promise<void> {
-    const parked = takePending();
-    if (parked) await runPages(parked.pages, parked.previews);
-  }
-
-  /** Discard the parked pages and offer the same entry point again. */
-  async function retakeQuality(): Promise<void> {
-    const source = takePending()?.source;
-    phase = 'idle';
-    if (source === 'camera') {
-      await startCamera();
-      return;
-    }
-    // The file input only exists in the idle branch — wait for it to render
-    // again before reaching for it.
-    await tick();
+  function pickFiles(next: CaptureTarget): void {
+    target = next;
     fileInput?.click();
   }
 
-  async function handleFiles(files: File[]): Promise<void> {
-    if (files.length === 0) return;
-    try {
-      const pages = await filesToPages(files);
-      await processPages(pages, 'file');
-    } catch (err) {
-      error = messageFor(err);
+  function takePhoto(next: CaptureTarget): void {
+    target = next;
+    error = null;
+    if (plan === 'camera-app') {
+      photoInput?.click();
+      return;
     }
+    if (next === 'new') pages = [];
+    phase = 'camera';
   }
 
-  async function onFileChange(event: Event): Promise<void> {
+  async function loadFiles(files: File[], source: PageSource): Promise<void> {
+    if (files.length === 0) return;
+    const token = ++run;
+    error = null;
+    progress = null;
+    documentName = source === 'file' && files.length === 1 ? files[0]!.name : null;
+    if (target === 'new') pages = [];
+    phase = 'reading';
+    try {
+      const loaded = await steps.filesToPages(files);
+      if (token !== run) return;
+      addPages(loaded, source);
+    } catch (err) {
+      if (token !== run) return;
+      error = messageFor(err);
+    }
+    await proceed();
+  }
+
+  async function onFilesPicked(event: Event, source: PageSource): Promise<void> {
     const input = event.currentTarget as HTMLInputElement;
     const files = Array.from(input.files ?? []);
     // Reset so re-selecting the same file fires `change` again.
     input.value = '';
     // A file picker's FileList order is browser-defined, so sort it — otherwise
     // `seite-10.jpg` can land before `seite-2.jpg`.
-    await handleFiles(sortFilesByName(files));
+    await loadFiles(sortFilesByName(files), source);
   }
 
-  // Web Share Target (issue #158): scan a caller-supplied file straight away,
-  // as if the user had just picked it from the file dialog.
+  async function onPhoto(image: ImageData): Promise<void> {
+    const replacing = typeof target === 'number';
+    addPages([{ kind: 'image', image }], 'camera');
+    if (replacing) await proceed();
+  }
+
+  /** Closing never throws pages away: with some at hand it shows them. */
+  function closeCamera(): void {
+    target = 'append';
+    if (pages.length > 0) phase = 'pages';
+    else if (resuming) onSkip();
+    else phase = 'start';
+  }
+
+  function onCameraFailed(err: unknown): void {
+    error = messageFor(err);
+    target = 'append';
+    phase = pages.length > 0 ? 'pages' : 'start';
+  }
+
+  async function finish(): Promise<void> {
+    complete = true;
+    await proceed();
+  }
+
+  async function keepPages(): Promise<void> {
+    pages = pages.map((page) => ({ ...page, accepted: true }));
+    await proceed();
+  }
+
+  async function removePage(removed: CapturedPage): Promise<void> {
+    pages = pages.filter((page) => page !== removed);
+    // The user is putting the invoice together again, so wait for „Fertig".
+    complete = false;
+    await proceed();
+  }
+
+  function addMore(): void {
+    if (pages.at(-1)?.source === 'file') pickFiles('append');
+    else takePhoto('append');
+  }
+
+  function replacePage(page: CapturedPage): void {
+    if (page.source === 'file') pickFiles(page.id);
+    else takePhoto(page.id);
+  }
+
   onMount(() => {
-    if (autoFile) void handleFiles([autoFile]);
+    if (openCamera && !autoFile && plan === 'at-once') {
+      openedByItself = true;
+      takePhoto('new');
+    }
   });
 
+  // Web Share Target (issue #158): the file may arrive after this component has mounted.
+  $effect(() => {
+    const file = autoFile;
+    if (!file) return;
+    untrack(() => {
+      target = 'new';
+      void loadFiles([file], 'file');
+    });
+  });
+
+  // ---------------------------------------------------------------------------
   // Drop zone (issue #224). `dragDepth` counts nested enter/leave pairs so the
   // highlight doesn't flicker off while the pointer crosses a child element.
-  function onDropzoneClick(): void {
-    fileInput?.click();
-  }
+  // ---------------------------------------------------------------------------
 
-  function onDragEnter(event: DragEvent): void {
-    event.preventDefault();
-    dragDepth += 1;
-  }
+  let dragDepth = $state(0);
+  const isDragging = $derived(dragDepth > 0);
 
-  function onDragOver(event: DragEvent): void {
-    event.preventDefault();
-  }
-
-  function onDragLeave(event: DragEvent): void {
-    event.preventDefault();
-    dragDepth = Math.max(0, dragDepth - 1);
+  function onDropzoneClick(event: MouseEvent): void {
+    if (!(event.target as Element).closest('button')) pickFiles('new');
   }
 
   async function onDrop(event: DragEvent): Promise<void> {
     event.preventDefault();
     dragDepth = 0;
+    target = 'new';
     // Drop order is kept as-is: unlike a file picker's arbitrary FileList, the
     // order the user dropped files in is a choice.
-    await handleFiles(Array.from(event.dataTransfer?.files ?? []));
+    await loadFiles(Array.from(event.dataTransfer?.files ?? []), 'file');
   }
 
+  // ---------------------------------------------------------------------------
+  // Reading
+  // ---------------------------------------------------------------------------
+
   /**
-   * Samples the preview a few times a second and publishes a live verdict
-   * (issue #281), so the user can fix a dark or shaky shot while framing it
-   * rather than discovering the problem after the OCR run.
+   * Preprocess → OCR → parse all pages as one invoice. A page already carrying
+   * text-layer lines (PDF, issue #278) skips preprocessing and OCR.
    *
-   * `sampleToken` is the cancellation handle: {@link teardownCamera} bumps it,
-   * which retires any loop still in flight — a sample must never outlive the
-   * preview it belongs to (the camera is released the moment the user leaves).
+   * The walk is in **document** order and produces the preview entries and their line
+   * ranges together, so the two cannot drift apart. A text-layer page gets an entry too:
+   * without one its lines were attributed to nothing and silently dropped from the
+   * review screen (issue #362). An image page past `PREVIEW_MAX_PAGES` gets none, hence
+   * no range: it is still recognised, its lines just belong to no page.
    */
-  function startQualitySampling(): void {
-    sampleToken += 1;
-    const token = sampleToken;
-    const tickOnce = async (): Promise<void> => {
-      if (token !== sampleToken || !video) return;
-      try {
-        const frame = await grabPreviewFrame(video);
-        if (token !== sampleToken) return;
-        if (frame) liveQuality = assessQuality(frame);
-      } catch {
-        // A dropped sample is not worth surfacing — the next tick retries.
-      }
-      if (token !== sampleToken) return;
-      setTimeout(() => void tickOnce(), LIVE_SAMPLE_INTERVAL_MS);
-    };
-    void tickOnce();
-  }
-
-  /** Drops the sheets of the current camera session and returns them. */
-  function resetCaptured(): ScanPage[] {
-    const pages = capturedPages;
-    capturedPages = [];
-    capturedCount = 0;
-    return pages;
-  }
-
-  async function startCamera(): Promise<void> {
+  async function readPages(): Promise<void> {
+    const token = ++run;
+    phase = 'reading';
     error = null;
-    liveQuality = null;
-    resetCaptured();
+    progress = null;
+    readIndex = 0;
     try {
-      stream = await requestCameraStream();
-      phase = 'camera';
-      // Wait for the <video> to render, then attach the stream.
-      await tick();
-      if (video && stream) {
-        video.srcObject = stream;
-        // `play()` returns a promise per spec, but not in every environment
-        // (jsdom hands back `undefined`) — optional-chain it so a missing
-        // promise can't take the preview, and the sampling below, down with it.
-        void video.play()?.catch(() => undefined);
-        startQualitySampling();
+      const tables = await Promise.all(SUPPORTED_INVOICE_SCHEDULES.map(loadFeeTable));
+      const lines: OcrResult[] = [];
+      const previews: PagePreview[] = [];
+      const ranges: PageLineRange[] = [];
+      for (const [i, { page, preview }] of pages.entries()) {
+        readIndex = i;
+        const start = lines.length;
+        const documentPage = i + 1;
+        if (page.kind === 'text') {
+          lines.push(...page.lines);
+          previews.push(createTextPagePreview(documentPage));
+        } else {
+          const prepared = steps.preprocess(page.image);
+          lines.push(...(await steps.recognize(prepared, (p) => (progress = p))));
+          if (token !== run) return;
+          if (!preview) continue;
+          previews.push({ ...preview, documentPage });
+        }
+        ranges.push({ start, end: lines.length });
       }
+      if (token !== run) return;
+      onScanned(
+        buildScanResult(lines, tables),
+        buildScanPreview(previews, lines, ranges, pages.length),
+      );
     } catch (err) {
+      if (token !== run) return;
       error = messageFor(err);
     }
+    startOver();
   }
 
-  function teardownCamera(): void {
-    // Retire the sampling loop before the stream goes away.
-    sampleToken += 1;
-    liveQuality = null;
-    if (stream) stopStream(stream);
-    stream = null;
-    if (video) video.srcObject = null;
+  function startOver(): void {
+    pages = [];
+    target = 'new';
+    phase = 'start';
   }
 
-  function cancelCamera(): void {
-    // Abandon every sheet shot in this session, not just the preview.
-    resetCaptured();
-    teardownCamera();
-    phase = 'idle';
+  function cancelReading(): void {
+    run += 1;
+    // Recognition cannot be interrupted, so its worker goes; the next scan starts a new one.
+    disposeScanOcr();
+    startOver();
   }
 
-  /**
-   * Shutter: adds one sheet and **keeps the camera open**, so a multi-page paper
-   * invoice can be shot in one go. Recognition starts only on "Fertig".
-   */
-  async function capture(): Promise<void> {
-    if (!video || !stream) return;
-    const activeStream = stream;
-    try {
-      const image = await capturePhoto(activeStream, video);
-      capturedPages.push({ kind: 'image', image });
-      capturedCount = capturedPages.length;
-    } catch (err) {
-      // Never leave the camera running on a failed capture.
-      teardownCamera();
-      phase = 'idle';
-      error = messageFor(err);
-    }
-  }
-
-  /** "Fertig – erkennen": close the camera and run the sheets shot so far. */
-  async function finishCamera(): Promise<void> {
-    const pages = resetCaptured();
-    teardownCamera();
-    if (pages.length === 0) {
-      phase = 'idle';
-      return;
-    }
-    await processPages(pages, 'camera');
-  }
-
-  // Release the camera if the component is torn down (navigate-away) before the
-  // user captures or cancels — the LED must not stay on (privacy, §8.1) — and drop
-  // any sheets shot but not yet recognised, so frames never outlive the view.
+  // Frames never outlive the view, and a run still in flight reports to nobody.
   onDestroy(() => {
-    resetCaptured();
-    teardownCamera();
+    run += 1;
+    pages = [];
   });
 </script>
 
-<div class="flex flex-col gap-3">
-  {#if phase === 'processing'}
-    <div class="flex flex-col gap-2">
-      <LoadingState label={progress?.message ?? 'Rechnung wird erkannt …'} />
-      {#if progress?.ratio != null}
-        <Progress value={Math.round(progress.ratio * 100)} max={100} />
-      {/if}
-    </div>
-  {:else if phase === 'quality-warning' && pending}
-    <!-- Pre-OCR quality warning (issue #279). Advisory, not a gate: the primary
-    action is still to recognise the frame the user already captured. -->
-    <div class="flex flex-col gap-3">
-      <Alert>
-        <TriangleAlertIcon />
-        <AlertTitle>Die Vorlage könnte für die Erkennung zu schlecht sein</AlertTitle>
-        <AlertDescription>
-          <ul class="list-disc space-y-1 pl-4">
-            {#each pending.quality.issues as issue (issue.code)}
-              <li>{issue.hint}</li>
-            {/each}
-          </ul>
-          <!-- Name the offending sheet: on a multi-page document, unqualified
-          advice leaves the user re-shooting all of them. -->
-          {#if pending.pageCount > 1 && pending.failingPages.length > 0}
-            <p class="mt-2">
-              Betrifft {pending.failingPages.length === 1 ? 'Seite' : 'Seiten'}
-              {pending.failingPages.join(', ')} von {pending.pageCount}.
-            </p>
-          {/if}
-        </AlertDescription>
-      </Alert>
-      <!-- Show the frame being faulted: "zu dunkel" is far easier to act on
-      when the shot is on screen next to the advice. No line list here —
-      recognition has not run yet, so a count would read as "nothing was found"
-      when in fact nothing has been attempted (issue #362). -->
-      {#if pending.previews.length > 0}
-        <InvoicePagePreview
-          preview={{
-            pages: pending.previews,
-            lines: [],
-            documentPageCount: pending.pageCount,
-          }}
-          showRecognizedLines={false}
-        />
-      {/if}
-      <div class="flex flex-wrap gap-2">
-        <Button type="button" variant="default" onclick={() => void confirmQuality()}>
-          Trotzdem erkennen
-        </Button>
-        <Button type="button" variant="outline" onclick={() => void retakeQuality()}>
-          {pending.source === 'camera' ? 'Neu aufnehmen' : 'Andere Dateien wählen'}
-        </Button>
+{#if phase === 'camera'}
+  <CameraView
+    deps={steps}
+    pageCount={pages.length}
+    {lastImage}
+    {retakeNumber}
+    leaveHref={openedByItself && !resuming && pages.length === 0 ? leaveHref : undefined}
+    onPhoto={(image) => void onPhoto(image)}
+    onDone={() => void finish()}
+    onShowPages={() => (phase = 'pages')}
+    onPickFiles={() => pickFiles('new')}
+    onSkip={resuming ? undefined : onSkip}
+    onClose={closeCamera}
+    onFailed={onCameraFailed}
+  />
+{:else if phase === 'pages'}
+  <CapturedPages
+    {pages}
+    onReplace={replacePage}
+    onRemove={(page) => void removePage(page)}
+    onAdd={addMore}
+    onKeep={() => void keepPages()}
+    onDone={() => void finish()}
+  />
+{:else if phase === 'reading'}
+  <div class="flex flex-col items-center gap-8 py-2">
+    <h2 class="self-start text-xl font-bold tracking-tight">Rechnung wird gelesen</h2>
+    {#if readingImage}
+      <PageThumbnail image={readingImage} class="max-h-80 w-auto border" />
+    {:else}
+      <div class="bg-accent text-primary flex size-28 items-center justify-center rounded-2xl">
+        <FileTextIcon class="size-12" />
       </div>
+    {/if}
+    <div class="w-full max-w-md space-y-3">
+      {#if documentName}<p class="font-semibold break-all">{documentName}</p>{/if}
+      <p role="status" class={cn(!documentName && 'font-semibold')}>{readingLabel}</p>
+      <!-- One page gives no measure of how far it is, so the bar only pulses. -->
+      <Progress
+        aria-label="Fortschritt"
+        value={pages.length > 1 ? readIndex + 0.5 : null}
+        max={Math.max(pages.length, 1)}
+        class={cn('h-2', pages.length <= 1 && 'bg-primary/40 motion-safe:animate-pulse')}
+      />
+      <p class="text-muted-foreground text-sm">Alles bleibt auf diesem Gerät.</p>
     </div>
-  {:else if phase === 'camera'}
-    <!-- Fullscreen overlay (issue: the small inline preview made the round
-    bottom-nav "Erfassen" FAB look like the shutter, causing mistaps). Covers
-    the fixed header/bottom nav (both z-50) so the shutter below is the only
-    round control on screen. -->
-    <div class="fixed inset-0 z-[60] flex flex-col bg-black">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        onclick={cancelCamera}
-        class="absolute top-3 right-3 z-10 text-white hover:bg-white/10 hover:text-white"
-      >
-        <XIcon class="size-5" />
-        <span class="sr-only">Abbrechen</span>
-      </Button>
-      <video
-        bind:this={video}
-        playsinline
-        aria-label="Kameravorschau"
-        class="min-h-0 w-full flex-1 object-cover"
-      ></video>
-      <!-- Live capture advice (issue #281). A polite live region so the hint is
-      announced as it changes without interrupting; deliberately text-only, as a
-      progressbar-style meter here would need its own accessible name. -->
-      <div
-        role="status"
-        aria-live="polite"
-        class="pointer-events-none flex min-h-9 items-center justify-center px-4"
-      >
-        {#if liveHint}
-          <span
-            class={cn(
-              'rounded-full px-3 py-1.5 text-sm font-medium text-white',
-              liveQuality?.ok ? 'bg-emerald-600/80' : 'bg-black/70',
-            )}
-          >
-            {liveHint}
-          </span>
-        {/if}
-      </div>
-      <!-- Multi-sheet capture: the shutter adds a page and keeps the camera
-      open, so a two-page invoice needs no second trip through the dropzone.
-      Recognition starts on "Fertig". The count is a live region so the
-      confirmation is announced without stealing focus from the shutter. -->
-      <div class="grid grid-cols-3 items-center gap-2 px-4 py-6">
-        <span class="text-sm font-medium text-white" role="status" aria-live="polite">
-          {#if capturedCount > 0}
-            {capturedCount}
-            {capturedCount === 1 ? 'Seite' : 'Seiten'} aufgenommen
-          {/if}
-        </span>
-        <div class="flex justify-center">
-          <Button
-            type="button"
-            variant="ghost"
-            onclick={capture}
-            aria-label={capturedCount > 0 ? 'Weitere Seite aufnehmen' : 'Aufnehmen'}
-            class="size-16 shrink-0 rounded-full border-4 border-white bg-white/10 p-0 hover:bg-white/20"
-          >
-            <span class="size-12 rounded-full bg-white"></span>
-          </Button>
-        </div>
-        <div class="flex justify-end">
-          {#if capturedCount > 0}
-            <Button type="button" variant="secondary" onclick={() => void finishCamera()}>
-              Fertig – erkennen
-            </Button>
-          {/if}
-        </div>
-      </div>
-    </div>
-  {:else}
-    <div class="flex flex-col gap-3">
-      <div
-        role="presentation"
-        onclick={onDropzoneClick}
-        ondragenter={onDragEnter}
-        ondragover={onDragOver}
-        ondragleave={onDragLeave}
-        ondrop={onDrop}
-        class={cn(
-          'flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-7 text-center transition-colors',
-          isDragging ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40',
-        )}
-      >
+    <Button variant="outline" class="h-11 px-4 text-base" onclick={cancelReading}>Abbrechen</Button>
+  </div>
+{:else}
+  <div class="flex flex-col gap-4">
+    <div
+      role="presentation"
+      onclick={onDropzoneClick}
+      ondragenter={(event) => {
+        event.preventDefault();
+        dragDepth += 1;
+      }}
+      ondragover={(event) => event.preventDefault()}
+      ondragleave={(event) => {
+        event.preventDefault();
+        dragDepth = Math.max(0, dragDepth - 1);
+      }}
+      ondrop={onDrop}
+      class={cn(
+        'flex flex-col items-center gap-5 rounded-xl border-2 border-dashed p-7 text-center transition-colors pointer-coarse:border-0 pointer-coarse:p-0',
+        isDragging ? 'border-primary bg-primary/5' : 'border-border',
+      )}
+    >
+      <div class="flex flex-col items-center gap-3 pointer-coarse:hidden">
         <div
           class={cn(
             'flex size-11 items-center justify-center rounded-full transition-colors',
@@ -656,58 +460,66 @@
         >
           <ScanIcon class="size-5.5" />
         </div>
-        <p class="text-sm font-semibold">Rechnung hierher ziehen oder auswählen</p>
-        <p class="text-muted-foreground -mt-1.5 text-xs">
-          Fotos, Bilder oder PDFs – mehrere Seiten möglich
-        </p>
-        <div class="flex flex-wrap justify-center gap-2">
-          <Button
-            type="button"
-            variant="default"
-            onclick={(e: MouseEvent) => {
-              e.stopPropagation();
-              void startCamera();
-            }}
-          >
-            <CameraIcon class="mr-1.5 size-3.5" />
-            Rechnung fotografieren
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onclick={(e: MouseEvent) => {
-              e.stopPropagation();
-              fileInput?.click();
-            }}
-          >
-            <FileIcon class="mr-1.5 size-3.5" />
-            Dateien/PDF wählen
-          </Button>
-        </div>
-        <!-- `multiple`: a multi-sheet paper invoice is often several photos, and
-        they belong to one invoice. Mixed selections (photos + a PDF) flatten
-        into one page sequence. -->
-        <input
-          bind:this={fileInput}
-          type="file"
-          accept="image/*,application/pdf"
-          multiple
-          class="sr-only"
-          aria-label="Rechnungsdateien (Bilder oder PDFs)"
-          onchange={onFileChange}
-        />
+        <p class="font-semibold">Rechnung hierher ziehen oder auswählen</p>
       </div>
-      <p class="text-muted-foreground text-sm">
-        Fotos, Bilder oder PDFs – mehrseitige Rechnungen können als mehrere Dateien ausgewählt oder
-        in Folge fotografiert werden. Die Erkennung läuft vollständig auf diesem Gerät; das Bild
-        verlässt es nie. Es bleibt nur zur Prüfung sichtbar und wird beim Speichern verworfen.
-      </p>
+      <div class="flex w-full flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-center">
+        <Button
+          variant={plan === 'on-click' ? 'outline' : 'default'}
+          class="h-12 px-5 text-base"
+          onclick={() => takePhoto('new')}
+        >
+          <CameraIcon class="size-5" />
+          Rechnung fotografieren
+        </Button>
+        <Button
+          variant={plan === 'on-click' ? 'default' : 'outline'}
+          class="h-12 px-5 text-base"
+          onclick={() => pickFiles('new')}
+        >
+          <FileIcon class="size-5" />
+          PDF oder Bild wählen
+        </Button>
+        <Button variant="outline" class="h-12 px-5 text-base" onclick={onSkip}>
+          <PencilIcon class="size-5" />
+          {resuming ? 'Zurück zur Rechnung' : 'Von Hand eintragen'}
+        </Button>
+      </div>
     </div>
-  {/if}
+    <p class="text-muted-foreground text-sm">
+      Mehrere Seiten sind möglich. Gelesen wird auf diesem Gerät, das Bild verlässt es nie und wird
+      danach verworfen.
+    </p>
+  </div>
+{/if}
 
-  {#if error}
-    <Alert variant="destructive">
-      <AlertDescription>{error}</AlertDescription>
-    </Alert>
-  {/if}
-</div>
+<!-- Outside the phases: the camera and the page overview open them too. `multiple`: a
+multi-sheet paper invoice is often several photos, and they belong to one invoice. Mixed
+selections (photos + a PDF) flatten into one page sequence. -->
+<input
+  bind:this={fileInput}
+  type="file"
+  accept="image/*,application/pdf"
+  multiple
+  tabindex="-1"
+  class="sr-only"
+  aria-label="Rechnungsdateien (Bilder oder PDFs)"
+  onchange={(event) => onFilesPicked(event, 'file')}
+/>
+{#if plan === 'camera-app'}
+  <input
+    bind:this={photoInput}
+    type="file"
+    accept="image/*"
+    capture="environment"
+    tabindex="-1"
+    class="sr-only"
+    aria-label="Foto aus der Kamera-App"
+    onchange={(event) => onFilesPicked(event, 'camera')}
+  />
+{/if}
+
+{#if error}
+  <Alert variant="destructive">
+    <AlertDescription>{error}</AlertDescription>
+  </Alert>
+{/if}

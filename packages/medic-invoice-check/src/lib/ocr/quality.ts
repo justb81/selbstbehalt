@@ -11,13 +11,13 @@
  *
  * Two consumers, one table of issues:
  *
- * - the pre-OCR gate in `OCRScanner` (#279) shows {@link QualityIssue.hint} —
- *   a full sentence, room to explain — for every problem it found;
+ * - the page overview before OCR (`CapturedPages`, #279) names the problem of each page
+ *   ({@link QualityIssue.finding}) and says what helps ({@link QualityIssue.hint});
  * - the live camera overlay (#281) shows {@link QualityIssue.liveHint} of the
  *   first one, terse enough to read at a glance while framing the shot.
  *
  * The verdict is **advisory, never blocking**: the user can always recognise a
- * frame the metrics dislike. See `OCRScanner`'s "Trotzdem erkennen" action.
+ * frame the metrics dislike („So lassen").
  *
  * Everything here is pure and deterministic — no canvas, DOM, network or clock
  * — so the whole policy is unit-testable and no pixel leaves the device
@@ -28,10 +28,12 @@ import { measureImageQuality, type ImageQualityMetrics } from './preprocess';
 /** Stable identifiers for the capture problems the metrics can detect. */
 export type QualityIssueCode = 'too_dark' | 'glare' | 'too_bright' | 'low_contrast' | 'unsharp';
 
-/** One detected capture problem, with advice in both registers. */
+/** One detected capture problem, and what helps. */
 export interface QualityIssue {
   code: QualityIssueCode;
-  /** Full-sentence advice for the pre-OCR warning (de-DE). */
+  /** What is wrong, as the predicate of „Seite 2 …" (de-DE). */
+  finding: string;
+  /** Full-sentence advice for the next attempt (de-DE). */
   hint: string;
   /** Terse advice for the live camera overlay (de-DE). */
   liveHint: string;
@@ -134,26 +136,31 @@ export function isBlankPage(
   );
 }
 
-/** Advice for each problem, in both registers. */
+/** Wording for each problem. */
 const ISSUE_TEXTS: Record<QualityIssueCode, Omit<QualityIssue, 'code'>> = {
   too_dark: {
-    hint: 'Die Aufnahme ist zu dunkel. Sorgen Sie für mehr Licht und vermeiden Sie Ihren eigenen Schatten auf der Rechnung.',
+    finding: 'ist zu dunkel',
+    hint: 'Für mehr Licht sorgen und keinen Schatten auf die Rechnung werfen.',
     liveHint: 'Zu dunkel – mehr Licht',
   },
   glare: {
-    hint: 'Reflexionen überstrahlen Teile der Rechnung. Ändern Sie den Aufnahmewinkel oder das Licht.',
+    finding: 'spiegelt',
+    hint: 'Das Licht überstrahlt Teile der Rechnung. Aus einem anderen Winkel aufnehmen.',
     liveHint: 'Reflexion vermeiden – Winkel ändern',
   },
   too_bright: {
-    hint: 'Die Aufnahme ist überbelichtet. Reduzieren Sie das direkte Licht auf die Rechnung.',
+    finding: 'ist zu hell',
+    hint: 'Die Rechnung aus dem direkten Licht nehmen.',
     liveHint: 'Zu hell – Licht reduzieren',
   },
   low_contrast: {
-    hint: 'Die Aufnahme ist zu kontrastarm. Legen Sie die Rechnung flach auf einen dunklen Untergrund.',
+    finding: 'ist zu blass',
+    hint: 'Die Rechnung flach auf einen dunklen Untergrund legen.',
     liveHint: 'Zu kontrastarm – dunkler Untergrund',
   },
   unsharp: {
-    hint: 'Die Aufnahme wirkt unscharf. Halten Sie das Gerät ruhig und gehen Sie näher an die Rechnung heran.',
+    finding: 'ist unscharf',
+    hint: 'Die Kamera ruhig halten und näher an die Rechnung gehen.',
     liveHint: 'Ruhig halten – näher ran',
   },
 };
@@ -240,62 +247,6 @@ export function assessImageQuality(
   if (isBlankPage(metrics)) return { ok: true, issues: [], metrics };
   const issues = issuesFor(metrics, thresholds);
   return { ok: issues.length === 0, issues, metrics };
-}
-
-/**
- * Merges the verdicts of several frames — e.g. every rasterised page of one
- * PDF — into a single report: `ok` only when every frame passed, each distinct
- * problem listed once, in {@link ISSUE_ORDER}. The metrics of the *first*
- * failing frame are carried through as the representative reading; with no
- * failures, those of the first frame.
- *
- * Returns a passing report for an empty list: a document with nothing to
- * rasterise (a PDF read entirely from its text layer, #278) has no image
- * quality to complain about.
- */
-export function mergeQualityReports(reports: QualityReport[]): QualityReport {
-  const failing = reports.filter((r) => !r.ok);
-  const seen = new Set<QualityIssueCode>();
-  for (const report of failing) {
-    for (const found of report.issues) seen.add(found.code);
-  }
-  const metrics = (failing[0] ?? reports[0])?.metrics ?? {
-    sharpness: 0,
-    brightness: 0,
-    contrast: 0,
-    clipped: 0,
-  };
-  return {
-    ok: failing.length === 0,
-    issues: ISSUE_ORDER.filter((code) => seen.has(code)).map(issue),
-    metrics,
-  };
-}
-
-/**
- * One page's verdict, tagged with where that page sat in the document.
- *
- * The tag is not redundant with the array index: only rasterised pages are
- * judged, so in a PDF mixing text-layer and scanned pages the n-th report is not
- * the n-th sheet — naming it by index told the user to re-shoot the wrong page
- * (issue #362).
- */
-export interface PageQualityReport {
-  /** 1-based page number in the scanned document. */
-  documentPage: number;
-  report: QualityReport;
-}
-
-/**
- * Document page numbers of the reports that failed, in page order.
- *
- * {@link mergeQualityReports} deliberately collapses the per-page verdicts into
- * one, which loses *which* sheet was bad — unhelpful advice for a multi-page
- * document, where "unscharf" leaves the user re-shooting all of them. Callers
- * keep the individual reports and use this to name the offending pages.
- */
-export function failingPageNumbers(reports: readonly PageQualityReport[]): number[] {
-  return reports.filter((entry) => !entry.report.ok).map((entry) => entry.documentPage);
 }
 
 /**

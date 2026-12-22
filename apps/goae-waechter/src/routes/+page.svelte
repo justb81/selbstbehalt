@@ -28,11 +28,15 @@
   let positions = $state<ReviewPositionRow[]>([]);
   let scanResult = $state<ScanResult | null>(null);
 
-  const hasScan = $derived(scanResult !== null);
+  let step = $state<'capture' | 'review'>('capture');
+  /** Remounts the review: it keeps the page previews and more of its own. */
+  let round = $state(0);
 
-  /** "Neue Rechnung prüfen": there is nothing to save, so this resets the form
-   *  back to a blank invoice instead. */
+  /** "Neue Rechnung prüfen": there is nothing to save, so this starts over with a
+   *  blank invoice instead. */
   function reset(): void {
+    round += 1;
+    step = 'capture';
     invoiceDate = todayIso();
     invoiceNumber = '';
     providerName = '';
@@ -67,18 +71,21 @@
 
 <Card>
   <CardContent>
-    <InvoiceReview
-      mode="create"
-      bind:invoiceDate
-      bind:invoiceNumber
-      bind:providerName
-      bind:providerType
-      bind:totalAmount
-      bind:positions
-      bind:scanResult
-    />
+    {#key round}
+      <InvoiceReview
+        mode="create"
+        bind:invoiceDate
+        bind:invoiceNumber
+        bind:providerName
+        bind:providerType
+        bind:totalAmount
+        bind:positions
+        bind:scanResult
+        bind:step
+      />
+    {/key}
 
-    {#if hasScan}
+    {#if step === 'review'}
       <div class="flex justify-end pt-4">
         <Button variant="outline" onclick={reset}>Neue Rechnung prüfen</Button>
       </div>

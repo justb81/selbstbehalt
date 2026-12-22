@@ -12,8 +12,9 @@
       plus the summary line that explains a reduced or zero result before saving,
     - the OCR opt-out (raw OCR saved by default), and
     - assembling + saving the payload.
-  Mode-specific: create shows the scanner + OCR opt-out; edit pre-fills from
-  initialData and offers "Positionen neu einlesen" when ocr_raw is stored.
+  Mode-specific: create starts with the capture alone (`step`) and offers the OCR
+  opt-out; edit pre-fills from initialData and offers "Positionen neu einlesen" when
+  ocr_raw is stored.
 -->
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte';
@@ -77,6 +78,8 @@
     saving = false,
     formError = null,
     sharedFile = null,
+    openCamera = false,
+    leaveHref = undefined,
     invoiceHistory = undefined,
     onSave,
   }: {
@@ -93,8 +96,12 @@
     disabled?: boolean;
     saving?: boolean;
     formError?: string | null;
-    /** A file handed in from the PWA share target (issue #158); scanned automatically by the always-visible scanner. */
+    /** A file handed in from the PWA share target (issue #158); scanned automatically. */
     sharedFile?: File | null;
+    /** Start with the open camera on a device made for it. */
+    openCamera?: boolean;
+    /** Where closing that camera leads. */
+    leaveHref?: string;
     /**
      * Loads the selected person's already-captured invoices (positions included), so
      * the Erstattungs-Engine can measure a cap that spans invoices against what they
@@ -159,6 +166,10 @@
     untrack(() => initialData?.positions.map(rowFromPosition) ?? []),
   );
   let scanResult = $state<ScanResult | null>(null);
+  /** While capturing there is nothing to fill in or to save yet. */
+  let step = $state<'capture' | 'review'>(
+    untrack(() => (mode === 'create' ? 'capture' : 'review')),
+  );
 
   // OCR raw text is saved by default — users can opt out before saving.
   let saveOcrRaw = $state(true);
@@ -368,6 +379,8 @@
     {disabled}
     {sharedFile}
     {reparseOcrRaw}
+    {openCamera}
+    {leaveHref}
     showBenefitCategory
     paymentTermDays={$settings.defaultPaymentTermDays}
     bind:invoiceDate
@@ -378,6 +391,7 @@
     bind:totalAmount
     bind:positions
     bind:scanResult
+    bind:step
   >
     <!-- After the scan, because the scan usually answers it. -->
     {#snippet beforeHeader()}
@@ -392,76 +406,78 @@
     {/snippet}
   </InvoiceReview>
 
-  <!-- Ohne den Rechnungsverlauf sind die rechnungsübergreifenden Grenzen (#370)
-       nicht messbar; der Betrag bliebe ungedeckelt und damit zu hoch. Erfassen
-       bleibt möglich, die Erstattung gilt so lange als unbekannt (issue #396). -->
-  {#if historyFailed}
-    <ErrorState
-      title="Erstattung nicht berechenbar"
-      message="Der bisherige Rechnungsverlauf konnte nicht geladen werden. Ohne ihn lassen sich Jahres- und Lebenslang-Grenzen sowie die Zahnstaffel nicht anrechnen — die Rechnung kann erfasst werden, der Erstattungsbetrag bleibt aber offen."
-      onRetry={retryHistory}
-    />
-  {/if}
-
-  <!-- Erstattung: what the tariff will cover, and why it is less than billed -->
-  {#if erstattung && positions.length > 0}
-    <div class="rounded-md border border-border p-3 space-y-1">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <span class="text-sm font-medium">Erstattungsfähig (nach Tarif)</span>
-        <span class="text-sm font-semibold tabular-nums">
-          {formatEur(erstattung.eligibleAmount)}
-        </span>
-      </div>
-      {#each nonReimbursableCategories as c (c.category)}
-        <p class="text-xs text-muted-foreground">
-          {BENEFIT_CATEGORY_LABELS[c.category]}: {formatEur(c.chargedAmount)} — {c.note ??
-            'nicht erstattungsfähig'}
-        </p>
-      {/each}
-      <p class="text-xs text-muted-foreground">
-        Schätzung aus dem Tarif. Maßgeblich ist die später vom Versicherer gemeldete Erstattung.
-      </p>
-    </div>
-  {/if}
-
-  <!-- Notizen -->
-  <div class="space-y-1.5">
-    <Label for="field-notes">Notizen</Label>
-    <Textarea id="field-notes" bind:value={notes} rows={2} {disabled} />
-  </div>
-
-  <!-- OCR opt-in checkbox (create mode only, after a scan) -->
-  {#if mode === 'create' && hasScan}
-    <div class="flex items-center gap-2">
-      <Checkbox
-        id="field-save-ocr-raw"
-        aria-labelledby="field-save-ocr-raw-label"
-        bind:checked={saveOcrRaw}
+  {#if step === 'review'}
+    <!-- Ohne den Rechnungsverlauf sind die rechnungsübergreifenden Grenzen (#370)
+         nicht messbar; der Betrag bliebe ungedeckelt und damit zu hoch. Erfassen
+         bleibt möglich, die Erstattung gilt so lange als unbekannt (issue #396). -->
+    {#if historyFailed}
+      <ErrorState
+        title="Erstattung nicht berechenbar"
+        message="Der bisherige Rechnungsverlauf konnte nicht geladen werden. Ohne ihn lassen sich Jahres- und Lebenslang-Grenzen sowie die Zahnstaffel nicht anrechnen — die Rechnung kann erfasst werden, der Erstattungsbetrag bleibt aber offen."
+        onRetry={retryHistory}
       />
-      <Label
-        id="field-save-ocr-raw-label"
-        for="field-save-ocr-raw"
-        class="cursor-pointer text-sm font-normal text-muted-foreground"
-      >
-        OCR-Rohtext speichern (ermöglicht späteres Neu-Einlesen; abwählen zum Verwerfen)
-      </Label>
+    {/if}
+
+    <!-- Erstattung: what the tariff will cover, and why it is less than billed -->
+    {#if erstattung && positions.length > 0}
+      <div class="rounded-md border border-border p-3 space-y-1">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <span class="text-sm font-medium">Erstattungsfähig (nach Tarif)</span>
+          <span class="text-sm font-semibold tabular-nums">
+            {formatEur(erstattung.eligibleAmount)}
+          </span>
+        </div>
+        {#each nonReimbursableCategories as c (c.category)}
+          <p class="text-xs text-muted-foreground">
+            {BENEFIT_CATEGORY_LABELS[c.category]}: {formatEur(c.chargedAmount)} — {c.note ??
+              'nicht erstattungsfähig'}
+          </p>
+        {/each}
+        <p class="text-xs text-muted-foreground">
+          Schätzung aus dem Tarif. Maßgeblich ist die später vom Versicherer gemeldete Erstattung.
+        </p>
+      </div>
+    {/if}
+
+    <!-- Notizen -->
+    <div class="space-y-1.5">
+      <Label for="field-notes">Notizen</Label>
+      <Textarea id="field-notes" bind:value={notes} rows={2} {disabled} />
+    </div>
+
+    <!-- OCR opt-in checkbox (create mode only, after a scan) -->
+    {#if mode === 'create' && hasScan}
+      <div class="flex items-center gap-2">
+        <Checkbox
+          id="field-save-ocr-raw"
+          aria-labelledby="field-save-ocr-raw-label"
+          bind:checked={saveOcrRaw}
+        />
+        <Label
+          id="field-save-ocr-raw-label"
+          for="field-save-ocr-raw"
+          class="cursor-pointer text-sm font-normal text-muted-foreground"
+        >
+          OCR-Rohtext speichern (ermöglicht späteres Neu-Einlesen; abwählen zum Verwerfen)
+        </Label>
+      </div>
+    {/if}
+
+    {#if displayError}
+      <Alert variant="destructive">
+        <AlertDescription>{displayError}</AlertDescription>
+      </Alert>
+    {/if}
+
+    <div class="flex flex-wrap items-center gap-2">
+      <Button type="submit" disabled={saving || disabled}>
+        {saving
+          ? 'Wird gespeichert …'
+          : mode === 'create'
+            ? 'Rechnung speichern'
+            : 'Änderungen speichern'}
+      </Button>
+      {#if cancel}{@render cancel()}{/if}
     </div>
   {/if}
-
-  {#if displayError}
-    <Alert variant="destructive">
-      <AlertDescription>{displayError}</AlertDescription>
-    </Alert>
-  {/if}
-
-  <div class="flex flex-wrap items-center gap-2">
-    <Button type="submit" disabled={saving || disabled}>
-      {saving
-        ? 'Wird gespeichert …'
-        : mode === 'create'
-          ? 'Rechnung speichern'
-          : 'Änderungen speichern'}
-    </Button>
-    {#if cancel}{@render cancel()}{/if}
-  </div>
 </form>
