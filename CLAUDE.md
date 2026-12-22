@@ -74,9 +74,10 @@ These hold the actual business value — get them right and keep them well-teste
 German doctor invoices follow the legally-defined GOÄ schema (§12 GOÄ). The parser regex-extracts line items, looks each GOÄ code up in a static JSON table (the versioned tables under `packages/medic-invoice-check/src/lib/data/{goae,goz,got}.json`, ~4500 codes across GOÄ/GOZ/GOT), and validates it against every rule the fee schedule defines for that code — not just the Steigerungsfaktor (multiplier):
 
 - **§5 Steigerungsfaktor** — billed multiplier against the legal limit for the category: default (personal services) 2.3, technical 1.8, lab (Teil M) 1.15, inpatient 1.8. Some Ziffern instead have a fester Gebührensatz (fixed factor) that must match exactly.
+- **Betrag** — the charged amount against Basis × Faktor × Anzahl (`utils/charged-amount.ts`), tolerating legal rounding variants and the §6a GOÄ/§7 GOZ inpatient reduction (−25 %/−15 %).
 - **Cross-Ziffer constraints**, checked across the whole invoice: `excludes`/mutual exclusion (codes that may not be billed together), `requires` (a surcharge billed without its base service), `componentOf` (a code already included in another billed code), `maxFrequency` (per session/day/case/occasion/year/lifetime), `maxAmount`/Höchstwert (a Euro cap summed across a code group), `minDuration`, and `ageLimit`.
 
-A violation of any of these is flagged (`is_valid = false`, with `flag_reason`). The GOÄ lookup tables are version-controlled static JSON — no LLM needed; GOÄ is public.
+A violation of any of these is flagged (`is_valid = false`, with `flag_reason`). Separately, `printedTotal` (the total printed on the invoice, `null` when none is found) is compared with the sum of the positions in `InvoiceReview` — a hint about the invoice, never a position flag. The GOÄ lookup tables are version-controlled static JSON — no LLM needed; GOÄ is public.
 
 ### 2. Günstigerprüfung (`apps/frontend/.../utils/guenstiger-pruefung.ts`)
 

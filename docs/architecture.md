@@ -449,6 +449,7 @@ was er liefert, sind erkannte Positionen und Beanstandungen.
 | `ocr/scan-flow.ts`, `ocr/scan-ocr.ts` | Verkettung Aufnahme → Erkennung → Parsen → Ergebnis |
 | `ocr/preview.ts` | heruntergerechnete Seitenkopie für den Review (nie persistiert) |
 | `utils/goae-parser.ts` | Strukturparser und Regelprüfung (Kapitel 8.3) |
+| `utils/charged-amount.ts` | Betragsprüfung: Betrag der Rechnungszeile gegen Basis × Faktor × Anzahl (Kapitel 8.3) |
 | `data/{goae,goz,got}.json`, `data/fee-schedule.ts` | die versionierten Lookup-Tabellen und ihr Zugriff |
 | `components/OCRScanner.svelte`, `InvoiceReview.svelte`, `InvoicePagePreview.svelte` | Scan- und Review-Oberfläche |
 
@@ -783,7 +784,7 @@ berechnet und gespeichert. `self_paid_amount` hat **keine Spalte**: wie viel aus
 über den Selbstbehalt an allen Rechnungen der Person im Leistungsjahr, deshalb entsteht der Wert erst
 beim Lesen (§8.5.1). Quelle der Wahrheit für Erstattungsfähigkeit und Erstattung sind die **Positionen** — denn das für BRE/Selbstbehalt maßgebliche Leistungsjahr hängt
 am `treatment_date` der Position, nicht an der Rechnung (§8.5). `total_amount` bleibt der erfasste
-Kopfbetrag der Rechnung (Abgleich gegen Σ `charged_amount`).
+Kopfbetrag der Rechnung; die Prüfmaske gleicht ihn gegen Σ `charged_amount` ab (§8.3).
 
 ```sql
 id                TEXT PRIMARY KEY
@@ -890,7 +891,7 @@ base_amount      REAL NOT NULL      -- 1-facher Betrag laut GOÄ (bzw. Einzelpre
 charged_amount   REAL NOT NULL      -- In Rechnung gestellter Betrag
 eligible_amount  REAL               -- Geschätzt erstattungsfähig (Erstattungs-Engine, §8.4)
 refund_amount    REAL               -- Anerkannt, vor Selbstbehalt (erfasst bei Status 'erstattet'); 0 = abgelehnt
-is_valid         BOOLEAN            -- Verstößt gegen keine GOÄ/GOZ/GOT-Regel (§5 Steigerungsfaktor, Ausschlüsse, Höchstwerte, Frequenzlimits, ...)?
+is_valid         BOOLEAN            -- Verstößt gegen keine GOÄ/GOZ/GOT-Regel (§5 Steigerungsfaktor, Betrag, Ausschlüsse, Höchstwerte, Frequenzlimits, ...)?
 flag_reason      TEXT               -- Begründung bei Auffälligkeit
 ```
 
@@ -1615,6 +1616,12 @@ arbeitet in vier Schritten:
    Rechnungsdatums-Fallback (erstes Datum irgendwo im Text) Zeilen mit
    Zahlungsziel-Schlüsselwort, damit ein zuerst gedrucktes Zahlungsziel nicht
    als Rechnungsdatum gelesen wird.
+   Außerdem der **gedruckte Rechnungsbetrag** (`extractPrintedTotal` →
+   `printedTotal`): der Betrag hinter der aussagekräftigsten Beschriftung
+   (Rechnungsbetrag/Endbetrag → Gesamtbetrag/Gesamtsumme → zu zahlender Betrag →
+   Zeile „Summe"/„Gesamt"), bei mehreren Treffern der letzte. Zwischensummen und
+   ein angehängter Beleg zählen nicht. Fehlt eine Beschriftung, bleibt der Wert
+   `null` — er wird nie aus den Positionen errechnet.
 2. **Lookup** jeder Ziffer in der generierten Tabelle (`{goae,goz,got}.json`,
    Typ `FeeScheduleTable`); die Ziffer wird beim Nachschlagen normalisiert
    (führende Nullen gestrippt). `baseAmount`/`category`/`benefitCategory`/
@@ -1625,7 +1632,14 @@ arbeitet in vier Schritten:
    `maxMultiplier` des Eintrags (ersatzweise `multiplierLimits[category]`)
    geprüft — **die Grenzen kommen ausschließlich aus den Daten, nicht
    hartkodiert**. `fixedFactor`-Einträge werden gegen ihren festen
-   Gebührensatz geprüft. Ergebnis: `isValid` + `flags` (mit `flag_reason`).
+   Gebührensatz geprüft. Dazu der **Betrag** gegen Basis × Faktor × Anzahl
+   (`utils/charged-amount.ts`): Eine Abweichung ist entweder ein falsch gelesenes
+   Zeichen oder ein Abrechnungsfehler. Erlaubt sind Rundungsdifferenzen (die
+   Tabelle führt den auf Cent gerundeten Einfachsatz, §5 rechnet mit dem
+   ungerundeten) und die um 25 % bzw. 15 % geminderte Gebühr bei stationärer
+   Behandlung (§6a GOÄ, §7 GOZ). Ziffern ohne eigenen Gebührensatz (z. B. der
+   Prozentzuschlag GOÄ 5298) und Zeilen ohne Betrag werden übersprungen.
+   Ergebnis: `isValid` + `flags` (mit `flag_reason`).
    Die Nicht-GO-Kategorien (`Auslagenersatz`, `Arznei-/Hilfsmittel`,
    `Material-/Laborkosten`) haben keine Ziffer, gegen die dieser Schritt prüfen
    könnte, und werden über `isNonScheduleCategory(goae_category)` komplett vom
@@ -1643,6 +1657,16 @@ arbeitet in vier Schritten:
    `minDuration` und `ageLimit`. Jeder Verstoß weist die angewendete Regel
    (`id`/`sourceText`) und die betroffenen Positionen aus. GOT hat keinen
    §5-Schwellenwert und praktisch keine Nummern-Abhängigkeiten.
+
+**Summenabgleich in der Prüfmaske.** `InvoiceReview` übernimmt den gedruckten
+Rechnungsbetrag und vergleicht ihn laufend mit der Summe der Positionen. Weichen
+beide voneinander ab, nennt ein Hinweis die Differenz: Es fehlt eine Zeile, ein
+Betrag ist falsch gelesen, oder unter den Positionen steht ein Abzug (z. B. die
+Minderung nach §6a GOÄ in einer Summe). Der Hinweis blockiert das Speichern nicht
+und setzt kein `is_valid`, denn er betrifft die Rechnung, nicht eine einzelne
+Position. Steht kein Betrag auf der Rechnung, folgt das Feld der Summe der
+Positionen; sobald der Nutzer selbst einen Betrag einträgt, gilt dieser und wird
+verglichen.
 
 Die zentralen Typen (`ParsedInvoice`, `ParsedPosition`, `ConstraintViolation`)
 und Funktionen (`parseInvoice`, `lookupPosition`, `validateInvoice`) sind im
@@ -2251,6 +2275,7 @@ Qualität
 | Q12 | Benutzbarkeit | Der Nutzer zweifelt eine erkannte Position an. | Die Seitenvorschau hebt die Quellzeile hervor — am Bild, bei einer Textlayer-Seite in der Zeilenliste. | `InvoicePagePreview` (5.3, 6.1) |
 | Q13 | Benutzbarkeit | Eine Hauptroute wird mit einem Barrierefreiheits-Audit geprüft. | Keine `axe`-Verstöße; Tastaturbedienung der Dialoge und Formulare intakt. | `e2e/a11y.spec.ts` über alle Routen und Zustände plus Tastatur-/Fokus-Tests (8.7) |
 | Q14 | Benutzbarkeit | Ein Domänen-Helfer unter `src/lib/utils/**` wird ergänzt. | Die Abdeckung bleibt ≥ 90 % in allen vier Maßen. | v8-Schranke in der Vitest-Konfiguration, CI |
+| Q15 | Funktionale Eignung | Beim Scannen geht eine Rechnungszeile verloren oder ein Betrag wird falsch gelesen. | Die Prüfmaske nennt die Differenz zum gedruckten Rechnungsbetrag; ein Betrag, der nicht zu Basis × Faktor × Anzahl passt, wird an der Position beanstandet. | Summenabgleich und Betragsprüfung (8.3), Unit-Tests |
 
 ***
 
@@ -2322,7 +2347,7 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **Rechnungssteller** (`provider_type`) | Arzt, Zahnarzt, Tierarzt, Heilpraktiker, Krankenhaus usw.; liefert den Standard-Leistungsbereich einer Position, wenn die Gebührentabelle keinen vorgibt | `invoices.provider_type`, `defaultBenefitCategoryForProvider` |
 | **Regelhöchstsatz** | der Steigerungsfaktor, bis zu dem eine Leistung ohne schriftliche Begründung abgerechnet werden darf (§5 GOÄ, je Kategorie) | `multiplierLimits`, Kapitel 8.3 |
 | **Fester Gebührensatz** | Ziffern, die nicht gesteigert werden dürfen — der Faktor muss exakt dem vorgegebenen Satz entsprechen | Constraint-Typ `fixedFactor` in der Gebührentabelle ([`data-format.md`](./data-format.md)) |
-| **Regelverstoß / Beanstandung** | eine Position, die eine Regel der Gebührenordnung verletzt: Faktor, Ausschluss, fehlende Basisleistung, Höchstwert, Häufigkeit, Dauer, Alter. Wird angezeigt, nie stillschweigend korrigiert | `invoice_positions.is_valid = false`, `flag_reason` |
+| **Regelverstoß / Beanstandung** | eine Position, die eine Regel der Gebührenordnung verletzt: Faktor, Betrag, Ausschluss, fehlende Basisleistung, Höchstwert, Häufigkeit, Dauer, Alter. Wird angezeigt, nie stillschweigend korrigiert | `invoice_positions.is_valid = false`, `flag_reason` |
 | **Track** | eine der drei unabhängigen Zustandsachsen einer Rechnung: `review` (neu/geprüft), `payment` (offen/bezahlt), `submission` (nicht eingereicht/eingereicht/erstattet). Es gibt keine Status-Spalte, der Zustand ist abgeleitet | `invoice_status_events.track`, `deriveInvoiceStatus`, Kapitel 6.2 |
 | **Einreichung** | die Übergabe einer Rechnung an den Versicherer — außerhalb des Systems (Post, Portal, App). Im Modell ein Übergang des Submission-Tracks plus Kanal und Datum | `submissions`, `POST /api/invoices/:id/submit` |
 | **Erstattung** (`refund_amount`) | der vom Versicherer anerkannte Betrag je Position, vor Abzug des Selbstbehalts; `0` heißt abgelehnt. Ersetzt ab `submission = erstattet` die Schätzung `eligible_amount` in `R_Y` | `invoice_positions.refund_amount`, `PUT /api/invoices/:id/refund` |

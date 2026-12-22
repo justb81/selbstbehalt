@@ -44,7 +44,7 @@ vi.mock('../utils/goae-parser', () => ({
   isAuslagenersatzDescription: vi.fn(() => false),
   lookupPosition: vi.fn(() => ({ isValid: true, flags: [], feeSchedule: 'GOÄ' })),
   normalizeZiffer: vi.fn((z: string) => z),
-  parseInvoice: vi.fn(() => ({ positions: [], violations: [] })),
+  parseInvoice: vi.fn(() => ({ positions: [], violations: [], printedTotal: null })),
   // Default: pass positions through unchanged, as if no whole-invoice violation
   // applied — matches the real function's no-violation fast path.
   validatePositions: vi.fn((positions: unknown[]) => ({ positions, violations: [] })),
@@ -288,6 +288,7 @@ describe('InvoiceReview — Zahlungsziel (issue #288)', () => {
       paymentDueDate: '2026-06-15',
       positions: [],
       violations: [],
+      printedTotal: null,
     } as never);
 
     render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
@@ -304,6 +305,7 @@ describe('InvoiceReview — Zahlungsziel (issue #288)', () => {
       paymentDueDate: null,
       positions: [],
       violations: [],
+      printedTotal: null,
     } as never);
 
     render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
@@ -311,6 +313,122 @@ describe('InvoiceReview — Zahlungsziel (issue #288)', () => {
     await userEvent.upload(screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'), file);
 
     await waitFor(() => expect(dueInput().value).toBe('2026-07-01'));
+  });
+});
+
+describe('InvoiceReview — printed total against the sum of the positions', () => {
+  const totalInput = () => screen.getByRole('spinbutton', { name: /Rechnungsbetrag/i });
+  const position = (chargedAmount: number) => ({
+    ziffer: '1',
+    feeSchedule: 'GOÄ',
+    quantity: 1,
+    treatmentDate: '2026-06-01',
+    description: 'Beratung',
+    multiplier: 1,
+    baseAmount: chargedAmount,
+    chargedAmount,
+    isValid: true,
+    flags: [],
+  });
+
+  /** Re-reads an invoice with the given line amounts and printed total. */
+  async function reread(amounts: number[], printedTotal: number | null) {
+    const user = userEvent.setup();
+    vi.mocked(parseInvoice).mockReturnValueOnce({
+      positions: amounts.map(position),
+      violations: [],
+      printedTotal,
+    } as never);
+    render(InvoiceReviewTestHarness, {
+      props: { mode: 'edit', reparseOcrRaw: SAMPLE_OCR_TEXT },
+    });
+    await user.click(screen.getByRole('button', { name: 'Positionen neu einlesen' }));
+    await waitFor(() => expect(screen.getByText(`Position ${amounts.length}`)).toBeInTheDocument());
+    return user;
+  }
+
+  it('says nothing when both agree', async () => {
+    await reread([80, 27.4], 107.4);
+    expect(totalInput()).toHaveValue(107.4);
+    expect(screen.getByText('Laut Rechnung')).toBeInTheDocument();
+    expect(screen.queryByText(/Es fehlen|zu viel/)).not.toBeInTheDocument();
+  });
+
+  it('falls back to the sum when the invoice prints no total', async () => {
+    await reread([80, 27.4], null);
+    expect(totalInput()).toHaveValue(107.4);
+    expect(screen.getByText('Summe der Positionen')).toBeInTheDocument();
+  });
+
+  it('keeps the printed total and names the missing amount', async () => {
+    const user = await reread([80, 15.47], 107.4);
+    expect(totalInput()).toHaveValue(107.4);
+    expect(screen.getByText(/Es fehlen 11,93.€/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Position hinzufügen' }));
+    expect(screen.getByText('Position 3')).toBeInTheDocument();
+    const amounts = screen.getAllByRole('spinbutton', { name: 'Betrag (€)' });
+    await user.clear(amounts.at(-1)!);
+    await user.type(amounts.at(-1)!, '11.93');
+
+    expect(totalInput()).toHaveValue(107.4);
+    await waitFor(() => expect(screen.queryByText(/Es fehlen/)).not.toBeInTheDocument());
+  });
+
+  it('names the surplus and can adopt the sum instead', async () => {
+    const user = await reread([80, 32.4], 107.4);
+    expect(screen.getByText(/Die Positionen ergeben 5,00.€ zu viel/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Summe übernehmen' }));
+    expect(totalInput()).toHaveValue(112.4);
+    expect(screen.queryByText(/zu viel/)).not.toBeInTheDocument();
+    // The total follows the positions again.
+    await user.click(screen.getByRole('button', { name: 'Position 1 entfernen' }));
+    expect(totalInput()).toHaveValue(32.4);
+  });
+
+  it('takes the printed total from a scan', async () => {
+    vi.mocked(parseInvoice).mockReturnValueOnce({
+      positions: [],
+      violations: [],
+      printedTotal: 107.4,
+    } as never);
+    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
+    const file = new File(['x'], 'rechnung.png', { type: 'image/png' });
+    await userEvent.upload(screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'), file);
+    await waitFor(() => expect(totalInput()).toHaveValue(107.4));
+  });
+
+  it('compares a typed total, and drops it again once the field is emptied', async () => {
+    const user = userEvent.setup();
+    render(InvoiceReviewTestHarness, {
+      props: {
+        mode: 'edit',
+        initialPositions: [{ ...SAMPLE_POSITION }, { ...SAMPLE_POSITION }],
+        initialTotalAmount: 21.46,
+      },
+    });
+    expect(screen.getByText('Summe der Positionen')).toBeInTheDocument();
+
+    await user.clear(totalInput());
+    await user.type(totalInput(), '30');
+    expect(screen.getByText(/Es fehlen 8,54.€/)).toBeInTheDocument();
+
+    await user.clear(totalInput());
+    expect(screen.queryByText(/Es fehlen/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Position 1 entfernen' }));
+    expect(totalInput()).toHaveValue(10.73);
+  });
+
+  it('shows the gap of a stored invoice whose total deviates from its positions', () => {
+    render(InvoiceReviewTestHarness, {
+      props: {
+        mode: 'edit',
+        initialPositions: [{ ...SAMPLE_POSITION }],
+        initialTotalAmount: 20,
+      },
+    });
+    expect(screen.getByText(/Es fehlen 9,27.€/)).toBeInTheDocument();
   });
 });
 
@@ -399,6 +517,7 @@ describe('InvoiceReview — edit mode', () => {
         },
       ],
       violations: [],
+      printedTotal: null,
     } as never);
 
     render(InvoiceReviewTestHarness, {
@@ -705,6 +824,54 @@ describe('InvoiceReview — edit mode', () => {
 
     // Only one position (charged_amount 10.73) remains.
     await waitFor(() => expect(totalInput).toHaveValue(10.73));
+  });
+
+  it('re-validates again when Betrag changes (checked against Basis × Faktor × Anzahl)', async () => {
+    const user = userEvent.setup();
+    render(InvoiceReviewTestHarness, {
+      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
+    });
+    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
+    vi.mocked(lookupPosition).mockClear();
+
+    const betragInput = screen.getByRole('spinbutton', { name: 'Betrag (€)' });
+    await user.clear(betragInput);
+    await user.type(betragInput, '15');
+
+    await waitFor(() =>
+      expect(lookupPosition).toHaveBeenCalledWith(
+        expect.objectContaining({ chargedAmount: 15 }),
+        expect.anything(),
+        expect.anything(),
+      ),
+    );
+  });
+
+  it('offers the calculated amount on a flagged position whose Betrag deviates', async () => {
+    const user = userEvent.setup();
+    vi.mocked(lookupPosition).mockReturnValueOnce({
+      isValid: false,
+      flags: [{ code: 'amount_mismatch', reason: 'Betrag passt nicht zur Ziffer.' }],
+      feeSchedule: 'GOÄ',
+    } as never);
+    render(InvoiceReviewTestHarness, {
+      props: {
+        mode: 'edit',
+        initialPositions: [
+          { ...SAMPLE_POSITION, base_amount: 5.83, quantity: 1, charged_amount: 18.41 },
+        ],
+        initialTotalAmount: 18.41,
+      },
+    });
+
+    await user.click(await screen.findByRole('button', { name: /13,41.€ übernehmen/ }));
+
+    expect(screen.getByRole('spinbutton', { name: 'Betrag (€)' })).toHaveValue(13.41);
+    expect(screen.getByRole('spinbutton', { name: /Rechnungsbetrag/i })).toHaveValue(13.41);
+    await waitFor(() =>
+      expect(screen.queryByText('Betrag passt nicht zur Ziffer.')).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole('button', { name: /13,41.€ übernehmen/ })).not.toBeInTheDocument();
   });
 
   it('looks up the fee table when Ziffer changes, to recalculate Basis', async () => {

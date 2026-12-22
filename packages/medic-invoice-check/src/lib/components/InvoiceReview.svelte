@@ -63,6 +63,7 @@
     type ParsedPosition,
     type RawPosition,
   } from '../utils/goae-parser';
+  import { amountMatchesFee, calculateAmount } from '../utils/charged-amount';
   import type { FeeEntry, FeeScheduleId } from '../data/fee-schedule';
   import type { ReviewPositionRow } from './invoice-review-types';
   import InvoicePagePreview from './InvoicePagePreview.svelte';
@@ -290,6 +291,41 @@
     if (paymentDueDate !== derived) paymentDueDate = derived;
   });
 
+  // ---------------------------------------------------------------------------
+  // Rechnungsbetrag — follows the sum of the positions until the invoice itself
+  // states one (read from the scan, typed by the user, or stored with a deviating
+  // value). From then on it is pinned and only compared: a gap means a line is
+  // missing, misread, or something is deducted below the positions.
+  // ---------------------------------------------------------------------------
+
+  const positionSum = $derived(sumOfPositions());
+
+  /** Whether `totalAmount` came from the invoice rather than from the positions. */
+  let totalStated = $state(totalAmount !== sumOfPositions());
+  /** An emptied field states nothing, so the next recalculation fills it again. */
+  const totalPinned = $derived(totalStated && totalAmount > 0);
+
+  /** Rechnungsbetrag − Σ positions: positive when positions are missing. */
+  const totalGap = $derived(
+    totalPinned && positions.length > 0 ? roundCents(totalAmount - positionSum) : 0,
+  );
+
+  function sumOfPositions(): number {
+    return roundCents(positions.reduce((s, p) => s + (p.charged_amount || 0), 0));
+  }
+
+  /** Takes over the total of freshly read positions: the printed one, else their sum. */
+  function applyReadTotal(printedTotal: number | null) {
+    totalStated = printedTotal !== null;
+    if (printedTotal !== null) totalAmount = printedTotal;
+    else if (positions.length > 0) totalAmount = positionSum;
+  }
+
+  function adoptPositionSum() {
+    totalStated = false;
+    recalcTotal();
+  }
+
   function onScanned(result: ScanResult, preview: ScanPreview): void {
     scanResult = result;
     scanPreview = preview;
@@ -320,9 +356,7 @@
       benefit_category: null,
     }));
     open = positions.map((p) => p.is_valid !== true);
-    if (positions.length > 0) {
-      totalAmount = roundCents(positions.reduce((s, p) => s + p.charged_amount, 0));
-    }
+    applyReadTotal(result.parsed.printedTotal);
   }
 
   // Teardown the OCR worker when the component unmounts (no-op in edit mode since
@@ -343,14 +377,16 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Live recalculation (Faktor/Anzahl/Basis → Betrag → Rechnungsbetrag; Ziffer/
-  // Kategorie → Basis) — the debounced auto-revalidation effect further below
-  // remains responsible for full re-validation (is_valid/flag_reason) against
-  // the fee tables.
+  // Live recalculation (Faktor/Anzahl/Basis → Betrag → Rechnungsbetrag, unless
+  // that is pinned; Ziffer/Kategorie → Basis) — the debounced auto-revalidation
+  // effect further below remains responsible for full re-validation
+  // (is_valid/flag_reason) against the fee tables.
   // ---------------------------------------------------------------------------
 
   function recalcTotal() {
-    totalAmount = roundCents(positions.reduce((s, p) => s + (p.charged_amount || 0), 0));
+    if (totalPinned) return;
+    totalStated = false;
+    totalAmount = positionSum;
   }
 
   function recalcChargedAmount(i: number) {
@@ -358,10 +394,26 @@
     if (!pos) return;
     // Non-fee-schedule categories (Auslagenersatz, Arznei-/Hilfsmittel): Anzahl × Basis
     // (no Steigerungsfaktor). GOÄ/GOZ/GOT: Basis × Faktor × Anzahl.
-    pos.charged_amount = isNonScheduleCategory(pos.goae_category)
-      ? roundCents((pos.base_amount || 0) * (pos.quantity || 0))
-      : roundCents((pos.base_amount || 0) * (pos.multiplier || 0) * (pos.quantity || 0));
+    pos.charged_amount = calculatedAmountOf(pos);
     recalcTotal();
+  }
+
+  function calculatedAmountOf(pos: ReviewPositionRow): number {
+    const multiplier = isNonScheduleCategory(pos.goae_category) ? 1 : pos.multiplier || 0;
+    return calculateAmount(pos.base_amount || 0, multiplier, pos.quantity || 0);
+  }
+
+  /** Whether the row's Betrag deviates from Basis × Faktor × Anzahl (§8.3). */
+  function hasAmountMismatch(pos: ReviewPositionRow): boolean {
+    return (
+      !isNonScheduleCategory(pos.goae_category) &&
+      !amountMatchesFee({
+        baseAmount: pos.base_amount,
+        multiplier: pos.multiplier,
+        quantity: pos.quantity,
+        chargedAmount: pos.charged_amount,
+      })
+    );
   }
 
   async function recalcBaseAmount(i: number) {
@@ -521,10 +573,10 @@
   /**
    * Fields that feed `revalidatePositions()`'s lookups: Kategorie (which fee
    * table/schedule applies), Ziffer (the lookup key), Faktor (checked against
-   * the §5 limit) and Anzahl (the maxFrequency/maxAmount sums scale with it),
-   * plus `providerType` (the whole-invoice default that seeds a non-overridden
-   * `benefit_category` when the fee table has none). `null` when there are no
-   * positions. None of these fields are ever written by `revalidatePositions()`
+   * the §5 limit), Anzahl (the maxFrequency/maxAmount sums scale with it) and
+   * Betrag (checked against Basis × Faktor × Anzahl), plus `providerType` (the
+   * whole-invoice default that seeds a non-overridden `benefit_category` when the
+   * fee table has none). `null` when there are no positions. None of these fields are ever written by `revalidatePositions()`
    * itself — it only writes description/base_amount/is_valid/flag_reason/
    * benefit_category (and treatment_date when empty) — so re-running it can't
    * change this key and retrigger itself. Deliberately a memoized string (not e.g. `positions`
@@ -539,7 +591,15 @@
       ? null
       : `${providerType}#` +
           positions
-            .map((p) => `${p.goae_category ?? ''}|${p.goae_number}|${p.multiplier}|${p.quantity}`)
+            .map((p) =>
+              [
+                p.goae_category ?? '',
+                p.goae_number,
+                p.multiplier,
+                p.quantity,
+                p.charged_amount,
+              ].join('|'),
+            )
             .join(';'),
   );
 
@@ -592,9 +652,7 @@
         benefit_category: null,
       }));
       open = positions.map((p) => p.is_valid !== true);
-      if (positions.length > 0) {
-        totalAmount = roundCents(positions.reduce((s, p) => s + p.charged_amount, 0));
-      }
+      applyReadTotal(parsed.printedTotal);
     } catch (e) {
       reparseError = e instanceof Error ? e.message : 'Neu einlesen fehlgeschlagen.';
     } finally {
@@ -764,13 +822,45 @@
         id="field-total"
         type="number"
         bind:value={totalAmount}
+        oninput={() => (totalStated = true)}
         min="0"
         step="0.01"
         required
         {disabled}
       />
+      <p class="text-xs text-muted-foreground">
+        {totalPinned ? 'Laut Rechnung' : 'Summe der Positionen'}
+      </p>
     </div>
   </div>
+
+  {#if totalGap !== 0}
+    <Alert class="border-warning/60 text-warning">
+      <TriangleAlertIcon />
+      <AlertDescription class="flex flex-col items-start gap-2">
+        <div>
+          <span class="font-medium text-foreground">
+            {totalGap > 0
+              ? `Es fehlen ${formatEur(totalGap)}.`
+              : `Die Positionen ergeben ${formatEur(-totalGap)} zu viel.`}
+          </span>
+          Summe der Positionen: {formatEur(positionSum)}, Rechnungsbetrag: {formatEur(totalAmount)}.
+          {totalGap > 0
+            ? 'Vielleicht wurde eine Zeile nicht erkannt oder ein Betrag falsch gelesen.'
+            : 'Vielleicht ist ein Betrag falsch gelesen, eine Zeile doppelt oder ein Abzug nicht erfasst.'}
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          class="text-foreground"
+          onclick={adoptPositionSum}
+          {disabled}
+        >
+          Summe übernehmen
+        </Button>
+      </AlertDescription>
+    </Alert>
+  {/if}
 
   <!-- Positions -->
   <div class="flex flex-col gap-2">
@@ -1088,6 +1178,17 @@
                       <TriangleAlertIcon class="size-3.5 shrink-0 translate-y-px" />
                       <span>{pos.flag_reason}</span>
                     </div>
+                    {#if hasAmountMismatch(pos)}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        class="self-start"
+                        onclick={() => recalcChargedAmount(i)}
+                        {disabled}
+                      >
+                        {formatEur(calculatedAmountOf(pos))} übernehmen
+                      </Button>
+                    {/if}
                   {/if}
                   {#if pos.confidence < DEFAULT_CONFIDENCE_THRESHOLD}
                     <p class="text-xs italic text-muted-foreground">
