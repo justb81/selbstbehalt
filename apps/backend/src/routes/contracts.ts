@@ -22,7 +22,6 @@ import { z } from 'zod';
 import type { Database } from '../db/client.js';
 import { contracts, persons } from '../db/schema.js';
 import { assertFkExists, requireRow, updateOrReturn } from '../lib/db-helpers.js';
-import { serializeContract, toContractInsert, toContractUpdate } from '../lib/serialize.js';
 import { jsonBody, queryParams } from '../lib/validation.js';
 
 const listQuerySchema = z.object({ policyholder_id: uuid.optional() });
@@ -39,9 +38,9 @@ export function createContractsRoute(db: Database) {
       const rows = db
         .select()
         .from(contracts)
-        .where(policyholder_id ? eq(contracts.policyholderId, policyholder_id) : undefined)
+        .where(policyholder_id ? eq(contracts.policyholder_id, policyholder_id) : undefined)
         .all();
-      const body: Contract[] = rows.map(serializeContract);
+      const body: Contract[] = rows;
       return c.json(body);
     })
     .post('/', jsonBody(contractCreateSchema), (c) => {
@@ -52,12 +51,12 @@ export function createContractsRoute(db: Database) {
         input.policyholder_id,
         `Person ${input.policyholder_id} existiert nicht`,
       );
-      const row = db.insert(contracts).values(toContractInsert(input)).returning().get();
-      return c.json(serializeContract(row), 201);
+      const row = db.insert(contracts).values(input).returning().get();
+      return c.json(row, 201);
     })
     .get('/:id', (c) => {
       const row = requireRow(() => findContract(db, c.req.param('id')), 'Vertrag nicht gefunden');
-      return c.json(serializeContract(row));
+      return c.json(row);
     })
     .put('/:id', jsonBody(contractUpdateSchema), (c) => {
       const id = c.req.param('id');
@@ -71,13 +70,12 @@ export function createContractsRoute(db: Database) {
           `Person ${input.policyholder_id} existiert nicht`,
         );
 
-      const changes = toContractUpdate(input);
       const row = updateOrReturn(
-        changes,
-        () => db.update(contracts).set(changes).where(eq(contracts.id, id)).returning().get()!,
+        input,
+        () => db.update(contracts).set(input).where(eq(contracts.id, id)).returning().get()!,
         existing,
       );
-      return c.json(serializeContract(row));
+      return c.json(row);
     })
     .delete('/:id', (c) => {
       const id = c.req.param('id');

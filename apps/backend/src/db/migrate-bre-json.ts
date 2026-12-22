@@ -48,14 +48,14 @@ export function migrateLevel(level: LegacyLevel): LegacyLevel {
 /** Rewrite legacy bre_structure JSON in all insured_persons rows. Returns the count of updated rows. */
 export function migrateBreJson(handle: DbHandle): number {
   const rows = handle.db
-    .select({ id: insuredPersons.id, breStructure: insuredPersons.breStructure })
+    .select({ id: insuredPersons.id, bre_structure: insuredPersons.bre_structure })
     .from(insuredPersons)
-    .where(isNotNull(insuredPersons.breStructure))
+    .where(isNotNull(insuredPersons.bre_structure))
     .all();
 
   let migrated = 0;
   for (const row of rows) {
-    const structure = row.breStructure;
+    const structure = row.bre_structure;
     if (!structure) continue;
 
     const needsMigration = structure.levels.some(
@@ -67,7 +67,7 @@ export function migrateBreJson(handle: DbHandle): number {
     handle.db
       .update(insuredPersons)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .set({ breStructure: updated as any })
+      .set({ bre_structure: updated as any })
       .where(eq(insuredPersons.id, row.id))
       .run();
     migrated++;

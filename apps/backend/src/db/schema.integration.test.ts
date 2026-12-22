@@ -65,15 +65,15 @@ describe('entity chain', () => {
 
     const person = db.insert(persons).values({ name: 'Max Mustermann' }).returning().get();
     expect(person.id).toMatch(/[0-9a-f-]{36}/);
-    expect(person.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(person.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
 
     const contract = db
       .insert(contracts)
       .values({
-        policyholderId: person.id,
-        insurerName: 'Allianz',
+        policyholder_id: person.id,
+        insurer_name: 'Allianz',
         type: 'vollversicherung',
-        startDate: '2024-01-01',
+        start_date: '2024-01-01',
       })
       .returning()
       .get();
@@ -81,23 +81,23 @@ describe('entity chain', () => {
     const insured = db
       .insert(insuredPersons)
       .values({
-        contractId: contract.id,
-        personId: person.id,
+        contract_id: contract.id,
+        person_id: person.id,
         kvnr: 'A123456789',
-        monthlyPremium: 400,
+        monthly_premium: 400,
       })
       .returning()
       .get();
     // DEFAULT 0 applied by the DB.
-    expect(insured.selfRetention).toBe(0);
+    expect(insured.self_retention).toBe(0);
 
     const invoice = db
       .insert(invoices)
       .values({
-        insuredPersonId: insured.id,
-        invoiceDate: '2026-06-01',
-        providerName: 'Dr. Schmidt',
-        totalAmount: 120.5,
+        insured_person_id: insured.id,
+        invoice_date: '2026-06-01',
+        provider_name: 'Dr. Schmidt',
+        total_amount: 120.5,
       })
       .returning()
       .get();
@@ -106,34 +106,34 @@ describe('entity chain', () => {
     const current = db
       .select()
       .from(invoiceCurrentStatus)
-      .where(eq(invoiceCurrentStatus.invoiceId, invoice.id))
+      .where(eq(invoiceCurrentStatus.invoice_id, invoice.id))
       .get();
     expect(current).toMatchObject({
       review: 'neu',
       payment: 'offen',
       submission: 'nicht_eingereicht',
-      paidOn: null,
+      paid_on: null,
     });
 
     const position = db
       .insert(invoicePositions)
       .values({
-        invoiceId: invoice.id,
-        goaeNumber: '0340',
-        treatmentDate: '2026-06-01',
+        invoice_id: invoice.id,
+        goae_number: '0340',
+        treatment_date: '2026-06-01',
         multiplier: 2.3,
-        baseAmount: 20.11,
-        chargedAmount: 46.25,
-        isValid: true,
+        base_amount: 20.11,
+        charged_amount: 46.25,
+        is_valid: true,
       })
       .returning()
       .get();
     // BOOLEAN round-trips as a real boolean (integer mode).
-    expect(position.isValid).toBe(true);
+    expect(position.is_valid).toBe(true);
 
     const readBack = db.select().from(invoicePositions).all();
     expect(readBack).toHaveLength(1);
-    expect(readBack[0]?.goaeNumber).toBe('0340');
+    expect(readBack[0]?.goae_number).toBe('0340');
   });
 
   it('stores and round-trips JSON columns (bre_structure, included_benefits)', () => {
@@ -142,25 +142,25 @@ describe('entity chain', () => {
     const contract = db
       .insert(contracts)
       .values({
-        policyholderId: person.id,
-        insurerName: 'DKV',
+        policyholder_id: person.id,
+        insurer_name: 'DKV',
         type: 'zusatztarif',
-        startDate: '2025-01-01',
+        start_date: '2025-01-01',
       })
       .returning()
       .get();
     const insured = db
       .insert(insuredPersons)
       .values({
-        contractId: contract.id,
-        personId: person.id,
-        monthlyPremium: 80,
-        breStructure: {
+        contract_id: contract.id,
+        person_id: person.id,
+        monthly_premium: 80,
+        bre_structure: {
           type: 'staffel',
           levels: [{ claim_free_years: 1, bre_years: 1, pct_of_premium: 100 }],
           current_streak_start: '2025-01-01',
         },
-        includedBenefits: {
+        included_benefits: {
           benefits: [
             { category: 'zahnbehandlung', tiers: [{ up_to: null, pct: 90 }] },
             { category: 'heilmittel', tiers: [{ up_to: null, pct: 100 }] },
@@ -170,9 +170,9 @@ describe('entity chain', () => {
       .returning()
       .get();
 
-    expect(insured.breStructure?.levels[0]?.bre_years).toBe(1);
-    expect(insured.includedBenefits?.benefits[0]?.category).toBe('zahnbehandlung');
-    expect(insured.includedBenefits?.benefits[1]?.tiers?.[0]?.pct).toBe(100);
+    expect(insured.bre_structure?.levels[0]?.bre_years).toBe(1);
+    expect(insured.included_benefits?.benefits[0]?.category).toBe('zahnbehandlung');
+    expect(insured.included_benefits?.benefits[1]?.tiers?.[0]?.pct).toBe(100);
   });
 
   it('cascades deletes from contract down to insured persons, invoices and positions', () => {
@@ -198,17 +198,17 @@ describe('entity chain', () => {
     const contract = db
       .insert(contracts)
       .values({
-        policyholderId: person.id,
-        insurerName: 'DKV',
+        policyholder_id: person.id,
+        insurer_name: 'DKV',
         type: 'vollversicherung',
-        startDate: '2024-01-01',
+        start_date: '2024-01-01',
       })
       .returning()
       .get();
     const insure = () =>
       db
         .insert(insuredPersons)
-        .values({ contractId: contract.id, personId: person.id, monthlyPremium: 400 })
+        .values({ contract_id: contract.id, person_id: person.id, monthly_premium: 400 })
         .run();
     insure();
     expect(insure).toThrow();
@@ -220,10 +220,10 @@ describe('entity chain', () => {
       db
         .insert(invoices)
         .values({
-          insuredPersonId: 'missing-insured-id',
-          invoiceDate: '2026-01-01',
-          providerName: 'X',
-          totalAmount: 10,
+          insured_person_id: 'missing-insured-id',
+          invoice_date: '2026-01-01',
+          provider_name: 'X',
+          total_amount: 10,
         })
         .run(),
     ).toThrow();
@@ -251,63 +251,63 @@ describe('migration 0005 — non-fee-schedule base_amount backfill', () => {
 
   /** Insert an invoice + one position with raw column values, bypassing the write-side schema. */
   function insertPosition(cols: {
-    goaeCategory: GoaeCategory | null;
+    goae_category: GoaeCategory | null;
     quantity: number;
-    baseAmount: number;
-    chargedAmount: number;
+    base_amount: number;
+    charged_amount: number;
   }): string {
     const { db } = handle;
     const person = db.insert(persons).values({ name: 'Legacy' }).returning().get();
     const contract = db
       .insert(contracts)
       .values({
-        policyholderId: person.id,
-        insurerName: 'X',
+        policyholder_id: person.id,
+        insurer_name: 'X',
         type: 'vollversicherung',
-        startDate: '2024-01-01',
+        start_date: '2024-01-01',
       })
       .returning()
       .get();
     const insured = db
       .insert(insuredPersons)
-      .values({ contractId: contract.id, personId: person.id, monthlyPremium: 100 })
+      .values({ contract_id: contract.id, person_id: person.id, monthly_premium: 100 })
       .returning()
       .get();
     const invoice = db
       .insert(invoices)
       .values({
-        insuredPersonId: insured.id,
-        invoiceDate: '2025-01-15',
-        providerName: 'Y',
-        totalAmount: cols.chargedAmount,
+        insured_person_id: insured.id,
+        invoice_date: '2025-01-15',
+        provider_name: 'Y',
+        total_amount: cols.charged_amount,
       })
       .returning()
       .get();
     return db
       .insert(invoicePositions)
       .values({
-        invoiceId: invoice.id,
-        goaeNumber: '',
-        goaeCategory: cols.goaeCategory,
+        invoice_id: invoice.id,
+        goae_number: '',
+        goae_category: cols.goae_category,
         quantity: cols.quantity,
-        treatmentDate: '2025-01-15',
+        treatment_date: '2025-01-15',
         multiplier: 1,
-        baseAmount: cols.baseAmount,
-        chargedAmount: cols.chargedAmount,
+        base_amount: cols.base_amount,
+        charged_amount: cols.charged_amount,
       })
       .returning()
       .get().id;
   }
 
   const readBase = (id: string) =>
-    handle.db.select().from(invoicePositions).where(eq(invoicePositions.id, id)).get()?.baseAmount;
+    handle.db.select().from(invoicePositions).where(eq(invoicePositions.id, id)).get()?.base_amount;
 
   it('reconstructs base_amount = charged_amount for a legacy Auslagenersatz row (quantity 1)', () => {
     const id = insertPosition({
-      goaeCategory: 'Auslagenersatz',
+      goae_category: 'Auslagenersatz',
       quantity: 1,
-      baseAmount: 0,
-      chargedAmount: 5,
+      base_amount: 0,
+      charged_amount: 5,
     });
     handle.sqlite.exec(backfillSql);
     expect(readBase(id)).toBe(5);
@@ -315,10 +315,10 @@ describe('migration 0005 — non-fee-schedule base_amount backfill', () => {
 
   it('divides by quantity for a multi-unit Arznei-/Hilfsmittel row', () => {
     const id = insertPosition({
-      goaeCategory: 'Arznei-/Hilfsmittel',
+      goae_category: 'Arznei-/Hilfsmittel',
       quantity: 4,
-      baseAmount: 0,
-      chargedAmount: 50,
+      base_amount: 0,
+      charged_amount: 50,
     });
     handle.sqlite.exec(backfillSql);
     expect(readBase(id)).toBe(12.5);
@@ -329,10 +329,10 @@ describe('migration 0005 — non-fee-schedule base_amount backfill', () => {
     // 3 × 3.33 = 9.99 ≠ 10.00, so the row stays a (read-tolerated) invariant violator.
     // The backfill must rewrite it to the same 3.33 on every run rather than drift.
     const id = insertPosition({
-      goaeCategory: 'Auslagenersatz',
+      goae_category: 'Auslagenersatz',
       quantity: 3,
-      baseAmount: 0,
-      chargedAmount: 10,
+      base_amount: 0,
+      charged_amount: 10,
     });
     handle.sqlite.exec(backfillSql);
     expect(readBase(id)).toBe(3.33);
@@ -342,16 +342,16 @@ describe('migration 0005 — non-fee-schedule base_amount backfill', () => {
 
   it('leaves GOÄ positions and already-consistent rows untouched, and is idempotent', () => {
     const goae = insertPosition({
-      goaeCategory: 'GOÄ',
+      goae_category: 'GOÄ',
       quantity: 1,
-      baseAmount: 20.11,
-      chargedAmount: 46.25,
+      base_amount: 20.11,
+      charged_amount: 46.25,
     });
     const consistent = insertPosition({
-      goaeCategory: 'Auslagenersatz',
+      goae_category: 'Auslagenersatz',
       quantity: 2,
-      baseAmount: 3,
-      chargedAmount: 6,
+      base_amount: 3,
+      charged_amount: 6,
     });
     handle.sqlite.exec(backfillSql);
     handle.sqlite.exec(backfillSql);

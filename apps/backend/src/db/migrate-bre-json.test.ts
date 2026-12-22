@@ -67,10 +67,10 @@ beforeEach(() => {
   const contractId = handle.db
     .insert(contracts)
     .values({
-      policyholderId: personId,
-      insurerName: 'DKV',
+      policyholder_id: personId,
+      insurer_name: 'DKV',
       type: 'vollversicherung',
-      startDate: '2013-01-01',
+      start_date: '2013-01-01',
     })
     .returning()
     .get().id;
@@ -86,11 +86,11 @@ beforeEach(() => {
   handle.db
     .insert(insuredPersons)
     .values({
-      contractId,
-      personId,
-      monthlyPremium: 573.12,
-      selfRetention: 1200,
-      breStructure: legacyStructure,
+      contract_id: contractId,
+      person_id: personId,
+      monthly_premium: 573.12,
+      self_retention: 1200,
+      bre_structure: legacyStructure,
     })
     .run();
 });
@@ -105,7 +105,7 @@ describe('migrateBreJson', () => {
     expect(count).toBe(1);
 
     const row = handle.db.select().from(insuredPersons).get()!;
-    expect(row.breStructure).toEqual({
+    expect(row.bre_structure).toEqual({
       type: 'staffel',
       levels: [{ claim_free_years: 1, bre_years: 1, pct_of_premium: 100 }],
       current_streak_start: '2013-01-01',
@@ -122,7 +122,7 @@ describe('migrateBreJson', () => {
     handle.db
       .update(insuredPersons)
       .set({
-        breStructure: {
+        bre_structure: {
           type: 'staffel',
           levels: [{ claim_free_years: 1, bre_years: 1, pct_of_premium: 100 }],
           current_streak_start: '2013-01-01',
@@ -133,7 +133,7 @@ describe('migrateBreJson', () => {
   });
 
   it('skips rows where bre_structure is null', () => {
-    handle.db.update(insuredPersons).set({ breStructure: null }).run();
+    handle.db.update(insuredPersons).set({ bre_structure: null }).run();
     expect(migrateBreJson(handle)).toBe(0);
   });
 });

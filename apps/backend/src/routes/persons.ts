@@ -14,7 +14,6 @@ import { HTTPException } from 'hono/http-exception';
 
 import type { Database } from '../db/client.js';
 import { persons } from '../db/schema.js';
-import { serializePerson, toPersonInsert, toPersonUpdate } from '../lib/serialize.js';
 import { jsonBody } from '../lib/validation.js';
 
 function findPerson(db: Database, id: string) {
@@ -25,29 +24,28 @@ export function createPersonsRoute(db: Database) {
   return new Hono()
     .get('/', (c) => {
       const rows = db.select().from(persons).all();
-      const body: Person[] = rows.map(serializePerson);
+      const body: Person[] = rows;
       return c.json(body);
     })
     .post('/', jsonBody(personCreateSchema), (c) => {
       const input = c.req.valid('json');
-      const row = db.insert(persons).values(toPersonInsert(input)).returning().get();
-      return c.json(serializePerson(row), 201);
+      const row = db.insert(persons).values(input).returning().get();
+      return c.json(row, 201);
     })
     .get('/:id', (c) => {
       const row = findPerson(db, c.req.param('id'));
       if (!row) throw new HTTPException(404, { message: 'Person nicht gefunden' });
-      return c.json(serializePerson(row));
+      return c.json(row);
     })
     .put('/:id', jsonBody(personUpdateSchema), (c) => {
       const id = c.req.param('id');
       if (!findPerson(db, id)) throw new HTTPException(404, { message: 'Person nicht gefunden' });
-      const input = c.req.valid('json');
-      const changes = toPersonUpdate(input);
+      const changes = c.req.valid('json');
       const row =
         Object.keys(changes).length > 0
           ? db.update(persons).set(changes).where(eq(persons.id, id)).returning().get()
           : findPerson(db, id)!;
-      return c.json(serializePerson(row));
+      return c.json(row);
     })
     .delete('/:id', (c) => {
       const id = c.req.param('id');

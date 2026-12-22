@@ -27,16 +27,16 @@ beforeEach(() => {
   const contractId = db
     .insert(contracts)
     .values({
-      policyholderId: personId,
-      insurerName: 'DKV',
+      policyholder_id: personId,
+      insurer_name: 'DKV',
       type: 'vollversicherung',
-      startDate: '2024-01-01',
+      start_date: '2024-01-01',
     })
     .returning()
     .get().id;
   insuredPersonId = db
     .insert(insuredPersons)
-    .values({ contractId, personId, monthlyPremium: 452.3 })
+    .values({ contract_id: contractId, person_id: personId, monthly_premium: 452.3 })
     .returning()
     .get().id;
 });
@@ -96,7 +96,7 @@ describe('self_paid_amount and the Selbstbehalt', () => {
     return res.json();
   }
   const setSelbstbehalt = (selfRetention: number) =>
-    handle.db.update(insuredPersons).set({ selfRetention }).run();
+    handle.db.update(insuredPersons).set({ self_retention: selfRetention }).run();
 
   it('counts an amount credited against the Selbstbehalt as self-borne', async () => {
     setSelbstbehalt(600);
@@ -579,7 +579,7 @@ describe('POST /api/invoices/:id/submit', () => {
     const rows = handle.db
       .select()
       .from(submissions)
-      .where(eq(submissions.invoiceId, body.id))
+      .where(eq(submissions.invoice_id, body.id))
       .all();
     expect(rows).toHaveLength(1);
 
@@ -606,11 +606,11 @@ describe('PUT /api/invoices/:id/refund', () => {
     });
     await review(body.id);
     await json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
-    return { invoiceId: body.id as string, positionId: body.positions[0].id as string };
+    return { invoice_id: body.id as string, positionId: body.positions[0].id as string };
   }
 
   it('records a refund and moves the submission track to erstattet', async () => {
-    const { invoiceId, positionId } = await submittedWithPosition();
+    const { invoice_id: invoiceId, positionId } = await submittedWithPosition();
     const res = await json('PUT', `/api/invoices/${invoiceId}/refund`, {
       positions: [{ id: positionId, refund_amount: 62.5 }],
       refund_date: '2026-07-01',
@@ -622,7 +622,7 @@ describe('PUT /api/invoices/:id/refund', () => {
   });
 
   it('records a zero refund (Ablehnung) and moves the submission track to erstattet', async () => {
-    const { invoiceId, positionId } = await submittedWithPosition();
+    const { invoice_id: invoiceId, positionId } = await submittedWithPosition();
     await json('PUT', `/api/invoices/${invoiceId}/refund`, {
       positions: [{ id: positionId, refund_amount: 0 }],
       note: 'Leistung nicht im Tarif',
@@ -638,7 +638,7 @@ describe('PUT /api/invoices/:id/refund', () => {
   });
 
   it('corrects an already-recorded refund in place without a new status event', async () => {
-    const { invoiceId, positionId } = await submittedWithPosition();
+    const { invoice_id: invoiceId, positionId } = await submittedWithPosition();
     await json('PUT', `/api/invoices/${invoiceId}/refund`, {
       positions: [{ id: positionId, refund_amount: 62.5 }],
       refund_date: '2026-07-01',

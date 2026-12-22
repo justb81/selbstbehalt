@@ -52,24 +52,24 @@ const createdAt = () =>
 export const persons = sqliteTable('persons', {
   id: uuidPk(),
   name: text('name').notNull(),
-  birthDate: text('birth_date'),
-  createdAt: createdAt(),
+  birth_date: text('birth_date'),
+  created_at: createdAt(),
 });
 
 // The Hauptvertrag: insurer, contract number and the Versicherungsnehmer
 // (policyholder). Tariff-specific cover lives per insured person below.
 export const contracts = sqliteTable('contracts', {
   id: uuidPk(),
-  policyholderId: text('policyholder_id')
+  policyholder_id: text('policyholder_id')
     .notNull()
     .references(() => persons.id, { onDelete: 'cascade' }),
-  insurerName: text('insurer_name').notNull(),
-  contractNumber: text('contract_number'),
+  insurer_name: text('insurer_name').notNull(),
+  contract_number: text('contract_number'),
   type: text('type').$type<ContractType>().notNull(),
-  startDate: text('start_date').notNull(),
-  endDate: text('end_date'),
+  start_date: text('start_date').notNull(),
+  end_date: text('end_date'),
   notes: text('notes'),
-  createdAt: createdAt(),
+  created_at: createdAt(),
 });
 
 // A versicherte Person on a contract — the join of persons × contracts that
@@ -80,86 +80,86 @@ export const insuredPersons = sqliteTable(
   'insured_persons',
   {
     id: uuidPk(),
-    contractId: text('contract_id')
+    contract_id: text('contract_id')
       .notNull()
       .references(() => contracts.id, { onDelete: 'cascade' }),
-    personId: text('person_id')
+    person_id: text('person_id')
       .notNull()
       .references(() => persons.id, { onDelete: 'cascade' }),
     kvnr: text('kvnr'),
-    tariffName: text('tariff_name'),
-    monthlyPremium: real('monthly_premium').notNull(),
-    selfRetention: real('self_retention').notNull().default(0),
-    breStructure: text('bre_structure', { mode: 'json' }).$type<BREStructure>(),
-    includedBenefits: text('included_benefits', { mode: 'json' }).$type<IncludedBenefits>(),
-    startDate: text('start_date'),
-    endDate: text('end_date'),
+    tariff_name: text('tariff_name'),
+    monthly_premium: real('monthly_premium').notNull(),
+    self_retention: real('self_retention').notNull().default(0),
+    bre_structure: text('bre_structure', { mode: 'json' }).$type<BREStructure>(),
+    included_benefits: text('included_benefits', { mode: 'json' }).$type<IncludedBenefits>(),
+    start_date: text('start_date'),
+    end_date: text('end_date'),
     notes: text('notes'),
-    createdAt: createdAt(),
+    created_at: createdAt(),
   },
   (table) => [
-    uniqueIndex('insured_persons_contract_person_unique').on(table.contractId, table.personId),
+    uniqueIndex('insured_persons_contract_person_unique').on(table.contract_id, table.person_id),
   ],
 );
 
 export const invoices = sqliteTable('invoices', {
   id: uuidPk(),
-  insuredPersonId: text('insured_person_id')
+  insured_person_id: text('insured_person_id')
     .notNull()
     .references(() => insuredPersons.id, { onDelete: 'cascade' }),
-  invoiceDate: text('invoice_date').notNull(),
+  invoice_date: text('invoice_date').notNull(),
   /**
    * Zahlungsziel (ISO YYYY-MM-DD, issue #288). Nullable: rows created before the
    * column existed derive it as `invoice_date` + the configured default term.
    * Not to be confused with the Zahlungsdatum, which is the `bezahlt` event's
-   * `changed_at` (see `invoiceCurrentStatus.paidOn`).
+   * `changed_at` (see `invoiceCurrentStatus.paid_on`).
    */
-  paymentDueDate: text('payment_due_date'),
-  invoiceNumber: text('invoice_number'),
-  providerName: text('provider_name').notNull(),
-  providerType: text('provider_type').$type<ProviderType>(),
-  totalAmount: real('total_amount').notNull(),
+  payment_due_date: text('payment_due_date'),
+  invoice_number: text('invoice_number'),
+  provider_name: text('provider_name').notNull(),
+  provider_type: text('provider_type').$type<ProviderType>(),
+  total_amount: real('total_amount').notNull(),
   // Server-computed: Σ positions.eligible_amount (read-only from the client).
-  eligibleAmount: real('eligible_amount'),
+  eligible_amount: real('eligible_amount'),
   // No denormalised status column: the lifecycle state is derived from
   // invoice_status_events (see invoiceCurrentStatus view / deriveInvoiceStatus).
-  filePath: text('file_path'),
-  ocrRaw: text('ocr_raw'),
+  file_path: text('file_path'),
+  ocr_raw: text('ocr_raw'),
   notes: text('notes'),
-  createdAt: createdAt(),
+  created_at: createdAt(),
 });
 
 export const invoicePositions = sqliteTable('invoice_positions', {
   id: uuidPk(),
-  invoiceId: text('invoice_id')
+  invoice_id: text('invoice_id')
     .notNull()
     .references(() => invoices.id, { onDelete: 'cascade' }),
-  goaeNumber: text('goae_number').notNull(),
-  goaeCategory: text('goae_category').$type<GoaeCategory>(),
+  goae_number: text('goae_number').notNull(),
+  goae_category: text('goae_category').$type<GoaeCategory>(),
   /**
    * Tarif-Leistungsbereich für die Erstattung (nullable = Alt-Position vor der
    * Kategorie-Erstattung). Beim Speichern aus der Gebühren-Tabelle / Auslagen-
    * Herleitung aufgelöst; gruppiert die Erstattungs-Erfassung je Kategorie.
    */
-  benefitCategory: text('benefit_category').$type<BenefitCategory>(),
+  benefit_category: text('benefit_category').$type<BenefitCategory>(),
   /** Anzahl (quantity); defaults to 1. */
   quantity: integer('quantity').notNull().default(1),
   /** Leistungsdatum (ISO YYYY-MM-DD); Pflichtfeld ab Migration 0004. */
-  treatmentDate: text('treatment_date').notNull(),
+  treatment_date: text('treatment_date').notNull(),
   description: text('description'),
   multiplier: real('multiplier').notNull(),
-  baseAmount: real('base_amount').notNull(),
-  chargedAmount: real('charged_amount').notNull(),
+  base_amount: real('base_amount').notNull(),
+  charged_amount: real('charged_amount').notNull(),
   /** Erstattungsfähiger Betrag je Position in EUR (nullable = noch nicht berechnet). */
-  eligibleAmount: real('eligible_amount'),
+  eligible_amount: real('eligible_amount'),
   /**
    * Vom Versicherer anerkannter Betrag je Position, **vor** Abzug des Selbstbehalts
    * (nullable = noch nicht abgerechnet; 0 = Ablehnung). Was davon ausgezahlt wurde,
    * leitet `lib/invoice-amounts.ts` ab.
    */
-  refundAmount: real('refund_amount'),
-  isValid: integer('is_valid', { mode: 'boolean' }),
-  flagReason: text('flag_reason'),
+  refund_amount: real('refund_amount'),
+  is_valid: integer('is_valid', { mode: 'boolean' }),
+  flag_reason: text('flag_reason'),
 });
 
 /**
@@ -172,21 +172,21 @@ export const invoiceStatusEvents = sqliteTable(
   'invoice_status_events',
   {
     id: uuidPk(),
-    invoiceId: text('invoice_id')
+    invoice_id: text('invoice_id')
       .notNull()
       .references(() => invoices.id, { onDelete: 'cascade' }),
     track: text('track').$type<StatusTrack>().notNull(),
     status: text('status').$type<InvoiceStatusEventValue>().notNull(),
-    changedAt: text('changed_at')
+    changed_at: text('changed_at')
       .notNull()
       .$defaultFn(() => new Date().toISOString()),
     note: text('note'),
   },
   (table) => [
     index('invoice_status_events_invoice_track_idx').on(
-      table.invoiceId,
+      table.invoice_id,
       table.track,
-      table.changedAt,
+      table.changed_at,
     ),
   ],
 );
@@ -198,33 +198,33 @@ export const invoiceStatusEvents = sqliteTable(
  * list/stats queries filter on the current state as if it were a column.
  */
 export const invoiceCurrentStatus = sqliteView('invoice_current_status', {
-  invoiceId: text('invoice_id').notNull(),
+  invoice_id: text('invoice_id').notNull(),
   review: text('review').$type<ReviewStatus>().notNull(),
   payment: text('payment').$type<PaymentStatus>().notNull(),
   submission: text('submission').$type<SubmissionStatus>().notNull(),
-  paidOn: text('paid_on'),
+  paid_on: text('paid_on'),
 }).existing();
 
 export const submissions = sqliteTable('submissions', {
   id: uuidPk(),
-  invoiceId: text('invoice_id')
+  invoice_id: text('invoice_id')
     .notNull()
     .references(() => invoices.id, { onDelete: 'cascade' }),
-  submittedAt: text('submitted_at'),
-  submittedVia: text('submitted_via').$type<SubmissionChannel>(),
-  expectedRefund: real('expected_refund'),
-  refundDate: text('refund_date'),
+  submitted_at: text('submitted_at'),
+  submitted_via: text('submitted_via').$type<SubmissionChannel>(),
+  expected_refund: real('expected_refund'),
+  refund_date: text('refund_date'),
 });
 
 export const brePeriods = sqliteTable('bre_periods', {
   id: uuidPk(),
-  insuredPersonId: text('insured_person_id')
+  insured_person_id: text('insured_person_id')
     .notNull()
     .references(() => insuredPersons.id, { onDelete: 'cascade' }),
   year: integer('year').notNull(),
-  streakYears: integer('streak_years').notNull().default(0),
-  breAmount: real('bre_amount').notNull().default(0),
-  projectedBre: real('projected_bre'),
+  streak_years: integer('streak_years').notNull().default(0),
+  bre_amount: real('bre_amount').notNull().default(0),
+  projected_bre: real('projected_bre'),
 });
 
 /** Convenience grouping passed to `drizzle(client, { schema })`. */

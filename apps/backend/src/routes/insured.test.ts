@@ -27,10 +27,10 @@ beforeEach(() => {
   contractId = db
     .insert(contracts)
     .values({
-      policyholderId: personId,
-      insurerName: 'DKV',
+      policyholder_id: personId,
+      insurer_name: 'DKV',
       type: 'vollversicherung',
-      startDate: '2024-01-01',
+      start_date: '2024-01-01',
     })
     .returning()
     .get().id;
@@ -152,10 +152,10 @@ describe('GET /api/insured', () => {
     const other = handle.db
       .insert(contracts)
       .values({
-        policyholderId: personId,
-        insurerName: 'Debeka',
+        policyholder_id: personId,
+        insurer_name: 'Debeka',
         type: 'zusatztarif',
-        startDate: '2025-01-01',
+        start_date: '2025-01-01',
       })
       .returning()
       .get().id;
@@ -184,10 +184,10 @@ describe('GET /api/insured', () => {
     const other = handle.db
       .insert(contracts)
       .values({
-        policyholderId: personId,
-        insurerName: 'Debeka',
+        policyholder_id: personId,
+        insurer_name: 'Debeka',
         type: 'zusatztarif',
-        startDate: '2025-01-01',
+        start_date: '2025-01-01',
       })
       .returning()
       .get().id;
@@ -281,10 +281,10 @@ describe('GET/PUT/DELETE /api/insured/:id', () => {
     handle.db
       .insert(invoices)
       .values({
-        insuredPersonId: created.id,
-        invoiceDate: '2026-06-01',
-        providerName: 'Dr. Müller',
-        totalAmount: 85,
+        insured_person_id: created.id,
+        invoice_date: '2026-06-01',
+        provider_name: 'Dr. Müller',
+        total_amount: 85,
       })
       .run();
 
