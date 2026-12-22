@@ -3,9 +3,29 @@
 import { z } from 'zod';
 
 import { auditFields, isoDate, money, uuid } from '../common.js';
-import { paymentStatusSchema, providerTypeSchema, reviewStatusSchema } from '../enums.js';
-import { invoiceStatusSchema } from '../utils/derive-invoice-status.js';
+import {
+  paymentStatusSchema,
+  providerTypeSchema,
+  reviewStatusSchema,
+  submissionStatusSchema,
+} from '../enums.js';
 import { invoicePositionInputSchema, invoicePositionSchema } from './invoice-position.js';
+
+/**
+ * Derived lifecycle state of an invoice — the latest value of each of the three
+ * tracks (read from the `invoice_current_status` view, read-only on the client).
+ * `paid_on` is the ISO date of the most recent `bezahlt` payment event, or null
+ * while payment is `offen`.
+ */
+export const invoiceStatusSchema = z
+  .object({
+    review: reviewStatusSchema,
+    payment: paymentStatusSchema,
+    submission: submissionStatusSchema,
+    paid_on: isoDate.nullable(),
+  })
+  .strict();
+export type InvoiceStatus = z.infer<typeof invoiceStatusSchema>;
 
 /**
  * Client-settable fields on invoice create/update.

@@ -49,8 +49,6 @@ const configSchema = z.object({
 
   /** File holding that secret (Docker/Compose secrets) — instead of `MCP_API_KEY`. */
   MCP_API_KEY_FILE: z.string().trim().optional(),
-
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 });
 
 export interface Config {
@@ -58,7 +56,6 @@ export interface Config {
   databasePath: string;
   apiKey: string | undefined;
   corsOrigins: string[] | '*';
-  nodeEnv: 'development' | 'test' | 'production';
   /** Present only when the MCP endpoint is enabled. */
   mcp: { apiKey: string } | undefined;
 }
@@ -89,7 +86,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databasePath: parsed.data.DATABASE_PATH,
     apiKey: parsed.data.API_KEY,
     corsOrigins,
-    nodeEnv: parsed.data.NODE_ENV,
     mcp: parsed.data.MCP_ENABLED
       ? { apiKey: loadMcpApiKey(parsed.data.MCP_API_KEY, parsed.data.MCP_API_KEY_FILE) }
       : undefined,

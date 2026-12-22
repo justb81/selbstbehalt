@@ -10,51 +10,43 @@
 import { personCreateSchema, personUpdateSchema, type Person } from '@selbstbehalt/shared';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { HTTPException } from 'hono/http-exception';
 
 import type { Database } from '../db/client.js';
 import { persons } from '../db/schema.js';
-import { serializePerson, toPersonInsert, toPersonUpdate } from '../lib/serialize.js';
-import { jsonBody } from '../lib/validation.js';
-
-function findPerson(db: Database, id: string) {
-  return db.select().from(persons).where(eq(persons.id, id)).get();
-}
+import { deleteOr404, findById, requireRow, updateOrReturn } from '../lib/db-helpers.js';
+import { idParam, jsonBody } from '../lib/validation.js';
 
 export function createPersonsRoute(db: Database) {
   return new Hono()
     .get('/', (c) => {
       const rows = db.select().from(persons).all();
-      const body: Person[] = rows.map(serializePerson);
+      const body: Person[] = rows;
       return c.json(body);
     })
     .post('/', jsonBody(personCreateSchema), (c) => {
       const input = c.req.valid('json');
-      const row = db.insert(persons).values(toPersonInsert(input)).returning().get();
-      return c.json(serializePerson(row), 201);
+      const row = db.insert(persons).values(input).returning().get();
+      return c.json(row, 201);
     })
-    .get('/:id', (c) => {
-      const row = findPerson(db, c.req.param('id'));
-      if (!row) throw new HTTPException(404, { message: 'Person nicht gefunden' });
-      return c.json(serializePerson(row));
+    .get('/:id', idParam, (c) => {
+      const { id } = c.req.valid('param');
+      return c.json(requireRow(() => findById(db, persons, id), 'Person nicht gefunden'));
     })
-    .put('/:id', jsonBody(personUpdateSchema), (c) => {
-      const id = c.req.param('id');
-      if (!findPerson(db, id)) throw new HTTPException(404, { message: 'Person nicht gefunden' });
-      const input = c.req.valid('json');
-      const changes = toPersonUpdate(input);
-      const row =
-        Object.keys(changes).length > 0
-          ? db.update(persons).set(changes).where(eq(persons.id, id)).returning().get()
-          : findPerson(db, id)!;
-      return c.json(serializePerson(row));
+    .put('/:id', idParam, jsonBody(personUpdateSchema), (c) => {
+      const { id } = c.req.valid('param');
+      const existing = requireRow(() => findById(db, persons, id), 'Person nicht gefunden');
+      const changes = c.req.valid('json');
+      const row = updateOrReturn(
+        changes,
+        () => db.update(persons).set(changes).where(eq(persons.id, id)).returning().get()!,
+        existing,
+      );
+      return c.json(row);
     })
-    .delete('/:id', (c) => {
-      const id = c.req.param('id');
+    .delete('/:id', idParam, (c) => {
+      const { id } = c.req.valid('param');
       // Cascade: contracts, insured_persons, invoices, positions, submissions,
       // and BRE periods for this person are all removed by FK ON DELETE CASCADE.
-      const deleted = db.delete(persons).where(eq(persons.id, id)).returning().get();
-      if (!deleted) throw new HTTPException(404, { message: 'Person nicht gefunden' });
-      return c.body(null, 204);
+      return c.body(deleteOr404(db, persons, id, 'Person nicht gefunden'), 204);
     });
 }

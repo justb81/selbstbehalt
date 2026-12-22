@@ -17,6 +17,9 @@ import { schema, type Schema } from './schema.js';
 // `serialize()`/`ATTACH`/`PRAGMA`, which the query layer does not expose (#14).
 export type Database = BetterSQLite3Database<Schema> & { $client: BetterSqlite3.Database };
 
+/** The database or an open transaction on it — what query helpers accept. */
+export type Executor = Database | Parameters<Parameters<Database['transaction']>[0]>[0];
+
 export interface DbHandle {
   db: Database;
   /** Underlying better-sqlite3 connection (for migrations / graceful close). */

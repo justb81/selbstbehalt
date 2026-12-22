@@ -81,9 +81,16 @@ describe('/api/persons CRUD', () => {
   });
 
   it('returns 404 for an unknown person on GET, PUT and DELETE', async () => {
-    expect((await json('GET', '/api/persons/does-not-exist')).status).toBe(404);
-    expect((await json('PUT', '/api/persons/does-not-exist', { name: 'X' })).status).toBe(404);
-    expect((await json('DELETE', '/api/persons/does-not-exist')).status).toBe(404);
+    const path = `/api/persons/${crypto.randomUUID()}`;
+    expect((await json('GET', path)).status).toBe(404);
+    expect((await json('PUT', path, { name: 'X' })).status).toBe(404);
+    expect((await json('DELETE', path)).status).toBe(404);
+  });
+
+  it('returns 400 for an id that is not a UUID on GET, PUT and DELETE', async () => {
+    expect((await json('GET', '/api/persons/does-not-exist')).status).toBe(400);
+    expect((await json('PUT', '/api/persons/does-not-exist', { name: 'X' })).status).toBe(400);
+    expect((await json('DELETE', '/api/persons/does-not-exist')).status).toBe(400);
   });
 });
 
@@ -99,20 +106,20 @@ describe('DELETE /api/persons/:id (Art. 17 erasure cascade)', () => {
     const contractA = db
       .insert(contracts)
       .values({
-        policyholderId: personA,
-        insurerName: 'DKV',
+        policyholder_id: personA,
+        insurer_name: 'DKV',
         type: 'vollversicherung',
-        startDate: '2024-01-01',
+        start_date: '2024-01-01',
       })
       .returning()
       .get().id;
     const contractB = db
       .insert(contracts)
       .values({
-        policyholderId: personB,
-        insurerName: 'Allianz',
+        policyholder_id: personB,
+        insurer_name: 'Allianz',
         type: 'vollversicherung',
-        startDate: '2024-01-01',
+        start_date: '2024-01-01',
       })
       .returning()
       .get().id;
@@ -120,17 +127,17 @@ describe('DELETE /api/persons/:id (Art. 17 erasure cascade)', () => {
     // A on her own contract, A on B's contract, and B on his own contract.
     const insuredAonA = db
       .insert(insuredPersons)
-      .values({ contractId: contractA, personId: personA, monthlyPremium: 200 })
+      .values({ contract_id: contractA, person_id: personA, monthly_premium: 200 })
       .returning()
       .get().id;
     const insuredAonB = db
       .insert(insuredPersons)
-      .values({ contractId: contractB, personId: personA, monthlyPremium: 150 })
+      .values({ contract_id: contractB, person_id: personA, monthly_premium: 150 })
       .returning()
       .get().id;
     const insuredBonB = db
       .insert(insuredPersons)
-      .values({ contractId: contractB, personId: personB, monthlyPremium: 300 })
+      .values({ contract_id: contractB, person_id: personB, monthly_premium: 300 })
       .returning()
       .get().id;
 
@@ -139,40 +146,40 @@ describe('DELETE /api/persons/:id (Art. 17 erasure cascade)', () => {
     const invoiceA = db
       .insert(invoices)
       .values({
-        insuredPersonId: insuredAonA,
-        invoiceDate: '2026-06-01',
-        providerName: 'Dr. Müller',
-        totalAmount: 85,
+        insured_person_id: insuredAonA,
+        invoice_date: '2026-06-01',
+        provider_name: 'Dr. Müller',
+        total_amount: 85,
       })
       .returning()
       .get().id;
     db.insert(invoicePositions)
       .values({
-        invoiceId: invoiceA,
-        goaeNumber: '1',
-        treatmentDate: '2026-06-01',
+        invoice_id: invoiceA,
+        goae_number: '1',
+        treatment_date: '2026-06-01',
         multiplier: 2.3,
-        baseAmount: 4.66,
-        chargedAmount: 10.72,
+        base_amount: 4.66,
+        charged_amount: 10.72,
       })
       .run();
     db.insert(invoiceStatusEvents)
-      .values({ invoiceId: invoiceA, track: 'review', status: 'neu' })
+      .values({ invoice_id: invoiceA, track: 'review', status: 'neu' })
       .run();
-    db.insert(submissions).values({ invoiceId: invoiceA, submittedVia: 'post' }).run();
-    db.insert(brePeriods).values({ insuredPersonId: insuredAonB, year: 2026 }).run();
+    db.insert(submissions).values({ invoice_id: invoiceA, submitted_via: 'post' }).run();
+    db.insert(brePeriods).values({ insured_person_id: insuredAonB, year: 2026 }).run();
 
     const invoiceB = db
       .insert(invoices)
       .values({
-        insuredPersonId: insuredBonB,
-        invoiceDate: '2026-06-02',
-        providerName: 'Dr. Schmidt',
-        totalAmount: 42,
+        insured_person_id: insuredBonB,
+        invoice_date: '2026-06-02',
+        provider_name: 'Dr. Schmidt',
+        total_amount: 42,
       })
       .returning()
       .get().id;
-    db.insert(brePeriods).values({ insuredPersonId: insuredBonB, year: 2026 }).run();
+    db.insert(brePeriods).values({ insured_person_id: insuredBonB, year: 2026 }).run();
 
     // Erase person A through the public DELETE route.
     expect((await json('DELETE', `/api/persons/${personA}`)).status).toBe(204);

@@ -130,16 +130,16 @@ describe('DELETE /api/contracts/:id', () => {
     const created = await (await post(baseContract())).json();
     const insuredId = handle.db
       .insert(insuredPersons)
-      .values({ contractId: created.id, personId, monthlyPremium: 452.3 })
+      .values({ contract_id: created.id, person_id: personId, monthly_premium: 452.3 })
       .returning()
       .get().id;
     handle.db
       .insert(invoices)
       .values({
-        insuredPersonId: insuredId,
-        invoiceDate: '2026-06-01',
-        providerName: 'Dr. Müller',
-        totalAmount: 85,
+        insured_person_id: insuredId,
+        invoice_date: '2026-06-01',
+        provider_name: 'Dr. Müller',
+        total_amount: 85,
       })
       .run();
 
