@@ -6,7 +6,7 @@
   @selbstbehalt/medic-invoice-check's <InvoiceReview>, which owns the OCR scan
   section, the Rechnungskopf and the GOÄ/GOZ position table with §5
   hints/warnings. This wrapper adds only what is tariff-/backend-specific:
-    - versicherte Person selection,
+    - versicherte Person, recognised from the scanned text (person-recognition.ts),
     - Notizen,
     - the per-position reimbursement (`eligible_amount`) via erstattungs-engine,
       plus the summary line that explains a reduced or zero result before saving,
@@ -40,8 +40,8 @@
   import { Button } from '@selbstbehalt/ui/button';
   import { Label } from '@selbstbehalt/ui/label';
   import { Textarea } from '@selbstbehalt/ui/textarea';
-  import OptionSelect from '#lib/components/OptionSelect.svelte';
-  import type { InsuredOption } from '#lib/api/invoice-form-data.js';
+  import InvoicePersonField from '#lib/components/InvoicePersonField.svelte';
+  import { suggestPerson, type PersonOption } from '#lib/utils/person-recognition.js';
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
   import { Checkbox } from '#lib/components/ui/checkbox/index.js';
   import ErrorState from '#lib/components/ErrorState.svelte';
@@ -87,8 +87,7 @@
      * `persons.birth_date` — it feeds the Erstattungs-Engine's age-bound limits and
      * may legitimately be absent (the engine then skips them with a note).
      */
-    insuredOptions: (Pick<InsuredOption, 'id' | 'label'> &
-      Partial<Pick<InsuredOption, 'insuredPerson' | 'birthDate'>>)[];
+    insuredOptions: PersonOption[];
     /** Snippet rendered next to the submit button — typically a cancel link from the parent. */
     cancel?: Snippet;
     disabled?: boolean;
@@ -113,9 +112,8 @@
   // reads as intentionally non-reactive.
   // ---------------------------------------------------------------------------
 
-  let insuredPersonId = $state(
-    untrack(() => initialData?.insured_person_id ?? insuredOptions[0]?.id ?? ''),
-  );
+  /** What the user (or the stored invoice) says; it always beats the recognised person. */
+  let chosenPersonId = $state<string | null>(untrack(() => initialData?.insured_person_id ?? null));
   let notes = $state(untrack(() => initialData?.notes ?? ''));
 
   let invoiceDate = $state(untrack(() => initialData?.invoice_date ?? todayIso()));
@@ -166,6 +164,11 @@
   let saveOcrRaw = $state(true);
 
   const hasScan = $derived(scanResult !== null);
+
+  const personSuggestion = $derived(suggestPerson(insuredOptions, scanResult?.ocrText ?? null));
+  const insuredPersonId = $derived(
+    chosenPersonId ?? (personSuggestion.kind === 'preselect' ? personSuggestion.optionId : ''),
+  );
 
   // Edit-mode re-parse source: the review shows "Positionen neu einlesen" only
   // when there is stored raw OCR and the invoice is still 'neu'.
@@ -294,13 +297,14 @@
   // Submit
   // ---------------------------------------------------------------------------
 
+  let personField = $state<InvoicePersonField | null>(null);
   let internalError = $state<string | null>(null);
   const displayError = $derived(internalError ?? formError);
 
   function handleSubmit() {
     internalError = null;
     if (!insuredPersonId) {
-      internalError = 'Bitte eine versicherte Person auswählen.';
+      personField?.demandChoice();
       return;
     }
     if (!providerName.trim()) {
@@ -358,21 +362,6 @@
     handleSubmit();
   }}
 >
-  <!-- Versicherte Person -->
-  <div class="space-y-1.5">
-    <Label for="field-insured">
-      Versicherte Person <span class="text-destructive">*</span>
-    </Label>
-    <OptionSelect
-      id="field-insured"
-      value={insuredPersonId}
-      onValueChange={(v) => (insuredPersonId = v)}
-      disabled={disabled || insuredOptions.length === 0}
-      items={insuredOptions.map((o) => ({ value: o.id, label: o.label }))}
-      placeholder="Bitte wählen …"
-    />
-  </div>
-
   <!-- Rechnungskopf + Positionen + OCR scan (shared review component) -->
   <InvoiceReview
     {mode}
@@ -389,7 +378,19 @@
     bind:totalAmount
     bind:positions
     bind:scanResult
-  />
+  >
+    <!-- After the scan, because the scan usually answers it. -->
+    {#snippet beforeHeader()}
+      <InvoicePersonField
+        bind:this={personField}
+        options={insuredOptions}
+        value={insuredPersonId}
+        suggestion={chosenPersonId === null ? personSuggestion : null}
+        {disabled}
+        onChoose={(id) => (chosenPersonId = id || null)}
+      />
+    {/snippet}
+  </InvoiceReview>
 
   <!-- Ohne den Rechnungsverlauf sind die rechnungsübergreifenden Grenzen (#370)
        nicht messbar; der Betrag bliebe ungedeckelt und damit zu hoch. Erfassen

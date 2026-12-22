@@ -3,7 +3,7 @@
 import { invoice } from '@selbstbehalt/shared/testing';
 import { expect, test } from '@playwright/test';
 
-import { INSURED_ID, mockBackend, NOW } from './fixtures';
+import { INSURED, INSURED_ID, insured, mockBackend, NOW } from './fixtures';
 
 // A 1×1 PNG — enough for the real capture/preprocess path to decode a frame; the
 // OCR step itself is stubbed (see below), so the recognised text is fixed.
@@ -14,6 +14,8 @@ const PNG_1x1 = Buffer.from(
 
 const OCR_TEXT = [
   'Praxis Dr. med. Mustermann',
+  'Alice Anders',
+  'Patient: Max Mustermann',
   'Rechnungsdatum: 15.03.2026',
   'Rechnungs-Nr: R-2026-001',
   '250  Blutentnahme         2,3    5,36',
@@ -28,6 +30,15 @@ test('scan → parse → save files a metadata-only invoice', async ({ page }) =
   // against (issue #370) is empty.
   await mockBackend(page, {
     populated: true,
+    // Two persons, the addressee first: the patient has to be recognised.
+    insured: [
+      insured({
+        id: '20000000-0000-4000-8000-000000000004',
+        person_id: '20000000-0000-4000-8000-000000000001',
+        person_name: 'Alice Anders',
+      }),
+      INSURED,
+    ],
     invoices: [],
     onInvoicePost: (body) => {
       posted = body;
@@ -77,9 +88,9 @@ test('scan → parse → save files a metadata-only invoice', async ({ page }) =
   await expect(page.getByLabel('Rechnungsdatum')).toHaveValue('2026-03-15');
   await expect(page.getByText(/Steigerungsfaktor/)).toBeVisible();
 
-  // shadcn Select is not a native <select> — open the trigger, then click the option.
-  await page.getByLabel('Versicherte Person').click();
-  await page.getByRole('option', { name: 'Max Mustermann · AOK' }).click();
+  // The patient named on the invoice is preselected, not the addressee.
+  await expect(page.getByLabel('Versicherte Person')).toHaveText('Max Mustermann · AOK');
+  await expect(page.getByText('Auf der Rechnung erkannt')).toBeVisible();
   await page.getByRole('button', { name: 'Rechnung speichern' }).click();
 
   // Lands on the invoice page; the mock does not serve it, so it keeps its generic heading.

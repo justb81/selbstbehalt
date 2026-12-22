@@ -30,7 +30,7 @@
   All state the parent needs to save is exposed via `bind:` props.
 -->
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, type Snippet } from 'svelte';
   import {
     BENEFIT_CATEGORY_LABELS,
     benefitCategoryValues,
@@ -135,6 +135,8 @@
     positions = $bindable<ReviewPositionRow[]>([]),
     /** Set once a scan has been reviewed here; parent reads it for `ocr_raw`. */
     scanResult = $bindable<ScanResult | null>(null),
+    /** The host app's own fields, between the scan and the Rechnungskopf. */
+    beforeHeader = undefined,
   }: {
     mode: 'create' | 'edit';
     disabled?: boolean;
@@ -150,6 +152,7 @@
     totalAmount?: number;
     positions?: ReviewPositionRow[];
     scanResult?: ScanResult | null;
+    beforeHeader?: Snippet;
   } = $props();
 
   /**
@@ -688,6 +691,8 @@
       </p>
     </div>
   {/if}
+
+  {@render beforeHeader?.()}
 
   <!-- Header fields (reduced Rechnungskopf: no versicherte Person, no Notizen) -->
   <p class="text-xs font-semibold uppercase tracking-widest text-muted-foreground">Rechnungskopf</p>

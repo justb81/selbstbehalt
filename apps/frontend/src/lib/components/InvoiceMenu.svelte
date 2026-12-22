@@ -7,11 +7,12 @@
 -->
 <script lang="ts">
   import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
-  import type { Invoice } from '@selbstbehalt/shared';
+  import { isInvoiceLocked, type Invoice } from '@selbstbehalt/shared';
   import { buttonVariants } from '@selbstbehalt/ui/button';
   import { cn } from '@selbstbehalt/ui/utils';
   import { api } from '#lib/api/index.js';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+  import { takeBackLabel, type TakeBackStep } from '#lib/utils/invoice-lock.js';
   import ConfirmDialog from './ConfirmDialog.svelte';
 
   let {
@@ -32,13 +33,21 @@
 
   const status = $derived(invoice.status);
 
+  const PAYMENT_REVERTED = 'Zahlung zurückgenommen.';
+  const revertPayment = () => api.invoices.changePayment(invoice.id, { status: 'offen' });
+
+  /** Takes back the step that locks the invoice, asked for outside the menu. */
+  export function takeBack(step: TakeBackStep) {
+    if (step === 'payment') void onRun(revertPayment, PAYMENT_REVERTED);
+    else askToDelete('submission');
+  }
+
   /** Steps that only flip a status and can simply be taken again. */
   const takeBacks = $derived.by(() => {
     const { id } = invoice;
     return [
       status.review === 'geprüft' &&
-        status.payment === 'offen' &&
-        status.submission === 'nicht_eingereicht' && {
+        !isInvoiceLocked(status) && {
           label: 'Prüfung zurücknehmen',
           change: () => api.invoices.changeReview(id, { status: 'neu' }),
           done: 'Prüfung zurückgenommen.',
@@ -49,9 +58,9 @@
         done: 'Rückfrage zurückgenommen.',
       },
       status.payment === 'bezahlt' && {
-        label: 'Zahlung zurücknehmen',
-        change: () => api.invoices.changePayment(id, { status: 'offen' }),
-        done: 'Zahlung zurückgenommen.',
+        label: takeBackLabel('payment', status),
+        change: revertPayment,
+        done: PAYMENT_REVERTED,
       },
     ].filter((entry) => entry !== false);
   });
@@ -127,7 +136,7 @@
     {/each}
     {#if status.submission !== 'nicht_eingereicht'}
       <DropdownMenu.Item class={itemClass} onSelect={() => askToDelete('submission')}>
-        {status.submission === 'erstattet' ? 'Abrechnung löschen' : 'Einreichung löschen'}
+        {takeBackLabel('submission', status)}
       </DropdownMenu.Item>
     {/if}
     {#if takeBacks.length > 0 || status.submission !== 'nicht_eingereicht'}

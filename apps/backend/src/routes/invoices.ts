@@ -14,9 +14,10 @@
 // Payment and submission run in parallel — the insurer's refund often arrives before
 // the doctor is paid — and both may only leave their ground state once review = geprüft.
 // The clarification track is informative: it depends on no other track and locks none.
-// An invoice is locked for editing once it is paid or submitted. `eligible_amount` is
-// recomputed from the positions on every write; `self_paid_amount` is derived on read,
-// because the Selbstbehalt spans all invoices of a Leistungsjahr (lib/invoice-amounts.ts).
+// Once an invoice is paid or submitted, only its texts can still be edited: the provider
+// name and the notes (`isAllowedOnLockedInvoice`). `eligible_amount` is recomputed from the
+// positions on every write; `self_paid_amount` is derived on read, because the
+// Selbstbehalt spans all invoices of a Leistungsjahr (lib/invoice-amounts.ts).
 //
 // Stepping back (issue #230): reverting a payment is POST /:id/payment {status:'offen'};
 // POST /:id/submission/revert steps the submission track back one level, discarding the
@@ -32,6 +33,8 @@ import {
   invoiceReviewChangeSchema,
   invoiceRevertSchema,
   invoiceUpdatePayloadSchema,
+  isAllowedOnLockedInvoice,
+  isInvoiceLocked,
   isoDate,
   paymentStatusValues,
   reviewStatusValues,
@@ -285,14 +288,14 @@ export function createInvoicesRoute(db: Database) {
       const { id } = c.req.valid('param');
       const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
 
-      // Editier-Sperre: once paid or submitted, the invoice is immutable.
-      if (status.payment === 'bezahlt' || status.submission !== 'nicht_eingereicht') {
+      const input = c.req.valid('json');
+      if (isInvoiceLocked(status) && !isAllowedOnLockedInvoice(input)) {
         throw new HTTPException(422, {
-          message: 'Bezahlte oder eingereichte Rechnungen können nicht mehr bearbeitet werden',
+          message:
+            'An bezahlten oder eingereichten Rechnungen lassen sich nur Name und Notizen ändern',
         });
       }
 
-      const input = c.req.valid('json');
       if (input.insured_person_id !== undefined)
         assertFkExists(
           db,
@@ -335,10 +338,7 @@ export function createInvoicesRoute(db: Database) {
           message: `Prüfstatus ist bereits '${input.status}'`,
         });
       }
-      if (
-        input.status === 'neu' &&
-        (status.payment !== 'offen' || status.submission !== 'nicht_eingereicht')
-      ) {
+      if (input.status === 'neu' && isInvoiceLocked(status)) {
         throw new HTTPException(409, {
           message:
             'Die Prüfung kann nicht zurückgenommen werden, solange Zahlung oder Einreichung erfasst ist',

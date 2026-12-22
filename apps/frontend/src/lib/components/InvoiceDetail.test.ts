@@ -21,6 +21,7 @@ vi.mock('#lib/api/index.js', () => ({
   api: {
     invoices: {
       events: vi.fn(),
+      update: vi.fn(),
       remove: vi.fn(),
       changeReview: vi.fn(),
       changeClarification: vi.fn(),
@@ -152,15 +153,77 @@ describe('InvoiceDetail — head', () => {
     );
   });
 
-  it('locks editing once the invoice is paid', () => {
-    setup(invoice({ status: PAID }));
-    expect(screen.queryByRole('link', { name: 'Rechnung bearbeiten' })).not.toBeInTheDocument();
-  });
-
   it('still shows an invoice whose person did not load', () => {
     setup(invoice(), { insuredPerson: null, history: null, incomplete: true });
     expect(screen.getByText('Ob es sich lohnt, ist nicht bekannt')).toBeVisible();
     expect(button('Als bezahlt markieren')).toBeEnabled();
+  });
+});
+
+describe('InvoiceDetail — a locked invoice', () => {
+  const openTexts = async (inv: InvoiceWithPositions) => {
+    const result = setup(inv);
+    expect(screen.queryByRole('link', { name: 'Rechnung bearbeiten' })).not.toBeInTheDocument();
+    await result.user.click(button('Name und Notizen ändern'));
+    expect(await screen.findByRole('dialog', { name: 'Rechnung ändern' })).toBeVisible();
+    return result;
+  };
+
+  it('still corrects the name and the notes', async () => {
+    const { user, onChanged } = await openTexts(
+      invoice({ provider_name: 'Kllnik am Pork', notes: 'alt', status: PAID }),
+    );
+    await user.clear(screen.getByLabelText('Name'));
+    await user.type(screen.getByLabelText('Name'), ' Klinik am Park ');
+    await user.clear(screen.getByRole('textbox', { name: 'Notizen' }));
+    await user.click(button('Speichern'));
+
+    expect(invoices.update).toHaveBeenCalledWith('inv-1', {
+      provider_name: 'Klinik am Park',
+      notes: null,
+    });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByText('Rechnung geändert.')).toBeInTheDocument();
+  });
+
+  it('does not save an empty name, and keeps the texts when saving fails', async () => {
+    const { user, onChanged } = await openTexts(invoice({ status: PAID }));
+    await user.clear(screen.getByLabelText('Name'));
+    await user.click(button('Speichern'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Bitte einen Namen eingeben.');
+    expect(invoices.update).not.toHaveBeenCalled();
+
+    invoices.update.mockRejectedValue(new Error('Serverfehler'));
+    await user.type(screen.getByLabelText('Name'), 'Praxis Nord');
+    await user.click(button('Speichern'));
+    expect(await screen.findByText('Serverfehler')).toBeVisible();
+    expect(screen.getByLabelText('Name')).toHaveValue('Praxis Nord');
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('keeps an offline change for later', async () => {
+    invoices.update.mockRejectedValue(new OfflineQueuedError({} as QueuedWrite));
+    const { user } = await openTexts(invoice({ status: PAID }));
+    await user.click(button('Speichern'));
+    await waitFor(() => expect(toast).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('says why the rest is locked and takes the payment back', async () => {
+    const { user, onChanged } = await openTexts(invoice({ status: PAID }));
+    expect(screen.getByText(/gesperrt, weil die Rechnung bezahlt ist/)).toBeVisible();
+    await user.click(button('Zahlung zurücknehmen'));
+
+    expect(invoices.changePayment).toHaveBeenCalledWith('inv-1', { status: 'offen' });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+  });
+
+  it('asks before it deletes the submission', async () => {
+    const { user } = await openTexts(invoice({ status: { ...PAID, submission: 'eingereicht' } }));
+    await user.click(button('Einreichung löschen'));
+    expect(await screen.findByRole('alertdialog', { name: 'Einreichung löschen?' })).toBeVisible();
+    expect(invoices.revertSubmission).not.toHaveBeenCalled();
   });
 });
 

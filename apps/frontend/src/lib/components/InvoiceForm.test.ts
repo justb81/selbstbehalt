@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import type { ComponentProps } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { invoice, position } from '@selbstbehalt/shared/testing';
 
@@ -26,6 +27,9 @@ const INSURED_OPTIONS = [
   { id: 'ip-1', label: 'TestAG · Komfort', insuredPerson: {} as never },
   { id: 'ip-2', label: 'TestAG · Basis', insuredPerson: {} as never },
 ];
+
+/** With a single person there is nothing to choose. */
+const ONE_PERSON = INSURED_OPTIONS.slice(0, 1);
 
 const SAMPLE_INVOICE: InvoiceWithPositions = {
   ...invoice({
@@ -106,7 +110,7 @@ describe('InvoiceForm — create mode (wrapper)', () => {
     const user = userEvent.setup();
     const onSave = vi.fn<(p: FormPayload) => void>();
     render(InvoiceForm, {
-      props: { mode: 'create', insuredOptions: INSURED_OPTIONS, onSave },
+      props: { mode: 'create', insuredOptions: ONE_PERSON, onSave },
     });
 
     await user.type(screen.getByRole('textbox', { name: /Leistungserbringer/i }), 'Praxis Test');
@@ -128,7 +132,7 @@ describe('InvoiceForm — create mode (wrapper)', () => {
     const user = userEvent.setup();
     const onSave = vi.fn<(p: FormPayload) => void>();
     render(InvoiceForm, {
-      props: { mode: 'create', insuredOptions: INSURED_OPTIONS, onSave },
+      props: { mode: 'create', insuredOptions: ONE_PERSON, onSave },
     });
 
     await user.type(screen.getByRole('textbox', { name: /Leistungserbringer/i }), 'Praxis Test');
@@ -148,7 +152,7 @@ describe('InvoiceForm — create mode (wrapper)', () => {
     const user = userEvent.setup();
     const onSave = vi.fn<(p: FormPayload) => void>();
     render(InvoiceForm, {
-      props: { mode: 'create', insuredOptions: INSURED_OPTIONS, onSave },
+      props: { mode: 'create', insuredOptions: ONE_PERSON, onSave },
     });
 
     await user.type(screen.getByRole('textbox', { name: /Leistungserbringer/i }), 'Praxis Test');
@@ -165,7 +169,7 @@ describe('InvoiceForm — create mode (wrapper)', () => {
   it('shows an error when provider name is empty', async () => {
     const user = userEvent.setup();
     render(InvoiceForm, {
-      props: { mode: 'create', insuredOptions: INSURED_OPTIONS, onSave: vi.fn() },
+      props: { mode: 'create', insuredOptions: ONE_PERSON, onSave: vi.fn() },
     });
 
     const totalInput = screen.getByRole('spinbutton', { name: /Rechnungsbetrag/i });
@@ -181,7 +185,7 @@ describe('InvoiceForm — create mode (wrapper)', () => {
   it('shows an error when total amount is zero', async () => {
     const user = userEvent.setup();
     render(InvoiceForm, {
-      props: { mode: 'create', insuredOptions: INSURED_OPTIONS, onSave: vi.fn() },
+      props: { mode: 'create', insuredOptions: ONE_PERSON, onSave: vi.fn() },
     });
 
     await user.type(screen.getByRole('textbox', { name: /Leistungserbringer/i }), 'Praxis');
@@ -196,7 +200,7 @@ describe('InvoiceForm — create mode (wrapper)', () => {
     render(InvoiceForm, {
       props: {
         mode: 'create',
-        insuredOptions: INSURED_OPTIONS,
+        insuredOptions: ONE_PERSON,
         onSave: vi.fn(),
         formError: 'Serverfehler',
       },
@@ -206,17 +210,113 @@ describe('InvoiceForm — create mode (wrapper)', () => {
 
   it('disables the submit button when saving=true', () => {
     render(InvoiceForm, {
-      props: { mode: 'create', insuredOptions: INSURED_OPTIONS, onSave: vi.fn(), saving: true },
+      props: { mode: 'create', insuredOptions: ONE_PERSON, onSave: vi.fn(), saving: true },
     });
     expect(screen.getByRole('button', { name: 'Wird gespeichert …' })).toBeDisabled();
   });
 
   it('renders the cancel snippet when provided', () => {
     render(InvoiceForm, {
-      props: { mode: 'create', insuredOptions: INSURED_OPTIONS, onSave: vi.fn() },
+      props: { mode: 'create', insuredOptions: ONE_PERSON, onSave: vi.fn() },
     });
     // No cancel snippet passed — the submit button is still present.
     expect(screen.getByText('Rechnung speichern')).toBeInTheDocument();
+  });
+});
+
+describe('InvoiceForm — who the invoice is for', () => {
+  const FAMILY = [
+    { id: 'ip-t', name: 'Thomas Berger', birthDate: '1980-02-01' },
+    { id: 'ip-m', name: 'Mia Berger', birthDate: '2013-08-24' },
+  ].map(({ id, name, birthDate }) => ({
+    id,
+    label: `${name} · TestAG`,
+    insuredPerson: { id, person_id: `p-${id}`, person_name: name } as never,
+    birthDate,
+  }));
+
+  function setup(over: Partial<ComponentProps<typeof InvoiceForm>> = {}) {
+    const onSave = vi.fn<(p: FormPayload) => void>();
+    render(InvoiceForm, {
+      props: { mode: 'create', insuredOptions: FAMILY, onSave, ...over },
+    });
+    const user = userEvent.setup();
+    return {
+      user,
+      onSave,
+      scan: async (text: string) => {
+        await user.clear(screen.getByLabelText('Scan-Text'));
+        await user.type(screen.getByLabelText('Scan-Text'), text);
+        await user.click(screen.getByRole('button', { name: 'Scannen' }));
+      },
+      save: async () => {
+        await user.clear(screen.getByLabelText('Leistungserbringer'));
+        await user.type(screen.getByLabelText('Leistungserbringer'), 'Dr. Test');
+        await user.clear(screen.getByLabelText('Rechnungsbetrag (€)'));
+        await user.type(screen.getByLabelText('Rechnungsbetrag (€)'), '50');
+        await user.click(screen.getByRole('button', { name: 'Rechnung speichern' }));
+      },
+    };
+  }
+  const person = () => screen.getByLabelText(/Versicherte Person/);
+
+  it('preselects nobody and does not save without a person', async () => {
+    const { onSave, save } = setup();
+    expect(person()).toHaveTextContent('Bitte wählen …');
+    await save();
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Bitte eine versicherte Person auswählen.');
+    expect(person()).toHaveFocus();
+  });
+
+  it('preselects the patient named on the invoice', async () => {
+    const { onSave, scan, save } = setup();
+    await scan('Thomas Berger{Enter}Patient: Mia Berger');
+    expect(person()).toHaveTextContent('Mia Berger · TestAG');
+    expect(screen.getByRole('status')).toHaveTextContent('Auf der Rechnung erkannt');
+
+    await save();
+    expect(onSave.mock.calls[0]![0].insured_person_id).toBe('ip-m');
+  });
+
+  it('follows a second scan', async () => {
+    const { scan } = setup();
+    await scan('Patient: Mia Berger');
+    await scan('Rechnung ohne Namen');
+    expect(person()).toHaveTextContent('Bitte wählen …');
+    expect(screen.getByRole('status')).toHaveTextContent('keine der angelegten Personen erkannt');
+  });
+
+  it('asks before it takes the addressee', async () => {
+    const { user, onSave, scan, save } = setup();
+    await scan('Thomas Berger{Enter}Musterweg 1');
+    expect(screen.getByText('Ist die Rechnung für Thomas Berger?')).toBeVisible();
+
+    await save();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Bitte zuerst diese Frage beantworten.');
+
+    await user.click(screen.getByRole('button', { name: 'Ja, für Thomas Berger' }));
+    expect(person()).toHaveTextContent('Thomas Berger · TestAG');
+    expect(person()).toHaveFocus();
+    await save();
+    expect(onSave.mock.calls[0]![0].insured_person_id).toBe('ip-t');
+  });
+
+  it('leaves the choice open when it is not the addressee', async () => {
+    const { user, scan } = setup();
+    await scan('Thomas Berger');
+    await user.click(screen.getByRole('button', { name: 'Andere Person' }));
+    expect(person()).toHaveTextContent('Bitte wählen …');
+    expect(person()).toHaveFocus();
+  });
+
+  it('never overrides the person of the stored invoice', async () => {
+    const { scan } = setup({ initialData: { ...SAMPLE_INVOICE, insured_person_id: 'ip-t' } });
+    await scan('Patient: Mia Berger');
+    expect(person()).toHaveTextContent('Thomas Berger · TestAG');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });
 

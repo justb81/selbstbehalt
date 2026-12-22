@@ -150,8 +150,17 @@ test('Verlauf und Sperren spiegeln die echten Serverregeln', async ({ page, seed
   await page.goto(`/invoices/${invoice.id}`);
   await expect(stepsOf(page)).toContainText('Bezahlt');
 
-  // Edit-lock (paid or submitted) — the page hides "Rechnung bearbeiten"…
+  // Edit-lock (paid or submitted) — only the name and the notes can still be changed…
   await expect(page.getByRole('link', { name: 'Rechnung bearbeiten' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Name und Notizen ändern' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Klinik am Park');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Klinik am Park' })).toBeVisible();
+  expect(await seed.getInvoice(invoice.id)).toMatchObject({
+    provider_name: 'Klinik am Park',
+    total_amount: invoice.total_amount,
+    status: { payment: 'bezahlt' },
+  });
   // …and the check can no longer be taken back while a payment is booked.
   await page.getByRole('button', { name: 'Weitere Aktionen' }).click();
   await expect(page.getByRole('menuitem', { name: 'Zahlung zurücknehmen' })).toBeVisible();
