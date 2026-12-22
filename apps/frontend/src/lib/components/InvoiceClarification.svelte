@@ -11,6 +11,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import {
+    isInvoiceLocked,
     formatDate,
     formatEur,
     type ClarificationStatus,
@@ -44,9 +45,7 @@
 
   const status = $derived(invoice.status);
   const findings = $derived(clarificationFindings(invoice.positions));
-  const isEditable = $derived(
-    status.payment === 'offen' && status.submission === 'nicht_eingereicht',
-  );
+  const isEditable = $derived(!isInvoiceLocked(status));
   const reminderDate = $derived(
     upcomingReminderDate(invoice, {
       leadDays: resolvePaymentReminderLeadDays($settings),
