@@ -20,16 +20,7 @@
   import { Label } from '@selbstbehalt/ui/label';
   import { Card, CardContent } from '@selbstbehalt/ui/card';
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
-  import {
-    AlertDialogRoot,
-    AlertDialogContent,
-    AlertDialogHeader,
-    AlertDialogFooter,
-    AlertDialogTitle,
-    AlertDialogDescription,
-    AlertDialogAction,
-    AlertDialogCancel,
-  } from '#lib/components/ui/alert-dialog/index.js';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 
   const personId = $derived(page.params.id as string);
 
@@ -201,26 +192,16 @@
             </Button>
           </div>
 
-          <AlertDialogRoot bind:open={confirmDelete}>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Person löschen?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Person <strong>{person.name}</strong> wirklich löschen?
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Abbrechen</AlertDialogCancel>
-                <AlertDialogAction
-                  variant="destructive"
-                  onclick={() => void deletePerson()}
-                  disabled={deleting}
-                >
-                  {deleting ? 'Wird gelöscht …' : 'Ja, löschen'}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialogRoot>
+          <ConfirmDialog
+            bind:open={confirmDelete}
+            title="Person löschen?"
+            busy={deleting}
+            onConfirm={deletePerson}
+          >
+            {#snippet description()}
+              Person <strong>{person?.name}</strong> wirklich löschen?
+            {/snippet}
+          </ConfirmDialog>
         </CardContent>
       </Card>
     {/if}

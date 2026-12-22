@@ -48,17 +48,7 @@
   import ErrorState from '#lib/components/ErrorState.svelte';
   import { Button } from '@selbstbehalt/ui/button';
   import { Card, CardContent, CardDescription, CardHeader } from '@selbstbehalt/ui/card';
-  import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
-  import {
-    AlertDialogRoot,
-    AlertDialogContent,
-    AlertDialogHeader,
-    AlertDialogFooter,
-    AlertDialogTitle,
-    AlertDialogDescription,
-    AlertDialogAction,
-    AlertDialogCancel,
-  } from '#lib/components/ui/alert-dialog/index.js';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import { Separator } from '@selbstbehalt/ui/separator';
   import {
     HoverCard,
@@ -304,36 +294,17 @@
     </div>
 
     <!-- Delete confirmation -->
-    <AlertDialogRoot
+    <ConfirmDialog
       bind:open={confirmDeleteInvoice}
-      onOpenChange={(open) => {
-        if (!open) deleteError = null;
-      }}
+      bind:error={deleteError}
+      title="Rechnung löschen?"
+      busy={deletingInvoice}
+      onConfirm={deleteInvoice}
     >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Rechnung löschen?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Rechnung von <strong>{invoice.provider_name}</strong> wirklich löschen?
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {#if deleteError}
-          <Alert variant="destructive">
-            <AlertDescription>{deleteError}</AlertDescription>
-          </Alert>
-        {/if}
-        <AlertDialogFooter>
-          <AlertDialogCancel>Abbrechen</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onclick={deleteInvoice}
-            disabled={deletingInvoice}
-          >
-            {deletingInvoice ? 'Wird gelöscht …' : 'Ja, löschen'}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialogRoot>
+      {#snippet description()}
+        Rechnung von <strong>{invoice?.provider_name}</strong> wirklich löschen?
+      {/snippet}
+    </ConfirmDialog>
 
     <!-- Summary cards -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

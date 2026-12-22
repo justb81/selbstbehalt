@@ -15,16 +15,7 @@
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
   import { Separator } from '@selbstbehalt/ui/separator';
   import { Switch } from '#lib/components/ui/switch/index.js';
-  import {
-    AlertDialogRoot,
-    AlertDialogContent,
-    AlertDialogHeader,
-    AlertDialogFooter,
-    AlertDialogTitle,
-    AlertDialogDescription,
-    AlertDialogAction,
-    AlertDialogCancel,
-  } from '#lib/components/ui/alert-dialog/index.js';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 
   const settingsSchema = z.object({
     apiUrl: z.string(),
@@ -409,32 +400,23 @@
         </div>
       </div>
 
-      <AlertDialogRoot
+      <ConfirmDialog
         open={importConfirmFile !== null}
-        onOpenChange={(open: boolean) => {
+        onOpenChange={(open) => {
           if (!open) cancelImport();
         }}
+        title="Wirklich importieren?"
+        confirmLabel="Ja, jetzt importieren"
+        busyLabel="Wird importiert …"
+        busy={importing}
+        cancelDisabled={importing}
+        onConfirm={confirmImport}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Wirklich importieren?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Die Datei <code class="font-mono">{importConfirmFile?.name}</code> überschreibt alle aktuellen
-              Daten unwiderruflich.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={importing}>Abbrechen</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onclick={() => void confirmImport()}
-              disabled={importing}
-            >
-              {importing ? 'Wird importiert …' : 'Ja, jetzt importieren'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialogRoot>
+        {#snippet description()}
+          Die Datei <code class="font-mono">{importConfirmFile?.name}</code> überschreibt alle aktuellen
+          Daten unwiderruflich.
+        {/snippet}
+      </ConfirmDialog>
     </CardContent>
   </Card>
 </div>

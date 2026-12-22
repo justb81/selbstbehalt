@@ -15,17 +15,7 @@
   import type { InvoiceStatus } from '@selbstbehalt/shared';
   import InvoiceBadge from './InvoiceBadge.svelte';
   import { Button } from '@selbstbehalt/ui/button';
-  import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
-  import {
-    AlertDialogRoot,
-    AlertDialogContent,
-    AlertDialogHeader,
-    AlertDialogFooter,
-    AlertDialogTitle,
-    AlertDialogDescription,
-    AlertDialogAction,
-    AlertDialogCancel,
-  } from '#lib/components/ui/alert-dialog/index.js';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 
   let {
     invoiceId,
@@ -142,29 +132,13 @@
   {/if}
 </div>
 
-<AlertDialogRoot
+<ConfirmDialog
   bind:open={confirmRevert}
-  onOpenChange={(open) => {
-    if (!open) revertError = null;
-  }}
->
-  <AlertDialogContent>
-    <AlertDialogHeader>
-      <AlertDialogTitle>Schritt löschen?</AlertDialogTitle>
-      <AlertDialogDescription>
-        {status.submission === 'erstattet' ? REVERT_WARNING.erstattet : REVERT_WARNING.eingereicht}
-      </AlertDialogDescription>
-    </AlertDialogHeader>
-    {#if revertError}
-      <Alert variant="destructive">
-        <AlertDescription>{revertError}</AlertDescription>
-      </Alert>
-    {/if}
-    <AlertDialogFooter>
-      <AlertDialogCancel>Abbrechen</AlertDialogCancel>
-      <AlertDialogAction variant="destructive" onclick={revertSubmission} disabled={reverting}>
-        {reverting ? 'Wird gelöscht …' : 'Ja, löschen'}
-      </AlertDialogAction>
-    </AlertDialogFooter>
-  </AlertDialogContent>
-</AlertDialogRoot>
+  bind:error={revertError}
+  title="Schritt löschen?"
+  description={status.submission === 'erstattet'
+    ? REVERT_WARNING.erstattet
+    : REVERT_WARNING.eingereicht}
+  busy={reverting}
+  onConfirm={revertSubmission}
+/>
