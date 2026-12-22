@@ -3,12 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { computeErstattung } from './erstattungs-engine';
-import {
-  aggregatePriorClaims,
-  patientAgeAt,
-  referenceLeistungsjahr,
-  type PriorClaimsInvoice,
-} from './prior-claims';
+import { aggregatePriorClaims, type PriorClaimsInvoice } from './prior-claims';
 
 const GEPRUEFT = {
   review: 'geprüft',
@@ -47,11 +42,10 @@ describe('aggregatePriorClaims — windows', () => {
   it('fills all three windows from the same position', () => {
     const prior = aggregatePriorClaims({
       invoices: [invoice('inv-1')],
-      year: 2026,
       coverageStart: '2024-01-01',
     });
     expect(prior).toEqual({
-      jahr: { hilfsmittel: 250 },
+      jahr: { 2026: { hilfsmittel: 250 } },
       lebenslang: { hilfsmittel: 250 },
       annual_staffel: { hilfsmittel: 250 },
     });
@@ -60,10 +54,9 @@ describe('aggregatePriorClaims — windows', () => {
   it('counts a position of another Leistungsjahr only outside the jahr window', () => {
     const prior = aggregatePriorClaims({
       invoices: [invoice('inv-1', { treatmentDate: '2025-11-20' })],
-      year: 2026,
       coverageStart: '2024-01-01',
     });
-    expect(prior.jahr).toEqual({});
+    expect(prior.jahr[2026]).toBeUndefined();
     expect(prior.lebenslang).toEqual({ hilfsmittel: 250 });
     expect(prior.annual_staffel).toEqual({ hilfsmittel: 250 });
   });
@@ -71,19 +64,17 @@ describe('aggregatePriorClaims — windows', () => {
   it('keeps a position from before the coverage start out of the annual_staffel window', () => {
     const prior = aggregatePriorClaims({
       invoices: [invoice('inv-1', { treatmentDate: '2023-05-04' })],
-      year: 2023,
       coverageStart: '2024-01-01',
     });
     expect(prior.annual_staffel).toEqual({});
     // A lifelong cap is measured over the whole history.
     expect(prior.lebenslang).toEqual({ hilfsmittel: 250 });
-    expect(prior.jahr).toEqual({ hilfsmittel: 250 });
+    expect(prior.jahr[2023]).toEqual({ hilfsmittel: 250 });
   });
 
   it('counts a position on the coverage start day itself', () => {
     const prior = aggregatePriorClaims({
       invoices: [invoice('inv-1', { treatmentDate: '2024-01-01' })],
-      year: 2024,
       coverageStart: '2024-01-01',
     });
     expect(prior.annual_staffel).toEqual({ hilfsmittel: 250 });
@@ -95,10 +86,9 @@ describe('aggregatePriorClaims — which invoices and amounts count', () => {
     const prior = aggregatePriorClaims({
       invoices: [invoice('inv-1'), invoice('inv-2')],
       excludeInvoiceId: 'inv-2',
-      year: 2026,
       coverageStart: '2024-01-01',
     });
-    expect(prior.jahr).toEqual({ hilfsmittel: 250 });
+    expect(prior.jahr[2026]).toEqual({ hilfsmittel: 250 });
   });
 
   it('skips unreviewed invoices', () => {
@@ -107,10 +97,9 @@ describe('aggregatePriorClaims — which invoices and amounts count', () => {
         invoice('inv-1', { status: { review: 'neu', submission: 'nicht_eingereicht' } }),
         invoice('inv-2'),
       ],
-      year: 2026,
       coverageStart: '2024-01-01',
     });
-    expect(prior.jahr).toEqual({ hilfsmittel: 250 });
+    expect(prior.jahr[2026]).toEqual({ hilfsmittel: 250 });
   });
 
   it('prefers the realised refund over the estimate once reimbursed', () => {
@@ -122,10 +111,9 @@ describe('aggregatePriorClaims — which invoices and amounts count', () => {
           refund: 180,
         }),
       ],
-      year: 2026,
       coverageStart: '2024-01-01',
     });
-    expect(prior.jahr).toEqual({ hilfsmittel: 180 });
+    expect(prior.jahr[2026]).toEqual({ hilfsmittel: 180 });
   });
 
   it('treats a reimbursed position without a refund amount as 0', () => {
@@ -137,16 +125,14 @@ describe('aggregatePriorClaims — which invoices and amounts count', () => {
           refund: null,
         }),
       ],
-      year: 2026,
       coverageStart: '2024-01-01',
     });
-    expect(prior.jahr).toEqual({});
+    expect(prior.jahr[2026]).toBeUndefined();
   });
 
   it('ignores positions whose eligible amount is unknown', () => {
     const prior = aggregatePriorClaims({
       invoices: [invoice('inv-1', { eligible: null })],
-      year: 2026,
       coverageStart: '2024-01-01',
     });
     expect(prior.lebenslang).toEqual({});
@@ -172,10 +158,9 @@ describe('aggregatePriorClaims — which invoices and amounts count', () => {
           ],
         },
       ],
-      year: 2026,
       coverageStart: '2024-01-01',
     });
-    expect(prior.jahr).toEqual({ hilfsmittel: 30.3, zahnersatz: 720 });
+    expect(prior.jahr[2026]).toEqual({ hilfsmittel: 30.3, zahnersatz: 720 });
   });
 
   it('resolves a legacy position without benefit_category from the provider type', () => {
@@ -196,10 +181,9 @@ describe('aggregatePriorClaims — which invoices and amounts count', () => {
           ],
         },
       ],
-      year: 2026,
       coverageStart: '2024-01-01',
     });
-    expect(prior.jahr).toEqual({ zahnbehandlung: 80 });
+    expect(prior.jahr[2026]).toEqual({ zahnbehandlung: 80 });
   });
 
   it('falls back to the "sonstiges" area when the invoice has no provider type', () => {
@@ -220,57 +204,9 @@ describe('aggregatePriorClaims — which invoices and amounts count', () => {
           ],
         },
       ],
-      year: 2026,
       coverageStart: '2024-01-01',
     });
-    expect(prior.jahr).toEqual({ sonstiges: 80 });
-  });
-});
-
-describe('referenceLeistungsjahr', () => {
-  it('takes the year carrying the largest share of the billed amount', () => {
-    const year = referenceLeistungsjahr(
-      [
-        { treatment_date: '2025-12-28', charged_amount: 100 },
-        { treatment_date: '2026-01-04', charged_amount: 400 },
-      ],
-      '2026-01-31',
-    );
-    expect(year).toBe(2026);
-  });
-
-  it('prefers the earlier year on a tie', () => {
-    const year = referenceLeistungsjahr(
-      [
-        { treatment_date: '2026-01-04', charged_amount: 100 },
-        { treatment_date: '2025-12-28', charged_amount: 100 },
-      ],
-      '2026-01-31',
-    );
-    expect(year).toBe(2025);
-  });
-
-  it('falls back to the invoice date when no position is dated', () => {
-    expect(
-      referenceLeistungsjahr([{ treatment_date: '', charged_amount: 100 }], '2026-01-31'),
-    ).toBe(2026);
-    expect(referenceLeistungsjahr([], '2024-07-01')).toBe(2024);
-  });
-});
-
-describe('patientAgeAt', () => {
-  it('returns completed years at the reference date', () => {
-    expect(patientAgeAt('2010-06-15', '2026-06-14')).toBe(15);
-    expect(patientAgeAt('2010-06-15', '2026-06-15')).toBe(16);
-  });
-
-  it('returns undefined for an unknown birth date', () => {
-    expect(patientAgeAt(null, '2026-06-15')).toBeUndefined();
-    expect(patientAgeAt(undefined, '2026-06-15')).toBeUndefined();
-  });
-
-  it('returns undefined for a birth date after the reference date', () => {
-    expect(patientAgeAt('2030-01-01', '2026-06-15')).toBeUndefined();
+    expect(prior.jahr[2026]).toEqual({ sonstiges: 80 });
   });
 });
 
@@ -290,7 +226,6 @@ describe('aggregatePriorClaims + computeErstattung — issue #370 scenarios', ()
       priorClaims: aggregatePriorClaims({
         invoices: [first, second],
         excludeInvoiceId: 'inv-2',
-        year: 2026,
         coverageStart: '2024-01-01',
       }),
     });
@@ -332,7 +267,6 @@ describe('aggregatePriorClaims + computeErstattung — issue #370 scenarios', ()
       coverageStart: '2026-01-01',
       priorClaims: aggregatePriorClaims({
         invoices: [stored],
-        year: 2026,
         coverageStart: '2026-01-01',
       }),
     });
@@ -355,7 +289,7 @@ describe('aggregatePriorClaims + computeErstattung — issue #370 scenarios', ()
       benefits,
       invoiceDate: '2026-05-02',
       coverageStart: '2024-01-01',
-      patientAge: patientAgeAt('2014-01-01', '2026-05-02'),
+      birthDate: '2014-01-01',
     });
     expect(known.eligibleAmount).toBe(500);
 
@@ -364,7 +298,7 @@ describe('aggregatePriorClaims + computeErstattung — issue #370 scenarios', ()
       benefits,
       invoiceDate: '2026-05-02',
       coverageStart: '2024-01-01',
-      patientAge: patientAgeAt(null, '2026-05-02'),
+      birthDate: null,
     });
     expect(unknown.eligibleAmount).toBe(800);
     expect(unknown.byCategory[0]?.note).toContain('Alter unbekannt');

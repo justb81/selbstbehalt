@@ -149,7 +149,6 @@ describe('buildCategoryRows', () => {
 
     const prior = aggregatePriorClaims({
       invoices: [stored],
-      year: 2026,
       coverageStart: '2020-01-01',
     });
     const refundRows = buildCategoryRows(stored, 'create');

@@ -12,6 +12,7 @@
 import {
   formatDate,
   formatEur,
+  leistungsjahrOf,
   roundCents,
   type DateInput,
   type InsuredPerson,
@@ -25,7 +26,6 @@ import {
   type DueInvoice,
   type PaymentDueOptions,
 } from './payment-reminders.js';
-import { referenceLeistungsjahr } from './prior-claims.js';
 import { isNonReimbursable } from './reimbursability.js';
 import { radarForPerson, type SBRadar } from './selbstbehalt-radar.js';
 
@@ -78,6 +78,32 @@ export function createRadarLookup(
       asOf,
     );
   };
+}
+
+/**
+ * The one Leistungsjahr an invoice is listed under: the year with the largest share of
+ * the billed amount (ties → the earlier year), else the year of the invoice date. Only
+ * for showing an invoice once; amounts and tariff caps are computed per position.
+ */
+export function referenceLeistungsjahr(
+  positions: Array<{ treatment_date?: string | null; charged_amount: number }>,
+  invoiceDate: DateInput,
+): number {
+  const byYear = new Map<number, number>();
+  for (const pos of positions) {
+    if (!pos.treatment_date) continue;
+    const year = leistungsjahrOf(pos.treatment_date);
+    byYear.set(year, (byYear.get(year) ?? 0) + pos.charged_amount);
+  }
+  let best: number | null = null;
+  let bestAmount = -1;
+  for (const [year, amount] of [...byYear.entries()].sort((a, b) => a[0] - b[0])) {
+    if (amount > bestAmount) {
+      best = year;
+      bestAmount = amount;
+    }
+  }
+  return best ?? leistungsjahrOf(invoiceDate);
 }
 
 /** The radar that decides about submitting this invoice. */
