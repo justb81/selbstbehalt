@@ -89,6 +89,8 @@ jobs:
           sbom: false
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          # Always rebuild the runtime stage, so its OS package upgrade is current.
+          no-cache-filters: runtime
 
       - name: Install cosign
         if: env.PUSH == 'true'
