@@ -361,16 +361,16 @@ nowhere at all.
 | A foreign web page the user visits (CSRF) | Ride the user's ambient auth (no `API_KEY`, or the browser's cached Basic-Auth credentials) to write or wipe data | `hono/csrf` + a `Sec-Fetch-Site` guard on every state-changing request, allowing only the API's own origin and the origins `CORS_ORIGINS` names explicitly (`*` does not count) — `apps/backend/src/middleware/csrf.ts` (§7.3, #404). Writes additionally require a non-form content type (`application/json`, or a raw binary body for `/api/import/db`). |
 | Holder of a leaked MCP key; an agent steered by text inside stored data (prompt injection) | Read, change or delete data through `/api/mcp` | Off by default; own secret of at least 32 characters, required on every request; destructive tools annotated so clients can ask for confirmation; no database export or import over MCP. Residual: the server cannot tell an intended tool call from an injected one. |
 | Data-subject request | Cannot erase or export their data | Per-entity cascade DELETE + whole-DB export/import, tested (§4). |
-| Host/backup thief | Read the SQLite file or an exported backup | Residual risk — DB is unencrypted SQLite; see §8. Mitigate with disk/volume encryption; optional SQLCipher (§8.1). |
+| Host/backup thief | Read the SQLite file or an exported backup | Residual risk — DB is unencrypted SQLite; see §9. Mitigate with disk/volume encryption. |
 | XSS in the SPA | Steal a session / act as the user | Strict CSP (no third-party/inline scripts beyond the build-hashed init); `object-src/base-uri 'none'`; SvelteKit output encoding. |
 | Clickjacking | Frame the app to trick actions | `frame-ancestors 'none'` + `X-Frame-Options: DENY` (both services). |
 
-### 6.4 Residual risks (see §8 for the full list)
+### 6.4 Residual risks (see §9 for the full list)
 
 - SQLite and exported backups are **unencrypted at rest** by default.
-- `file_path`/`ocr_raw` are `z.string()` columns the backend would accept even
-  though no client populates them — a defence-in-depth hardening opportunity,
-  not a live leak (E2E-guarded absent).
+- `file_path` is a `z.string()` column the backend would accept even though no
+  client populates it — a defence-in-depth hardening opportunity, not a live leak
+  (E2E-guarded absent).
 
 ---
 
@@ -392,7 +392,7 @@ and for anyone deploying it for family members.
 | Empfänger | Keine. Optional, jeweils durch den Nutzer selbst und außerhalb der App: die eigene Versicherung bei der Einreichung, die Praxis bei einer Rückfrage. |
 | Speicherdauer | Bis zur Löschung durch den Nutzer (Art. 17). Bilder: nie gespeichert — Vollbild direkt nach OCR verworfen, Review-Kopie beim Speichern/Verwerfen der Rechnung. |
 | Betroffenenrechte | Auskunft/Portabilität via DB-Export (Art. 15/20); Löschung via kaskadierendem DELETE je Entität (Art. 17) — siehe §4. |
-| TOMs | Client-seitige OCR; strikte CSP ohne Drittanbieter; HTTPS-Pflicht; Reverse-Proxy-Auth / `X-API-Key`; kaskadierende Löschung; optional Verschlüsselung at rest. |
+| TOMs | Client-seitige OCR; strikte CSP ohne Drittanbieter; HTTPS-Pflicht; Reverse-Proxy-Auth / `X-API-Key`; kaskadierende Löschung; Verschlüsselung at rest nur über den Host (Volume). |
 
 ---
 
@@ -405,7 +405,7 @@ Design-principle and DSGVO items verified:
 - [x] No third-party runtime resources — CSP `connect-src/font-src 'self'`, no
       CDN/analytics, models + WASM served locally (§2), CSP e2e-guarded
       (`csp.spec.ts`).
-- [x] Images never persisted (full frame dropped after OCR, review copy with the component); only opt-in `ocr_raw` **text** persists (§3).
+- [x] Images never persisted (full frame dropped after OCR, review copy with the component); only `ocr_raw` **text** persists, on by default and switched off per invoice (§3).
 - [x] Per-entity DELETE cascade with no orphans; FK enforcement on at runtime
       (§4.1), tested for every entity including `persons`.
 - [x] Whole-DB export + validated, transactional import for portability; the
@@ -421,7 +421,7 @@ exposing an instance work through [`SECURITY.md`](../SECURITY.md) and
 - [ ] `PKV_API_KEY` set iff the backend is on its own origin; `CORS_ORIGINS`
       a specific list, never `*`.
 - [ ] Backups/DB encrypted at rest if stored off-host (unencrypted SQLite by
-      default; optional SQLCipher, §8.1).
+      default).
 - [ ] Secret scanning + push protection enabled on the repository.
 
 ## 9. Open recommendations
@@ -430,6 +430,5 @@ exposing an instance work through [`SECURITY.md`](../SECURITY.md) and
   `z.string()` the backend accepts but no client sets) to make "no image bytes
   in the DB" a hard schema guarantee rather than a convention. A hardening
   follow-up, not a live leak (E2E-guarded absent).
-- **Encryption at rest** (SQLCipher) remains optional (§8.1) — recommend it, or
-  disk/volume encryption, for any instance whose host or backups are not
-  physically trusted.
+- **Encryption at rest** is not implemented — recommend disk/volume encryption for
+  any instance whose host or backups are not physically trusted.

@@ -31,5 +31,5 @@ ist eine bewusste Scope-Entscheidung, keine Lücke.
 
 - Das Verdikt ist konservativ: es unterschätzt den Vorteil des
   Selbstzahlens leicht.
-- Der Term wird nicht wieder eingeführt; die Entscheidung steht in
-  `CLAUDE.md` als Arbeitsanweisung.
+- Der Term wird nicht wieder eingeführt; die Regel steht in
+  [`architecture.md`](../architecture.md) §8.5.4.

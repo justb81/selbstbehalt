@@ -29,8 +29,8 @@ deep-dive (CSP, reverse proxy, `X-API-Key`).
   Any recent Linux distribution works; Proxmox VE's Debian-based LXC
   templates and NAS Docker add-ons (Synology Container Manager, Unraid's
   Docker tab, TrueNAS apps) are all fine.
-- **~1 vCore / 256 MB RAM / a few GB disk** — the backend alone stays around
-  128–256 MB RAM (§7.1); the frontend is a static nginx serving a PWA.
+- **A small host is enough** — sizing in
+  [`architecture.md` §7.1](architecture.md#71-infrastruktur-und-anforderungen).
 - A way to reach the host: same LAN, or a VPN (see
   [Remote access](#remote-access-vpn--tailscale)) if you want it reachable
   away from home. **No public port-forwarding is required or recommended.**

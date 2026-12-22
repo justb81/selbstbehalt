@@ -21,7 +21,7 @@ anzuhängen. Ein Inhalt steht an **genau einer** Stelle; alle anderen Stellen ve
 | [6. Laufzeitsicht](#6-laufzeitsicht) | Scan-Ablauf, Rechnungs-Lebenszyklus, Erstattung, Offline, Backup |
 | [7. Verteilungssicht](#7-verteilungssicht) | Infrastruktur, Compose-Topologie, Reverse Proxy, Demo-Deployment |
 | [8. Querschnittliche Konzepte](#8-querschnittliche-konzepte) | Datenschutz, OCR, Gebührenordnungen, Erstattung, Günstigerprüfung, PWA, UI, Testbarkeit |
-| [9. Architekturentscheidungen](#9-architekturentscheidungen) | Entscheidungs-Log mit Begründung und Fundstelle |
+| [9. Architekturentscheidungen](#9-architekturentscheidungen) | Entscheidungs-Log und ADR-Index mit Fundstelle |
 | [10. Qualitätsanforderungen](#10-qualitätsanforderungen) | Qualitätsbaum und -szenarien |
 | [11. Risiken und technische Schulden](#11-risiken-und-technische-schulden) | Offene Fragen, Grenzen, Restrisiken |
 | [12. Glossar](#12-glossar) | Die Domänenbegriffe |
@@ -89,13 +89,8 @@ Randbedingungen überstimmen Komfort und werden nicht durch einen Einzelfall auf
 
 ### 2.1 Technische Randbedingungen
 
-**Server** (Zielgröße, aus der Betreibbarkeit auf Kleinsthardware):
-
-- **CPU:** 1 vCore reicht
-- **RAM:** 128–256 MB
-- **Speicher:** 1–5 GB (SQLite + hochgeladene PDF-Kopien optional)
-- **Netzwerk:** Nur im Heimnetz erreichbar + optional Tailscale/VPN für mobilen Zugriff
-- **Kein GPU, kein LLM-Backend** – alle KI-Aufgaben laufen client-seitig [^6][^8]
+**Server:** Die Zielgröße aus der Betreibbarkeit auf Kleinsthardware — ein vCore,
+128–256 MB RAM, kein GPU — steht mit den übrigen Anforderungen in §7.1.
 
 **Client:** ein aktueller Browser mit Kamera-Zugriff (`getUserMedia`) und
 WebAssembly; WebGPU wird genutzt, wenn vorhanden, ist aber nie Voraussetzung
@@ -134,7 +129,8 @@ geltenden Fassung. Sie sind amtliche Werke und öffentlich; die Prüfung braucht
 deshalb kein Modell, sondern Tabellen und Regeln (Kapitel 8.3). Die Tabellen werden
 reproduzierbar aus den amtlichen Quell-XML unter `data/input/` erzeugt und
 **ausschließlich vom Maintainer** gepflegt — Datenfehler werden als Issue gemeldet,
-nicht per Hand in die JSON geschrieben.
+nicht per Hand in die JSON geschrieben. Externe PRs (Code, Daten o. a.) sind
+willkommen, müssen aber vom Maintainer reviewt und gemerged werden.
 
 ### 2.3 Organisatorische Randbedingungen und Konventionen
 
@@ -215,7 +211,7 @@ OCR- oder LLM-Dienste als Teil des Systems (Kapitel 2.2), Telemetrie und Analyti
 | MCP-Client → Backend | Streamable HTTP auf `/api/mcp` | strukturierte Daten | optional, eigener Schlüssel (Kapitel 5.4) |
 | Backup | `GET /api/export/db`, `POST /api/import/db` | die SQLite-Datei als Ganzes | Art.-20-Portabilität (Kapitel 6.5) |
 | Modelle und WASM | statische Dateien unter `/models/**` derselben Origin | PP-OCRv6-tiny (~6 MB), ONNX-Runtime-WASM (~38 MB) | zur Build-Zeit hereingeholt, per Service Worker gecacht (Kapitel 8.6) |
-| Gebührenordnungs-Daten | JSON-Lookup-Tabellen im Bundle | ~4.500 Ziffern GOÄ/GOZ/GOT | versioniert im Repo, kein Laufzeit-Abruf (Kapitel 8.3) |
+| Gebührenordnungs-Daten | JSON-Lookup-Tabellen im Bundle | ~4.000 Ziffern GOÄ/GOZ/GOT | versioniert im Repo, kein Laufzeit-Abruf (Kapitel 8.3) |
 
 ***
 
@@ -224,7 +220,8 @@ OCR- oder LLM-Dienste als Teil des Systems (Kapitel 2.2), Telemetrie und Analyti
 ### 4.1 Leitentscheidungen
 
 Wie die fünf Qualitätsziele aus Kapitel 1.2 architektonisch beantwortet werden. Die
-Begründungen im Einzelnen stehen im Entscheidungs-Log (Kapitel 9).
+Begründungen im Einzelnen stehen in den Architecture Decision Records, die das
+Entscheidungs-Log (Kapitel 9) verzeichnet.
 
 | Qualitätsziel | Lösungsansatz |
 |---|---|
@@ -242,7 +239,7 @@ Begründungen im Einzelnen stehen im Entscheidungs-Log (Kapitel 9).
 |---|---|---|
 | **Frontend** | SvelteKit (TypeScript) | Leichtgewichtig, SSR optional, PWA-Support nativ |
 | **OCR Engine** | PP-OCRv6 via `ppu-paddle-ocr` (ONNX Runtime) | Browser-native, WebGPU + WASM Fallback, Web-Worker-tauglich, kein Server [^6] |
-| **AI-Beschleunigung** | WebGPU API (Chrome/Edge) + WebNN (Android NPU) | Standard in Chrome seit 2025, ~82% Browser-Coverage [^7] |
+| **AI-Beschleunigung** | WebGPU API (Chrome/Edge) | Standard in Chrome seit 2025, ~82% Browser-Coverage [^7] |
 | **Fallback OCR** | WASM-Execution-Provider (ONNX Runtime) | Wenn kein WebGPU verfügbar |
 | **GOÄ-Prüfung** | Statische JSON-Lookup-Tabelle + Regex-Parser | GOÄ ist öffentlich, kein LLM nötig |
 | **Backend API** | Hono (TypeScript) | Minimal, Docker-freundlich, dieselbe Sprache wie das Frontend — ein Typ-Modell über `packages/shared` |
@@ -552,6 +549,7 @@ GET    /api/stats/reductions?group_by=tariff|provider_name|provider_type|goae_nu
                                        → Kürzungs-/Ablehnungs-Roll-up über erstattete Positionen (Issue #239)
 GET    /api/stats/validations         → Beanstandungen nach flag_reason-Kategorie + Steigerungsfaktor-Verteilung (Issue #239)
 
+GET    /api/health                    → Liveness-Probe (ohne Auth)
 GET    /api/export/db                 → SQLite-Datenbank-Download (für Backup)
 POST   /api/import/db?confirm=true    → Datenbank-Wiederherstellung (roher Binär-Body, kein Formular — §7.3)
 ```
@@ -678,7 +676,7 @@ erDiagram
     invoice_status_events {
         TEXT id PK
         TEXT invoice_id FK
-        TEXT track "review | payment | submission"
+        TEXT track "review | clarification | payment | submission"
         TEXT status
         DATETIME changed_at "bei payment: Zahlungsdatum"
     }
@@ -1411,39 +1409,6 @@ flowchart LR
     proxy -. "nur bei getrennter Origin:<br/>eigene Route + X-API-Key" .-> be
 ```
 
-```yaml
-# docker-compose.yml (Auszug)
-services:
-  frontend:
-    build:
-      context: .
-      dockerfile: apps/frontend/Dockerfile
-      args:
-        # Leer = gleiche Origin; nginx proxyt /api an das Backend.
-        PUBLIC_API_URL: ${PUBLIC_API_URL:-}
-    expose:
-      - '3000'
-    depends_on:
-      backend:
-        condition: service_healthy
-
-  backend:
-    build:
-      context: .
-      dockerfile: apps/backend/Dockerfile
-    volumes:
-      - ./data/db:/app/db        # SQLite-Datei persistent
-      - ./data/files:/app/files  # Rechnungs-PDFs optional
-    environment:
-      DATABASE_PATH: /app/db/pkv.sqlite
-      API_KEY: ${PKV_API_KEY:-}   # leer → deaktiviert (Single-Origin)
-      MCP_ENABLED: ${MCP_ENABLED:-false}  # MCP-Server unter /api/mcp
-      MCP_API_KEY: ${MCP_API_KEY:-}       # oder MCP_API_KEY_FILE (Docker Secret)
-    expose:
-      - '8080'
-    restart: unless-stopped
-```
-
 ### 7.3 Reverse Proxy, HTTPS und Authentifizierung
 
 Da die App im Heimnetz betrieben wird, ist eine einfache Lösung ausreichend:
@@ -1515,9 +1480,11 @@ Datenkategorie verarbeitet wird:
 
 DSGVO-relevante Maßnahmen:
 
-- **Datenminimierung:** Rechnungsbilder werden client-seitig verworfen (kein Upload), sofern Nutzer nicht explizit "Datei speichern" wählt. Eine heruntergerechnete Kopie bleibt bis zum Speichern bzw. Verwerfen der Rechnung im Speicher, damit der Review-Screen die Vorlage zur Prüfung zeigen kann (§6.1); sie wird nie persistiert und nie übertragen
+- **Datenminimierung:** Rechnungsbilder werden client-seitig verworfen (kein Upload; eine Funktion zum Speichern der Datei gibt es nicht). Eine heruntergerechnete Kopie bleibt bis zum Speichern bzw. Verwerfen der Rechnung im Speicher, damit der Review-Screen die Vorlage zur Prüfung zeigen kann (§6.1); sie wird nie persistiert und nie übertragen
 - **Löschbarkeit:** Jede Entität hat einen `DELETE`-Endpunkt; Datenbank-Export für Portabilität (Art. 20 DSGVO)
-- **Verschlüsselung at rest:** Optional SQLCipher für verschlüsselte SQLite-Datenbank
+- **Verschlüsselung at rest:** nicht umgesetzt — die SQLite-Datei und ihr Export
+  sind unverschlüsselt. Empfohlen ist Volume- bzw. Plattenverschlüsselung auf dem
+  Host ([`privacy-threat-model.md`](./privacy-threat-model.md) §9)
 - **Keine Drittanbieter-Abhängigkeiten:** Kein Analytics, kein CDN-Loading von externen Ressourcen
 
 Nachgewiesen und im Einzelnen belegt ist das im
@@ -1662,8 +1629,8 @@ belegt.
 ### 8.3 Gebührenordnungen: Datenformat und Regelprüfung
 
 Die GOÄ, GOZ und GOT sind öffentlich und regelbasiert — deshalb prüft das System
-mit Tabellen und Regeln, nicht mit einem Modell. Das ist die zweite der beiden
-domänenkritischen Algorithmen (die erste ist die Günstigerprüfung, Kapitel 8.5).
+mit Tabellen und Regeln, nicht mit einem Modell. Das ist der erste der beiden
+domänenkritischen Algorithmen (der zweite ist die Günstigerprüfung, Kapitel 8.5).
 
 #### Strukturparser
 
@@ -1749,27 +1716,12 @@ Quellmodul dokumentiert; die Validierungsregeln und Constraint-Typen in
 
 #### Lookup-Tabelle
 
-Die Gebührenordnung für Ärzte (GOÄ) ist öffentlich zugänglich und wird als statische JSON-Datei eingebunden. Struktur:
-
-```json
-{
-  "0001": {
-    "description": "Beratung, auch mittels Fernsprecher",
-    "baseAmount": 4.66,
-    "category": "default",
-    "maxMultiplier": 2.3,
-    "notes": "Nur einmal pro Tag ansetzbar"
-  },
-  "0340": {
-    "description": "Erörterung (mind. 20 Min.), ggf. mit Angehörigen",
-    "baseAmount": 20.11,
-    "category": "default",
-    "maxMultiplier": 3.5
-  }
-}
-```
-
-Die Tabelle umfasst alle ~4.500 Ziffern der GOÄ (aktuell GOÄ 1996 mit Anpassungskursfaktor), GOZ (Zahnärzte) und GOT (Tierärzte, für Haustierversicherung). Sie wird versioniert im Git-Repository gepflegt und ausschließlich vom Maintainer (@justb81) aktualisiert — reproduzierbar aus den amtlichen Quell-XML unter `data/input/` (siehe §11). Gefundene Fehler können als Issue gemeldet werden; externe PRs (Code, Daten o. a.) sind willkommen, müssen aber zwingend vom Maintainer reviewt und gemerged werden.
+Je Gebührenordnung gibt es eine statische JSON-Datei
+(`packages/fee-rules/src/data/{goae,goz,got}.json`): GOÄ (Fassung 1996), GOZ
+(Zahnärzte) und GOT (Tierärzte, für Haustierversicherung), zusammen rund 4.000
+Ziffern (die Zahlen je Ordnung nennt [`data-format.md`](./data-format.md) §7). Die
+Tabellen werden versioniert im Git-Repository geführt und reproduzierbar aus den
+amtlichen Quell-XML unter `data/input/` erzeugt; wer sie pflegt, regelt §2.2.
 
 Das Dateiformat dieser Tabellen — Top-Level-Schema, `FeeEntry`, das
 Abhängigkeitsmodell mit `constraints[]`/`constraintGroups[]`, die
@@ -1791,7 +1743,7 @@ siehe `included_benefits` in §5.5) in den konkret erstattungsfähigen Betrag.
 interface ErstattungPosition {
   category: BenefitCategory;        // benefitCategory aus dem GOÄ-Parser (+ ggf. Kontext-Override)
   chargedAmount: number;            // in Rechnung gestellter Betrag der Position
-  treatmentDate?: Date | string;    // Leistungsdatum; ersetzt invoiceDate in der Wartezeit-Prüfung (§7.1)
+  treatmentDate?: Date | string;    // Leistungsdatum; ersetzt invoiceDate in der Wartezeit-Prüfung
 }
 
 interface ErstattungInput {
@@ -1799,7 +1751,7 @@ interface ErstattungInput {
   benefits: IncludedBenefits;       // included_benefits der versicherten Person
   invoiceDate: Date | string;       // für Wartezeit-/Aufbaujahres-Prüfung (injizierbar)
   coverageStart: Date | string;     // Beginn des Versicherungsschutzes der Person (insured_persons.start_date)
-  patientAge?: number;              // Alter bei Leistungsdatum (treatment_date), für altersabhängige limits
+  patientAge?: number;              // Alter am Rechnungsdatum, für altersabhängige limits
   priorClaims?: PriorClaims;        // je Fenster bereits ausgeschöpfte Volumina der übrigen Rechnungen
 }
 
@@ -1817,6 +1769,7 @@ interface ErstattungResult {
     cappedBy: 'tier' | 'beihilfe' | 'limit' | 'annual_staffel' | 'waiting_period' | null;
     note?: string;                  // erklärender Text für die UI
   }>;
+  byPosition: Array<{ index: number; eligible_amount: number }>; // Rückverteilung je Position
 }
 ```
 
@@ -1838,7 +1791,7 @@ Erklärung auf der Rechnung, `priorClaims`). Ein gesetzter Wert hat Vorrang; feh
 (Positionen aus Import oder API ohne `benefit_category`), folgt die Auslagen-Herleitung
 (unten) und zuletzt der `provider_type`-Default. Berechnungsschritte je Kategorie-Gruppe:
 
-1. **Wartezeit prüfen** — liegt `invoiceDate` vor `coverageStart + waiting_period_months`,
+1. **Wartezeit prüfen** — je Position: liegt ihr Leistungsdatum (ersatzweise `invoiceDate`) vor `coverageStart + waiting_period_months`,
    ist der Betrag nicht erstattungsfähig (`appliedPct = 0`, `cappedBy = 'waiting_period'`).
 2. **Schwellen-Staffel (`tiers`) anwenden** — den Rechnungsbetrag entlang der `up_to`-Grenzen
    in Tranchen aufteilen und je Tranche mit `pct` erstatten.
@@ -1874,8 +1827,8 @@ mit einem Hinweis.
 Summe aber **auf die einzelnen Positionen zurückverteilen** (→ `invoice_positions.eligible_amount`),
 weil die Günstigerprüfung pro **Leistungsjahr** aggregiert (§8.5) und Positionen derselben Kategorie
 in unterschiedliche Leistungsjahre fallen können. Verteilungsregel: **anteilig nach
-`charged_amount`** innerhalb der Kategorie. Altersabhängige `limits` beziehen sich auf das
-**`treatment_date`** der Position, nicht auf das Rechnungsdatum.
+`charged_amount`** innerhalb der Kategorie. Altersabhängige `limits` werden gegen das Alter
+am **Rechnungsdatum** geprüft, nicht je Position.
 
 Das Ergebnis (`eligibleAmount` gesamt bzw. je Position) fließt als `erstattungsBetrag` (= $$R$$) in
 die Günstigerprüfung (§8.5/§8.5.6) ein — dort aggregiert pro versicherter Person und Leistungsjahr.
@@ -2051,17 +2004,22 @@ kennt `S` nicht und liefert daher die Summe, nicht das Verdikt.
 ```typescript
 // guenstiger-pruefung.ts
 
-interface GCP_YearInput {
+// Eingaben der BRE-Leiter allein: calculateBRELadderNPV(input) liefert den *potenziellen*
+// NPV(ΔBRE), ohne nach Selbstbehalt oder gebrochener Staffel zu fragen.
+interface GCP_LadderNPVInput {
   year: number;                    // Leistungsjahr Y
-  erstattungsBetrag: number;       // R_Y — aggregiert über Positionen mit treatment_date in Y
-  alreadyReimbursed: number;       // bereits anerkannt für Y, vor Selbstbehalt (Σ refund_amount)
-  selbstbehalt: number;            // S — Selbstbehalt p.a. der Person (self_retention)
   breStructure: BREStructure;
   monthlyPremium: number;
   discountRate?: number;           // i — Default: 0.03
   claimFreeProbability?: number;   // p — Default: 0.7
   payoutMonth?: number;            // BRE-Auszahlungsmonat (1–12); Default: 7 (Juli)
-  asOf?: Date | string;            // Stichtag; injizierbar (kein verstecktes Date.now())
+  asOf?: DateInput;                // Stichtag; injizierbar (kein verstecktes Date.now())
+}
+
+interface GCP_YearInput extends GCP_LadderNPVInput {
+  erstattungsBetrag: number;       // R_Y — aggregiert über Positionen mit treatment_date in Y
+  alreadyReimbursed: number;       // bereits anerkannt für Y, vor Selbstbehalt (Σ refund_amount)
+  selbstbehalt: number;            // S — Selbstbehalt p.a. der Person (self_retention)
 }
 
 interface GCP_Result {
@@ -2272,39 +2230,38 @@ gekennzeichnet.
 
 ## 9. Architekturentscheidungen
 
-Die Entscheidungen, die die Architektur festgelegt haben — mit dem Grund und der
-Stelle, an der sie ausgeführt ist. Wer eine davon umdrehen will, findet hier, was
-sie getragen hat.
+Die Entscheidungen, die die Architektur festgelegt haben, mit der Stelle, an der
+sie ausgeführt sind. Diese Tabelle ist der **einzige ADR-Index**. Grund,
+betrachtete Alternativen, Konsequenzen und Status stehen im jeweiligen
+Architecture Decision Record unter [`docs/adr/`](./adr/README.md).
 
-| ADR | Entscheidung | Grund | Konsequenz | Fundstelle |
-|---|---|---|---|---|
-| [0001](./adr/0001-ocr-und-regelpruefung-im-client.md) | **OCR und Regelprüfung laufen im Client**, nicht auf dem Server | Rechnungsbilder sind Art.-9-Daten; ein Datenfluss, der nicht existiert, muss nicht abgesichert werden | Backend ohne GPU und ohne Modell; die Fachlogik liegt im Bundle und muss dort getestet werden | 2.2, 8.2 |
-| [0002](./adr/0002-pp-ocrv6-tiny-als-onnx.md) | **PP-OCRv6-tiny als `.onnx`**, nicht als `.ort` | browserverifiziert: `.ort` scheitert auf dem WebGPU-/JSEP-Pfad (fehlender NHWC-Layout-Transform), `.onnx` lädt über beide Pfade — bei identischen Gewichten | Modellbudget ~6 MB statt 12,3 MB, WebGPU bleibt nutzbar; Rollback ist ein Ein-Datei-/Zwei-Hash-Change | 8.2 (Issue #317, PR #327) |
-| [0003](./adr/0003-statische-tabellen-statt-modell.md) | **Statische, versionierte JSON-Tabellen** statt eines Modells für die Gebührenordnungs-Prüfung | GOÄ/GOZ/GOT sind öffentlich und regelbasiert; eine Tabelle ist prüfbar und reproduzierbar, ein Modell nicht | Tabellen müssen reproduzierbar aus den amtlichen XML erzeugt werden und gehören dem Maintainer | 2.2, 8.3 |
-| [0004](./adr/0004-excludes-und-mutualexclusion.md) | **`excludes` und `mutualExclusion` bleiben zwei Formen** | die eine Richtung ist gerichtet, die andere symmetrisch; sie sind nicht ineinander überführbar, ohne Information zu verlieren | der Validator prüft beide Formen getrennt | [`data-format.md`](./data-format.md) §5.2.1 |
-| [0005](./adr/0005-kein-steuerterm-in-der-guenstigerpruefung.md) | **Kein §33-EStG-Steuervorteil in der Günstigerprüfung** | der Term hängt von Einkommen und zumutbarer Belastung ab, die das System nicht kennt; eine geratene Größe im Verdikt wäre schlimmer als keine | die Regel ist `max(0, R_Y − S) > NPV(ΔBRE)`, ohne Steuerterm — bewusste Scope-Entscheidung | 8.5.4 (Issue #64, *not planned*) |
-| [0006](./adr/0006-guenstigerpruefung-je-person-und-leistungsjahr.md) | **Günstigerprüfung pro versicherter Person × Leistungsjahr**, nicht pro Rechnung | Selbstbehalt und BRE sind Jahresgrößen; eine Entscheidung je Rechnung kann den Selbstbehalt nicht richtig anrechnen | All-or-Nothing je Jahr; die Einzelrechnung zeigt nur ihren Beitrag | 8.5.1 (Epic #146) |
-| [0007](./adr/0007-drei-abgeleitete-status-tracks.md) | **Drei abgeleitete Status-Tracks statt einer `status`-Spalte** | Bezahlung und Einreichung laufen real parallel — die Erstattung trifft meist vor der Zahlung ein; ein linearer Status müsste lügen | der Zustand wird aus `invoice_status_events` abgeleitet, es gibt keine denormalisierte Spalte | 5.5, 6.2 |
-| [0008](./adr/0008-ereignisreihenfolge-nach-rowid.md) | **Ereignis-Reihenfolge nach `rowid`, nicht nach `changed_at`** | `changed_at` eines Zahlungsereignisses trägt das vom Nutzer angegebene Zahlungsdatum und kann in der Zukunft liegen | die Ableitung ist an die Einfügereihenfolge gebunden; Terminüberweisungen sind damit abbildbar | 6.2 |
-| [0009](./adr/0009-hono-und-sqlite.md) | **Hono + SQLite**, nicht FastAPI/PostgreSQL | dieselbe Sprache wie das Frontend (ein Typ-Modell über `packages/shared`); kein separater Datenbankdienst für einen Einzelhaushalt, Backup ist eine Datei | ein Prozess, ~128 MB, Backup und Portabilität über einen Dateiexport | 4.2, 6.5 |
-| [0010](./adr/0010-single-origin.md) | **Single-Origin: das Frontend-nginx proxyt `/api`** | die Basic Auth des Reverse Proxy deckt damit die API mit ab, und es entsteht kein CORS | `PUBLIC_API_URL` bleibt leer; der separate-Origin-Betrieb ist die dokumentierte Ausnahme mit `X-API-Key` | 7.3 |
-| [0011](./adr/0011-pdf-textlayer-zuerst.md) | **PDF-Textlayer zuerst, OCR nur als Rückfall je Seite** | digital erzeugte Rechnungen brauchen keine Erkennung; eine Heuristik je Seite ist nötig, weil ein PDF beides mischen kann | zwei Pfade münden in derselben Ergebnisform; Parser und Review unterscheiden die Quelle nicht | 6.1 (Issue #278) |
-| [0012](./adr/0012-qualitaetswarnung-blockiert-nie.md) | **Die Aufnahme-Qualitätswarnung blockiert nie** | die Schwellen sind heuristisch und nicht an einem Referenzkorpus kalibriert; eine falsch-positive Blockade macht die Anwendung unbenutzbar | „Trotzdem erkennen" ist immer möglich; die Warnung nennt die beanstandete Seite | 6.1 (Issue #279) |
-| [0013](./adr/0013-stille-kennzeichnung-statt-push.md) | **Stille Kennzeichnung statt Push-Benachrichtigungen** | es gibt keinen Server, der senden könnte, und ein Push-Dienst wäre ein Laufzeit-Dritter | Fälligkeiten erscheinen nur in der Oberfläche | 8.6 |
-| [0014](./adr/0014-pruef-engine-als-eigenes-paket.md) | **Die Prüf-Engine ist ein eigenes Paket** (`medic-invoice-check`) | die GOÄ-Wächter-Demo muss ohne Backend laufen; ein gemeinsames Paket verhindert zwei Parser | Frontend und Demo teilen Scan-, Parser- und Review-Code; das Paket kennt keine Tarife | 5.3, 5.6 |
-| [0015](./adr/0015-sqlite-datei-als-export-und-import.md) | **Die ganze SQLite-Datei als Export/Import**, kein Feld-Export | das ist gleichzeitig Art.-20-Portabilität und das Backup, das ein Selbst-Hoster wirklich anlegt | zwei Endpunkte statt eines Formats je Entität | 6.5 |
-| [0016](./adr/0016-monorepo-schnitt.md) | **Monorepo-Schnitt: `apps/*` deploybar, `packages/*` geteilt** | Frontend, Backend und Demo teilen Schemas, Engine und UI-Primitiven; getrennte Repositories hießen Typ-Drift und drei Releases je Schema-Änderung, ein Paket ohne Grenzen zöge Svelte in den Backend-Build | pnpm-Workspaces mit `workspace:*`, Werkzeuge einmal im Root; der Docker-Build-Kontext ist das Repo-Root; geteilter Code wandert nach `packages/*`, nie per Kopie | 5.1 (Issue #446) |
-| [0017](./adr/0017-ui-primitiven-einmal-in-packages-ui.md) | **shadcn-Primitiven einmal in `packages/ui`**, nicht je Konsument kopiert | shadcn vendort Quellcode statt einer Abhängigkeit; mit drei Konsumenten lagen elf Komponenten dreifach vor und drifteten sichtbar | jede von mehr als einem Paket genutzte Primitive liegt in `@selbstbehalt/ui`, per shadcn-CLI dort gepflegt; nur Frontend-eigene bleiben in der App | 8.7 (Issues #438, #446, PR #449) |
-| [0018](./adr/0018-demo-deploy-aus-release-please-mit-build-zeit-basispfad.md) | **Die Demo deployt aus dem release-please-Lauf**, artefaktbasiert, mit Basispfad zur Build-Zeit | ein `release:`-Trigger läuft im Tag-Kontext und wird von der Pages-Umgebungsregel abgewiesen; ein `gh-pages`-Branch wüchse um die Modell-Binaries; ein hartkodierter Basispfad bricht beim Domainwechsel | Demo-Stand = Release-Stand; `BASE_PATH` fließt in Kit, Manifest, Service Worker und OCR-Asset-URLs | 7.4 (Epic #166) |
-| [0019](./adr/0019-filterzustand-in-der-url.md) | **Filterzustand lebt in der URL**, ersetzend statt anhängend | ein Filter im Komponenten-State ist nicht verlinkbar und überlebt keinen Reload; ein zweiter Store daneben wäre eine zweite Quelle | Auswahl als `$derived` über `page.url`, geschrieben per `replaceState` (kein History-Eintrag); der Default steht nicht in der URL, ungültige Werte fallen zurück ohne Rewrite; die Parameternamen sind ein öffentlicher Vertrag | 5.2, 8.7 (Issue #461) |
-| [0020](./adr/0020-mcp-server-im-backend.md) | **Der MCP-Server ist eine Route des Backends** und darf Rechnungen prüfen | ein Agent hat keinen Browser; ein zweiter Prozess oder ein zweiter Datenzugriff wäre teurer als eine Route | standardmäßig aus, eigener Schlüssel; die Regelprüfung liegt in `packages/fee-rules` | 5.4, 7.3 |
-| [0021](./adr/0021-klaerung-als-vierter-status-track.md) | **Die Klärung mit der Praxis ist ein vierter Status-Track** | eine Rückfrage läuft über Wochen und unabhängig von Zahlung und Einreichung; als `review`-Wert würde sie beides sperren, als Spalte ältere Backups unbrauchbar machen | der Track informiert nur und sperrt nichts; eine korrigierte Rechnung ersetzt den Inhalt derselben Rechnung, damit nichts doppelt zählt | 5.5, 6.2 |
+| ADR | Entscheidung | Fundstelle |
+|---|---|---|
+| [0001](./adr/0001-ocr-und-regelpruefung-im-client.md) | **OCR und Regelprüfung laufen im Client**, nicht auf dem Server | 2.2, 8.2 |
+| [0002](./adr/0002-pp-ocrv6-tiny-als-onnx.md) | **PP-OCRv6-tiny als `.onnx`**, nicht als `.ort` | 8.2 (Issue #317, PR #327) |
+| [0003](./adr/0003-statische-tabellen-statt-modell.md) | **Statische, versionierte JSON-Tabellen** statt eines Modells für die Gebührenordnungs-Prüfung | 2.2, 8.3 |
+| [0004](./adr/0004-excludes-und-mutualexclusion.md) | **`excludes` und `mutualExclusion` bleiben zwei Formen** | [`data-format.md`](./data-format.md) §5.2.1 |
+| [0005](./adr/0005-kein-steuerterm-in-der-guenstigerpruefung.md) | **Kein §33-EStG-Steuervorteil in der Günstigerprüfung** | 8.5.4 (Issue #64, *not planned*) |
+| [0006](./adr/0006-guenstigerpruefung-je-person-und-leistungsjahr.md) | **Günstigerprüfung pro versicherter Person × Leistungsjahr**, nicht pro Rechnung | 8.5.1 (Epic #146) |
+| [0007](./adr/0007-drei-abgeleitete-status-tracks.md) | **Drei abgeleitete Status-Tracks statt einer `status`-Spalte** | 5.5, 6.2 |
+| [0008](./adr/0008-ereignisreihenfolge-nach-rowid.md) | **Ereignis-Reihenfolge nach `rowid`, nicht nach `changed_at`** | 6.2 |
+| [0009](./adr/0009-hono-und-sqlite.md) | **Hono + SQLite**, nicht FastAPI/PostgreSQL | 4.2, 6.5 |
+| [0010](./adr/0010-single-origin.md) | **Single-Origin: das Frontend-nginx proxyt `/api`** | 7.3 |
+| [0011](./adr/0011-pdf-textlayer-zuerst.md) | **PDF-Textlayer zuerst, OCR nur als Rückfall je Seite** | 6.1 (Issue #278) |
+| [0012](./adr/0012-qualitaetswarnung-blockiert-nie.md) | **Die Aufnahme-Qualitätswarnung blockiert nie** | 6.1 (Issue #279) |
+| [0013](./adr/0013-stille-kennzeichnung-statt-push.md) | **Stille Kennzeichnung statt Push-Benachrichtigungen** | 8.6 |
+| [0014](./adr/0014-pruef-engine-als-eigenes-paket.md) | **Die Prüf-Engine ist ein eigenes Paket** (`medic-invoice-check`) | 5.3, 5.6 |
+| [0015](./adr/0015-sqlite-datei-als-export-und-import.md) | **Die ganze SQLite-Datei als Export/Import**, kein Feld-Export | 6.5 |
+| [0016](./adr/0016-monorepo-schnitt.md) | **Monorepo-Schnitt: `apps/*` deploybar, `packages/*` geteilt** | 5.1 (Issue #446) |
+| [0017](./adr/0017-ui-primitiven-einmal-in-packages-ui.md) | **shadcn-Primitiven einmal in `packages/ui`**, nicht je Konsument kopiert | 8.7 (Issues #438, #446, PR #449) |
+| [0018](./adr/0018-demo-deploy-aus-release-please-mit-build-zeit-basispfad.md) | **Die Demo deployt aus dem release-please-Lauf**, artefaktbasiert, mit Basispfad zur Build-Zeit | 7.4 (Epic #166) |
+| [0019](./adr/0019-filterzustand-in-der-url.md) | **Filterzustand lebt in der URL**, ersetzend statt anhängend | 5.2, 8.7 (Issue #461) |
+| [0020](./adr/0020-mcp-server-im-backend.md) | **Der MCP-Server ist eine Route des Backends** und darf Rechnungen prüfen | 5.4, 7.3 |
+| [0021](./adr/0021-klaerung-als-vierter-status-track.md) | **Die Klärung mit der Praxis ist ein vierter Status-Track** | 5.5, 6.2 |
 
-Dieses Kapitel ist die Kurzfassung. Die Ausarbeitung je Entscheidung — Kontext,
-betrachtete Alternativen, Konsequenzen, Status — steht als Architecture Decision
-Record unter [`docs/adr/`](./adr/README.md). Eine neue Entscheidung bekommt ein
-ADR nach der Vorlage dort **und** eine Zeile hier; eine geänderte wird nicht
-umgeschrieben, sondern durch ein neues ADR abgelöst.
+Eine neue Entscheidung bekommt ein ADR nach der Vorlage dort **und** eine Zeile
+hier; eine geänderte wird nicht umgeschrieben, sondern durch ein neues ADR
+abgelöst.
 
 ***
 
@@ -2384,7 +2341,7 @@ Qualität
 | Doku-Prüfung in CI | ⚠️ teilweise | `ci.yml` überspringt Doku-Änderungen bewusst (`paths-ignore`); geprüft werden SPDX-Kopfzeilen und die §-Verweise auf dieses Dokument (`pnpm docs:check`) — Rechtschreibung und externe Links nicht |
 
 Restrisiken des Datenschutz-Audits — unverschlüsselte SQLite-Datei im Backup,
-optionales SQLCipher, Vertrauensgrenzen im Heimnetz — sind im
+Vertrauensgrenzen im Heimnetz — sind im
 [`privacy-threat-model.md`](./privacy-threat-model.md) §6.4 und §9 aufgeführt. Der
 Umsetzungsstand und die Reihenfolge der offenen Issues stehen in
 [`roadmap.md`](./roadmap.md); dieses Dokument führt bewusst keine eigene Roadmap
@@ -2407,7 +2364,7 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **Selbstbehalt (SB)** | vertraglich vereinbarter Eigenanteil **pro Kalenderjahr**, bis zu dem der Versicherer nicht leistet | `insured_persons.self_retention`, Größe `S` in 8.5.2 |
 | **Beitragsrückerstattung (BRE)** | Rückzahlung eines Teils der Jahresbeiträge, wenn im Leistungsjahr keine Erstattung in Anspruch genommen wurde. Meist als Staffel: je länger leistungsfrei, desto mehr Monatsbeiträge | `insured_persons.bre_structure`, `bre_periods`, `utils/bre.ts` |
 | **Leistungsfreiheit** | ein Jahr, in dem keine Erstattung beim Versicherer geltend gemacht wurde — Voraussetzung für die BRE | abgeleitet aus dem Submission-Track (6.2) |
-| **Aufbaujahr / Zahnstaffel** | Staffelstufen, die sich über mehrere Jahre aufbauen (BRE-Leiter bzw. der über Jahre steigende Zahnersatz-Erstattungssatz) | `bre_structure.tiers`, `included_benefits.annual_staffel` |
+| **Aufbaujahr / Zahnstaffel** | Staffelstufen, die sich über mehrere Jahre aufbauen (BRE-Leiter bzw. das über Jahre steigende kumulierte Zahn-Limit) | `bre_structure.levels`, `included_benefits.benefits[].annual_staffel` |
 | **Leistungsjahr** | das Jahr, dem eine Position wirtschaftlich zugerechnet wird: das Jahr des **`treatment_date`** der Position — nicht des Rechnungs- oder Einreichungsdatums | `invoice_positions.treatment_date`, `leistungsjahrOf` |
 | **Günstigerprüfung (GP)** | die Entscheidung, ob ein Leistungsjahr einer versicherten Person beim Versicherer eingereicht oder selbst gezahlt wird | Kapitel 8.5, `utils/guenstiger-pruefung.ts` |
 | **Leistungsbereich** (`benefit_category`) | der **Tarifbereich** einer Position (`ambulant`, `zahnbehandlung`, `zahnersatz`, `kieferorthopaedie`, …). Bestimmt allein den Erstattungssatz — nicht zu verwechseln mit der Gebührenordnung der Position | `invoice_positions.benefit_category`, `utils/benefit-category.ts` |
@@ -2423,9 +2380,9 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **Vertrag (Hauptvertrag)** | der Versicherungsschein: Versicherer, Vertragsnummer, Versicherungsnehmer und Laufzeit. Trägt **keine** Tarifdaten — die liegen je versicherter Person | `contracts`, Route `/contracts` |
 | **Vollversicherung / Zusatztarif / Beihilfe** | die drei Vertragstypen: volle Absicherung der Krankheitskosten; Ergänzung einer anderen Absicherung (z. B. Zahn, stationär); Resttarif zum Beihilfe-Zuschuss des öffentlichen Dienstgebers | `contracts.type` |
 | **Tarifbaustein** | ein Leistungsbereich mit Erstattungssatz (und ggf. Staffel, Grenzen) im Tarif einer versicherten Person; der Baustein entscheidet, ob und zu welchem Satz ein Leistungsbereich erstattet wird | `insured_persons.included_benefits.benefits[]` |
-| **Erstattungssatz** | Prozentsatz, zu dem ein Tarifbaustein den erstattungsfähigen Betrag ersetzt (z. B. Zahnersatz 60 %, Zahnstaffel auf 80 %) | `included_benefits.benefits[].pct`, Kapitel 8.4 |
+| **Erstattungssatz** | Prozentsatz, zu dem ein Tarifbaustein den erstattungsfähigen Betrag ersetzt (z. B. Zahnersatz 60 %, Zahnstaffel auf 80 %) | `included_benefits.benefits[].tiers[].pct`, Kapitel 8.4 |
 | **Rechnungsposition** | eine abgerechnete Zeile der Rechnung: Ziffer, Leistungsdatum, Faktor, Betrag — die kleinste Einheit von Prüfung und Erstattung | `invoice_positions` |
-| **Rechnungssteller** (`provider_type`) | Arzt, Zahnarzt, Tierarzt, Heilpraktiker, Krankenhaus usw.; liefert den Standard-Leistungsbereich einer Position, wenn die Gebührentabelle keinen vorgibt | `invoices.provider_type`, `defaultBenefitCategoryForProvider` |
+| **Rechnungssteller** (`provider_type`) | Arzt, Zahnarzt, Kieferorthopäde, Krankenhaus, Apotheke, Sanitätshaus oder sonstiges; liefert den Standard-Leistungsbereich einer Position, wenn die Gebührentabelle keinen vorgibt | `invoices.provider_type`, `defaultBenefitCategoryForProvider` |
 | **Regelhöchstsatz** | der Steigerungsfaktor, bis zu dem eine Leistung ohne schriftliche Begründung abgerechnet werden darf (§5 GOÄ, je Kategorie) | `multiplierLimits`, Kapitel 8.3 |
 | **Fester Gebührensatz** | Ziffern, die nicht gesteigert werden dürfen — der Faktor muss exakt dem vorgegebenen Satz entsprechen | Constraint-Typ `fixedFactor` in der Gebührentabelle ([`data-format.md`](./data-format.md)) |
 | **Regelverstoß / Beanstandung** | eine Position, die eine Regel der Gebührenordnung verletzt: Faktor, Betrag, Ausschluss, fehlende Basisleistung, Höchstwert, Häufigkeit, Dauer, Alter. Wird angezeigt, nie stillschweigend korrigiert | `invoice_positions.is_valid = false`, `flag_reason` |

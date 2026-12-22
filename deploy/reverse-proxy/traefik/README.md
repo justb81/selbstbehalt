@@ -18,7 +18,7 @@ nginx proxies `/api` to the backend over the Compose network, so this one
 Basic Auth also protects the API and there is no CORS to configure. If you
 instead run the backend on its own public origin, see
 [`docs/architecture.md` §7.3](../../../docs/architecture.md) and the
-[X-API-Key section of the README](../../../README.md#external-access-x-api-key--vpntailscale)
+[X-API-Key section of the hardening guide](../../../docs/hardening.md#external-access-x-api-key-vpn--tailscale)
 — Basic Auth is not sent cross-origin by the SPA.
 
 ## 1. Generate the Basic Auth credentials

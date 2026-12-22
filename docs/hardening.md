@@ -19,7 +19,7 @@ adds.
   `include`d by every `location` in [`nginx.conf`](../apps/frontend/nginx.conf)):
   a strict `Content-Security-Policy` (no third-party scripts/styles/connects —
   everything is `'self'`, matching the "no CDN, no third-party dependencies"
-  rule in `CLAUDE.md`/§8.1), plus `Strict-Transport-Security`,
+  rule in `docs/architecture.md` §2.2/§8.1), plus `Strict-Transport-Security`,
   `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` and
   `Permissions-Policy`. The file documents, directive by directive, exactly
   which app feature needs each relaxation from a maximally strict policy
