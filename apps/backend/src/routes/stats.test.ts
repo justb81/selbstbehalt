@@ -5,86 +5,38 @@
 // with invoices, submissions and BRE periods spanning several years, then the
 // year roll-up and the BRE history are asserted against the known totals.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { breLadder } from '@selbstbehalt/shared/testing';
+import { beforeEach, describe, expect, it } from 'vitest';
 
-import { createApp } from '../app.js';
-import { loadConfig } from '../config.js';
-import { createDb, type DbHandle } from '../db/client.js';
-import { runMigrations } from '../db/migrate.js';
-import {
-  brePeriods,
-  contracts,
-  insuredPersons,
-  invoicePositions,
-  invoiceStatusEvents,
-  invoices,
-  persons,
-  submissions,
-} from '../db/schema.js';
+import { brePeriods, insuredPersons, invoicePositions, invoices } from '../db/schema.js';
+import { seedInsured, useTestApp } from '../test/setup.js';
 
-/**
- * Insert the status events that derive to the given (old linear) lifecycle status,
- * so the `invoice_current_status` view the stats endpoints read reflects it.
- */
-function setStatus(
-  db: DbHandle['db'],
-  invoiceId: string,
-  status: 'geprüft' | 'bezahlt' | 'eingereicht' | 'erstattet',
-) {
-  const events: (typeof invoiceStatusEvents.$inferInsert)[] = [
-    { invoice_id: invoiceId, track: 'review', status: 'geprüft' },
-  ];
-  if (status === 'bezahlt' || status === 'eingereicht' || status === 'erstattet')
-    events.push({ invoice_id: invoiceId, track: 'payment', status: 'bezahlt' });
-  if (status === 'eingereicht' || status === 'erstattet')
-    events.push({ invoice_id: invoiceId, track: 'submission', status: 'eingereicht' });
-  if (status === 'erstattet')
-    events.push({ invoice_id: invoiceId, track: 'submission', status: 'erstattet' });
-  db.insert(invoiceStatusEvents).values(events).run();
-}
-
-let handle: DbHandle;
-let app: ReturnType<typeof createApp>;
+const ctx = useTestApp();
 let insuredPersonId: string;
 
-/** Three-tier ladder (1/2/3 years → 1/2/3 premiums) at a €200 premium. */
-const ladder = {
-  type: 'staffel' as const,
-  levels: [
-    { claim_free_years: 1, bre_years: 1, pct_of_premium: 100 },
-    { claim_free_years: 2, bre_years: 2, pct_of_premium: 100 },
-    { claim_free_years: 3, bre_years: 3, pct_of_premium: 100 },
-  ],
-  current_streak_start: '2024-01-01',
-};
+/** Drives one lifecycle step of an invoice through its real endpoint. */
+async function step(method: 'POST' | 'PUT', invoiceId: string, action: string, body: object) {
+  const res = await ctx.json(method, `/api/invoices/${invoiceId}/${action}`, body);
+  expect(res.ok, `${action} → ${res.status}`).toBe(true);
+}
 
-beforeEach(() => {
-  handle = createDb(':memory:');
-  runMigrations(handle);
-  app = createApp({ db: handle.db, config: loadConfig({}) });
-  const db = handle.db;
+const markReviewed = (invoiceId: string) =>
+  step('POST', invoiceId, 'review', { status: 'geprüft' });
 
-  const personId = db.insert(persons).values({ name: 'Erika Mustermann' }).returning().get().id;
-  const contractId = db
-    .insert(contracts)
-    .values({
-      policyholder_id: personId,
-      insurer_name: 'DKV',
-      type: 'vollversicherung',
-      start_date: '2024-01-01',
-    })
-    .returning()
-    .get().id;
-  insuredPersonId = db
-    .insert(insuredPersons)
-    .values({
-      contract_id: contractId,
-      person_id: personId,
-      monthly_premium: 200,
-      bre_structure: ladder,
-    })
-    .returning()
-    .get().id;
+/** geprüft → bezahlt → eingereicht → erstattet; the positions carry the refunds. */
+async function markReimbursed(invoiceId: string, refundDate?: string) {
+  await markReviewed(invoiceId);
+  await step('POST', invoiceId, 'payment', { status: 'bezahlt' });
+  await step('POST', invoiceId, 'submit', { submitted_via: 'app' });
+  await step('PUT', invoiceId, 'refund', { positions: [], refund_date: refundDate });
+}
+
+beforeEach(async () => {
+  // Three-tier ladder (1/2/3 years → 1/2/3 premiums) at a €200 premium.
+  ({ insuredPersonId } = seedInsured(ctx.db, {
+    insured: { bre_structure: breLadder('2024-01-01') },
+  }));
+  const db = ctx.db;
 
   // Invoices: two in 2025, two in 2026 (one with a NULL eligible amount).
   const inv2025a = db
@@ -98,7 +50,6 @@ beforeEach(() => {
     })
     .returning()
     .get();
-  setStatus(db, inv2025a.id, 'erstattet');
   db.insert(invoices)
     .values({
       insured_person_id: insuredPersonId,
@@ -119,7 +70,6 @@ beforeEach(() => {
     })
     .returning()
     .get();
-  setStatus(db, inv2026c.id, 'erstattet');
   db.insert(invoices)
     .values({
       insured_person_id: insuredPersonId,
@@ -154,9 +104,9 @@ beforeEach(() => {
     })
     .run();
 
-  // Submissions carry the refund_date; per-position refund_amount is the source of truth.
-  db.insert(submissions).values({ invoice_id: inv2025a.id, refund_date: '2025-04-01' }).run();
-  db.insert(submissions).values({ invoice_id: inv2026c.id, refund_date: '2026-03-15' }).run();
+  // The submissions carry the refund_date; per-position refund_amount is the source of truth.
+  await markReimbursed(inv2025a.id, '2025-04-01');
+  await markReimbursed(inv2026c.id, '2026-03-15');
 
   // BRE ladder progression across three years.
   db.insert(brePeriods)
@@ -168,13 +118,9 @@ beforeEach(() => {
     .run();
 });
 
-afterEach(() => {
-  if (handle.sqlite.open) handle.sqlite.close();
-});
-
 describe('GET /api/stats/year/:year', () => {
   it('aggregates the 2026 totals (costs, refunds, BRE)', async () => {
-    const res = await app.request('/api/stats/year/2026');
+    const res = await ctx.app.request('/api/stats/year/2026');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       year: 2026,
@@ -188,7 +134,7 @@ describe('GET /api/stats/year/:year', () => {
   });
 
   it('aggregates a different year independently', async () => {
-    const res = await app.request('/api/stats/year/2025');
+    const res = await ctx.app.request('/api/stats/year/2025');
     expect(await res.json()).toEqual({
       year: 2025,
       invoice_count: 2,
@@ -201,22 +147,22 @@ describe('GET /api/stats/year/:year', () => {
   });
 
   it('counts as refund only what was paid out after the Selbstbehalt', async () => {
-    handle.db.update(insuredPersons).set({ self_retention: 100 }).run();
+    ctx.db.update(insuredPersons).set({ self_retention: 100 }).run();
 
     // 2025: anerkannt 80 € < 100 € Selbstbehalt — nothing was transferred.
-    expect(await (await app.request('/api/stats/year/2025')).json()).toMatchObject({
+    expect(await (await ctx.app.request('/api/stats/year/2025')).json()).toMatchObject({
       self_paid_amount: 100,
       refund_amount: 0,
     });
     // 2026: anerkannt 250 €, 100 € of it credited against the Selbstbehalt.
-    expect(await (await app.request('/api/stats/year/2026')).json()).toMatchObject({
+    expect(await (await ctx.app.request('/api/stats/year/2026')).json()).toMatchObject({
       self_paid_amount: 150,
       refund_amount: 150,
     });
   });
 
   it('returns zeroed sums for a year with no data', async () => {
-    const res = await app.request('/api/stats/year/2099');
+    const res = await ctx.app.request('/api/stats/year/2099');
     expect(await res.json()).toEqual({
       year: 2099,
       invoice_count: 0,
@@ -229,40 +175,27 @@ describe('GET /api/stats/year/:year', () => {
   });
 
   it('rejects a non-numeric year with 400', async () => {
-    const res = await app.request('/api/stats/year/abcd');
+    const res = await ctx.app.request('/api/stats/year/abcd');
     expect(res.status).toBe(400);
     expect((await res.json()).error.status).toBe(400);
   });
 });
 
 describe('GET /api/stats/bre/:insuredPersonId', () => {
-  /** Insert a contract + insured person and return the insured-person id. */
-  function makeInsured(
-    db: typeof handle.db,
+  /** A further insured person on a Zusatztarif of their own. */
+  const makeInsured = (
     name: string,
     insurerName: string,
-    values: Record<string, unknown>,
-  ): string {
-    const personId = db.insert(persons).values({ name }).returning().get().id;
-    const contractId = db
-      .insert(contracts)
-      .values({
-        policyholder_id: personId,
-        insurer_name: insurerName,
-        type: 'zusatztarif',
-        start_date: '2024-01-01',
-      })
-      .returning()
-      .get().id;
-    return db
-      .insert(insuredPersons)
-      .values({ contract_id: contractId, person_id: personId, ...values })
-      .returning()
-      .get().id;
-  }
+    insured: Partial<typeof insuredPersons.$inferInsert>,
+  ) =>
+    seedInsured(ctx.db, {
+      person: { name },
+      contract: { insurer_name: insurerName, type: 'zusatztarif' },
+      insured,
+    }).insuredPersonId;
 
   it('returns the ladder progression with helper-computed projections', async () => {
-    const res = await app.request(`/api/stats/bre/${insuredPersonId}`);
+    const res = await ctx.app.request(`/api/stats/bre/${insuredPersonId}`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       insured_person_id: insuredPersonId,
@@ -278,8 +211,8 @@ describe('GET /api/stats/bre/:insuredPersonId', () => {
   });
 
   it('falls back to the stored projection when the insured person has no bre_structure', async () => {
-    const db = handle.db;
-    const bareId = makeInsured(db, 'Max', 'Allianz', { monthly_premium: 50 });
+    const db = ctx.db;
+    const bareId = makeInsured('Max', 'Allianz', { monthly_premium: 50 });
     db.insert(brePeriods)
       .values([
         {
@@ -293,7 +226,7 @@ describe('GET /api/stats/bre/:insuredPersonId', () => {
       ])
       .run();
 
-    const res = await app.request(`/api/stats/bre/${bareId}`);
+    const res = await ctx.app.request(`/api/stats/bre/${bareId}`);
     const body = await res.json();
     expect(body.years).toEqual([
       { year: 2025, streak_years: 1, bre_amount: 0, projected_bre: 99 },
@@ -302,22 +235,21 @@ describe('GET /api/stats/bre/:insuredPersonId', () => {
   });
 
   it('returns an empty history for an insured person without BRE periods', async () => {
-    const db = handle.db;
-    const freshId = makeInsured(db, 'Lea', 'Barmenia', { monthly_premium: 300 });
-    const res = await app.request(`/api/stats/bre/${freshId}`);
+    const freshId = makeInsured('Lea', 'Barmenia', { monthly_premium: 300 });
+    const res = await ctx.app.request(`/api/stats/bre/${freshId}`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ insured_person_id: freshId, years: [] });
   });
 
   it('returns 404 for an unknown insured person', async () => {
-    const res = await app.request(`/api/stats/bre/${crypto.randomUUID()}`);
+    const res = await ctx.app.request(`/api/stats/bre/${crypto.randomUUID()}`);
     expect(res.status).toBe(404);
   });
 });
 
 describe('GET /api/stats/positions/:insuredPersonId', () => {
   it('rolls positions up by Leistungsjahr per the §8.5.1 status rule', async () => {
-    const db = handle.db;
+    const db = ctx.db;
 
     // 'geprüft': contributes eligible_amount (estimate), not refund_amount.
     const invGepruft = db
@@ -330,7 +262,7 @@ describe('GET /api/stats/positions/:insuredPersonId', () => {
       })
       .returning()
       .get();
-    setStatus(db, invGepruft.id, 'geprüft');
+    await markReviewed(invGepruft.id);
     db.insert(invoicePositions)
       .values({
         invoice_id: invGepruft.id,
@@ -366,7 +298,7 @@ describe('GET /api/stats/positions/:insuredPersonId', () => {
       })
       .run();
 
-    const res = await app.request(`/api/stats/positions/${insuredPersonId}`);
+    const res = await ctx.app.request(`/api/stats/positions/${insuredPersonId}`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       insured_person_id: insuredPersonId,
@@ -381,82 +313,35 @@ describe('GET /api/stats/positions/:insuredPersonId', () => {
   });
 
   it('returns an empty roll-up for an insured person without positions', async () => {
-    const db = handle.db;
-    const personId = db.insert(persons).values({ name: 'Lea' }).returning().get().id;
-    const contractId = db
-      .insert(contracts)
-      .values({
-        policyholder_id: personId,
-        insurer_name: 'Barmenia',
-        type: 'zusatztarif',
-        start_date: '2024-01-01',
-      })
-      .returning()
-      .get().id;
-    const freshId = db
-      .insert(insuredPersons)
-      .values({ contract_id: contractId, person_id: personId, monthly_premium: 300 })
-      .returning()
-      .get().id;
+    const { insuredPersonId: freshId } = seedInsured(ctx.db, {
+      person: { name: 'Lea' },
+      contract: { insurer_name: 'Barmenia', type: 'zusatztarif' },
+      insured: { monthly_premium: 300 },
+    });
 
-    const res = await app.request(`/api/stats/positions/${freshId}`);
+    const res = await ctx.app.request(`/api/stats/positions/${freshId}`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ insured_person_id: freshId, years: [] });
   });
 
   it('returns 404 for an unknown insured person', async () => {
-    const res = await app.request(`/api/stats/positions/${crypto.randomUUID()}`);
+    const res = await ctx.app.request(`/api/stats/positions/${crypto.randomUUID()}`);
     expect(res.status).toBe(404);
   });
 });
 
 describe('GET /api/stats/reductions', () => {
-  beforeEach(() => {
-    const db = handle.db;
-
-    const personA = db.insert(persons).values({ name: 'Person A' }).returning().get().id;
-    const contractA = db
-      .insert(contracts)
-      .values({
-        policyholder_id: personA,
-        insurer_name: 'DKV',
-        type: 'vollversicherung',
-        start_date: '2024-01-01',
-      })
-      .returning()
-      .get().id;
-    const insuredA = db
-      .insert(insuredPersons)
-      .values({
-        contract_id: contractA,
-        person_id: personA,
-        monthly_premium: 200,
-        tariff_name: 'Komfort',
-      })
-      .returning()
-      .get().id;
-
-    const personB = db.insert(persons).values({ name: 'Person B' }).returning().get().id;
-    const contractB = db
-      .insert(contracts)
-      .values({
-        policyholder_id: personB,
-        insurer_name: 'Allianz',
-        type: 'vollversicherung',
-        start_date: '2024-01-01',
-      })
-      .returning()
-      .get().id;
-    const insuredB = db
-      .insert(insuredPersons)
-      .values({
-        contract_id: contractB,
-        person_id: personB,
-        monthly_premium: 150,
-        tariff_name: 'Basis',
-      })
-      .returning()
-      .get().id;
+  beforeEach(async () => {
+    const db = ctx.db;
+    const { insuredPersonId: insuredA } = seedInsured(db, {
+      person: { name: 'Person A' },
+      insured: { tariff_name: 'Komfort' },
+    });
+    const { insuredPersonId: insuredB } = seedInsured(db, {
+      person: { name: 'Person B' },
+      contract: { insurer_name: 'Allianz' },
+      insured: { monthly_premium: 150, tariff_name: 'Basis' },
+    });
 
     const invA = db
       .insert(invoices)
@@ -469,7 +354,6 @@ describe('GET /api/stats/reductions', () => {
       })
       .returning()
       .get();
-    setStatus(db, invA.id, 'erstattet');
     db.insert(invoicePositions)
       .values([
         {
@@ -506,6 +390,8 @@ describe('GET /api/stats/reductions', () => {
       ])
       .run();
 
+    await markReimbursed(invA.id);
+
     const invB = db
       .insert(invoices)
       .values({
@@ -517,7 +403,6 @@ describe('GET /api/stats/reductions', () => {
       })
       .returning()
       .get();
-    setStatus(db, invB.id, 'erstattet');
     db.insert(invoicePositions)
       .values({
         invoice_id: invB.id,
@@ -531,6 +416,8 @@ describe('GET /api/stats/reductions', () => {
       })
       .run();
 
+    await markReimbursed(invB.id);
+
     // A non-'erstattet' invoice must never contribute, even with matching data.
     const invGepruft = db
       .insert(invoices)
@@ -543,7 +430,7 @@ describe('GET /api/stats/reductions', () => {
       })
       .returning()
       .get();
-    setStatus(db, invGepruft.id, 'geprüft');
+    await markReviewed(invGepruft.id);
     db.insert(invoicePositions)
       .values({
         invoice_id: invGepruft.id,
@@ -558,7 +445,7 @@ describe('GET /api/stats/reductions', () => {
   });
 
   it('groups the Kürzungs-Roll-up by tariff', async () => {
-    const res = await app.request('/api/stats/reductions?group_by=tariff');
+    const res = await ctx.app.request('/api/stats/reductions?group_by=tariff');
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.group_by).toBe('tariff');
@@ -586,7 +473,7 @@ describe('GET /api/stats/reductions', () => {
   });
 
   it('groups by provider_type', async () => {
-    const res = await app.request('/api/stats/reductions?group_by=provider_type');
+    const res = await ctx.app.request('/api/stats/reductions?group_by=provider_type');
     const body = await res.json();
     const byGroup = Object.fromEntries(
       (body.groups as { group: string | null }[]).map((g) => [g.group, g]),
@@ -596,7 +483,7 @@ describe('GET /api/stats/reductions', () => {
   });
 
   it('groups by goae_number, combining positions across insured persons', async () => {
-    const res = await app.request('/api/stats/reductions?group_by=goae_number');
+    const res = await ctx.app.request('/api/stats/reductions?group_by=goae_number');
     const body = await res.json();
     const byGroup = Object.fromEntries(
       (body.groups as { group: string | null }[]).map((g) => [g.group, g]),
@@ -622,25 +509,25 @@ describe('GET /api/stats/reductions', () => {
   });
 
   it('rejects an unknown group_by dimension with 400', async () => {
-    const res = await app.request('/api/stats/reductions?group_by=nope');
+    const res = await ctx.app.request('/api/stats/reductions?group_by=nope');
     expect(res.status).toBe(400);
   });
 
   it('rejects a missing group_by dimension with 400', async () => {
-    const res = await app.request('/api/stats/reductions');
+    const res = await ctx.app.request('/api/stats/reductions');
     expect(res.status).toBe(400);
   });
 });
 
 describe('GET /api/stats/validations', () => {
   it('returns empty roll-ups when nothing is flagged or categorised', async () => {
-    const res = await app.request('/api/stats/validations');
+    const res = await ctx.app.request('/api/stats/validations');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ flags: [], multiplier_distribution: [] });
   });
 
   it('categorises flagged positions by flag_reason and computes the multiplier distribution', async () => {
-    const db = handle.db;
+    const db = ctx.db;
     const inv = db
       .insert(invoices)
       .values({
@@ -796,7 +683,7 @@ describe('GET /api/stats/validations', () => {
       ])
       .run();
 
-    const res = await app.request('/api/stats/validations');
+    const res = await ctx.app.request('/api/stats/validations');
     expect(res.status).toBe(200);
     const body = await res.json();
 

@@ -10,8 +10,9 @@ import {
   type PaddleOcrServiceLike,
 } from './engine';
 import { DEFAULT_ENGINE_CONFIG, type OcrProgress } from './types';
+import { imageData } from '../test-utils/images';
 
-const image = { width: 2, height: 1, data: new Uint8ClampedArray(8) } as unknown as ImageData;
+const image = imageData(2, 1);
 
 describe('mapPaddleResult', () => {
   it('maps each grouped line to one OcrResult: joined text, line bbox, mean confidence', () => {

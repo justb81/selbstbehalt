@@ -2,16 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it, vi } from 'vitest';
 
-import { OfflineQueue, createMemoryStore, type QueuedWrite } from './queue.js';
-
-function makeQueue() {
-  let counter = 0;
-  const queue = new OfflineQueue(createMemoryStore(), {
-    newId: () => `id-${++counter}`,
-    now: () => '2026-06-28T00:00:00.000Z',
-  });
-  return queue;
-}
+import { type QueuedWrite } from './queue.js';
+import { makeQueue } from './test-helpers.js';
 
 describe('OfflineQueue', () => {
   it('enqueues writes and reports them FIFO with a count', async () => {

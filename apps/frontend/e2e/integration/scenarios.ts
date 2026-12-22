@@ -14,6 +14,19 @@
 // expectation per scenario instead of recomputing them from the app's own code.
 
 import type { InsuredPersonCreate, InvoicePositionInput } from '@selbstbehalt/shared';
+import {
+  breLadder,
+  fullCover,
+  MUSTERMANN_BERATUNG,
+  MUSTERMANN_ERIKA,
+  MUSTERMANN_ERIKA_COVER,
+  MUSTERMANN_INSURER,
+  MUSTERMANN_JONAS,
+  MUSTERMANN_LENA,
+  MUSTERMANN_LENA_COVER,
+  MUSTERMANN_MAX,
+  STEIGERUNG_FLAG_REASON,
+} from '@selbstbehalt/shared/testing';
 
 import type { SeedApi } from './backend';
 
@@ -53,28 +66,6 @@ export interface TodayFacts {
   outlooks: { person: string; text: string | RegExp }[];
 }
 
-/** A three-tier BRE ladder: one, two or three claim-free years pay one premium each. */
-function breLadder(streakStart: string): NonNullable<InsuredPersonCreate['bre_structure']> {
-  return {
-    type: 'staffel',
-    levels: [
-      { claim_free_years: 1, bre_years: 1, pct_of_premium: 100 },
-      { claim_free_years: 2, bre_years: 2, pct_of_premium: 100 },
-      { claim_free_years: 3, bre_years: 3, pct_of_premium: 100 },
-    ],
-    current_streak_start: streakStart,
-  };
-}
-
-/** Tariff reimbursing the given benefit categories in full. */
-function fullCover(
-  ...categories: ('ambulant' | 'stationaer' | 'zahnbehandlung')[]
-): NonNullable<InsuredPersonCreate['included_benefits']> {
-  return {
-    benefits: categories.map((category) => ({ category, tiers: [{ up_to: null, pct: 100 }] })),
-  };
-}
-
 /** A rule-compliant GOÄ line (Steigerungsfaktor within the §5 limit). */
 function goaePosition(over: {
   goae_number: string;
@@ -94,28 +85,104 @@ function goaePosition(over: {
 }
 
 /**
+ * A household member with a Vollversicherung of their own, held `yearsAgo` years.
+ * The leistungsfrei streak starts on 1 January of last year unless `streakStart`
+ * says otherwise.
+ */
+async function seedMember(
+  api: SeedApi,
+  member: {
+    name: string;
+    birthDate: string;
+    insurer: string;
+    contractNo: string;
+    yearsAgo: number;
+    kvnr: string;
+    tariff: string;
+    premium: number;
+    sb: number;
+    benefits: InsuredPersonCreate['included_benefits'];
+    streakStart?: string;
+    /** Also dates the cover itself from the Vertrag's start. */
+    coverDated?: boolean;
+  },
+) {
+  const coverStart = `${CURRENT_YEAR - member.yearsAgo}-01-01`;
+  const person = await api.createPerson({ name: member.name, birth_date: member.birthDate });
+  const contract = await api.createContract({
+    policyholder_id: person.id,
+    insurer_name: member.insurer,
+    contract_number: member.contractNo,
+    type: 'vollversicherung',
+    start_date: coverStart,
+  });
+  const insured = await api.createInsured(contract.id, {
+    person_id: person.id,
+    kvnr: member.kvnr,
+    tariff_name: member.tariff,
+    monthly_premium: member.premium,
+    self_retention: member.sb,
+    bre_structure: breLadder(member.streakStart ?? `${CURRENT_YEAR - 1}-01-01`),
+    included_benefits: member.benefits,
+    ...(member.coverDated ? { start_date: coverStart } : {}),
+  });
+  return { person, contract, insured };
+}
+
+/** A geprüfte invoice over one compliant GOÄ line, treated on the invoice date. */
+async function seedReviewedInvoice(
+  api: SeedApi,
+  insuredPersonId: string,
+  line: {
+    date: string;
+    number: string;
+    provider: string;
+    providerType: 'arzt' | 'krankenhaus';
+    ziffer: string;
+    description: string;
+    base: number;
+    charged: number;
+  },
+) {
+  const invoice = await api.createInvoice({
+    insured_person_id: insuredPersonId,
+    invoice_date: line.date,
+    invoice_number: line.number,
+    provider_name: line.provider,
+    provider_type: line.providerType,
+    total_amount: line.charged,
+    positions: [
+      goaePosition({
+        goae_number: line.ziffer,
+        description: line.description,
+        base_amount: line.base,
+        charged_amount: line.charged,
+        treatment_date: line.date,
+      }),
+    ],
+  });
+  await api.markReviewed(invoice.id);
+  return invoice;
+}
+
+/**
  * `baseline` — one household member, one Vertrag, one geprüfte but still unpaid
  * invoice with a compliant and a flagged GOÄ position. The year's reimbursable
  * sum stays far below the Selbstbehalt, so submitting is inconsequential.
  */
 async function seedBaseline(api: SeedApi) {
-  const person = await api.createPerson({ name: 'Max Mustermann', birth_date: '1985-06-15' });
-  const contract = await api.createContract({
-    policyholder_id: person.id,
-    insurer_name: 'DKV',
-    contract_number: 'KV-1001',
-    type: 'vollversicherung',
-    start_date: `${CURRENT_YEAR - 3}-01-01`,
-  });
-  const insured = await api.createInsured(contract.id, {
-    person_id: person.id,
+  const { person, contract, insured } = await seedMember(api, {
+    name: MUSTERMANN_MAX.name,
+    birthDate: MUSTERMANN_MAX.birth_date,
+    insurer: MUSTERMANN_INSURER,
+    contractNo: 'KV-1001',
+    yearsAgo: 3,
     kvnr: 'A100000001',
-    tariff_name: 'BasisKomfort',
-    monthly_premium: 400,
-    self_retention: 600,
-    bre_structure: breLadder(`${CURRENT_YEAR - 1}-01-01`),
-    included_benefits: fullCover('ambulant', 'stationaer'),
-    start_date: `${CURRENT_YEAR - 3}-01-01`,
+    tariff: 'BasisKomfort',
+    premium: 400,
+    sb: 600,
+    benefits: fullCover('ambulant', 'stationaer'),
+    coverDated: true,
   });
 
   const invoice = await api.createInvoice({
@@ -128,10 +195,8 @@ async function seedBaseline(api: SeedApi) {
     total_amount: 27.03,
     positions: [
       goaePosition({
-        goae_number: '0001',
+        ...MUSTERMANN_BERATUNG,
         description: 'Beratung',
-        base_amount: 4.66,
-        charged_amount: 10.72,
         treatment_date: thisYear('01-15'),
       }),
       {
@@ -146,7 +211,7 @@ async function seedBaseline(api: SeedApi) {
         // Over the §5 GOÄ limit for personal services — nothing reimbursable.
         eligible_amount: null,
         is_valid: false,
-        flag_reason: 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).',
+        flag_reason: STEIGERUNG_FLAG_REASON,
       },
     ],
   });
@@ -170,13 +235,13 @@ async function seedBaseline(api: SeedApi) {
  * to the top of the start page's person list (issue #261).
  */
 async function seedFamilieZweiVertraege(api: SeedApi) {
-  const erika = await api.createPerson({ name: 'Erika Mustermann', birth_date: '1985-03-12' });
-  const lena = await api.createPerson({ name: 'Lena Mustermann', birth_date: '2015-09-04' });
-  const jonas = await api.createPerson({ name: 'Jonas Mustermann', birth_date: '1982-11-30' });
+  const erika = await api.createPerson(MUSTERMANN_ERIKA);
+  const lena = await api.createPerson(MUSTERMANN_LENA);
+  const jonas = await api.createPerson(MUSTERMANN_JONAS);
 
   const familienvertrag = await api.createContract({
     policyholder_id: erika.id,
-    insurer_name: 'DKV',
+    insurer_name: MUSTERMANN_INSURER,
     contract_number: 'KV-2001',
     type: 'vollversicherung',
     start_date: `${CURRENT_YEAR - 4}-01-01`,
@@ -193,16 +258,14 @@ async function seedFamilieZweiVertraege(api: SeedApi) {
     person_id: erika.id,
     kvnr: 'A200000001',
     tariff_name: 'FamilieKomfort',
-    monthly_premium: 452.3,
-    self_retention: 600,
+    ...MUSTERMANN_ERIKA_COVER,
     bre_structure: breLadder(`${CURRENT_YEAR - 1}-01-01`),
     included_benefits: fullCover('ambulant', 'stationaer', 'zahnbehandlung'),
   });
   const insuredLena = await api.createInsured(familienvertrag.id, {
     person_id: lena.id,
     kvnr: 'A200000002',
-    tariff_name: 'KinderSelect',
-    monthly_premium: 168.5,
+    ...MUSTERMANN_LENA_COVER,
     self_retention: 200,
     bre_structure: breLadder(`${CURRENT_YEAR - 1}-01-01`),
     included_benefits: fullCover('ambulant'),
@@ -220,66 +283,42 @@ async function seedFamilieZweiVertraege(api: SeedApi) {
   });
 
   // Erika: nur geprüft → zählt als offene Rechnung.
-  const invoiceErika = await api.createInvoice({
-    insured_person_id: insuredErika.id,
-    invoice_date: thisYear('02-10'),
-    invoice_number: 'R-2001',
-    provider_name: 'Praxis Dr. Müller',
-    provider_type: 'arzt',
-    total_amount: 82.5,
-    positions: [
-      goaePosition({
-        goae_number: '0003',
-        description: 'Eingehende Beratung',
-        base_amount: 35.87,
-        charged_amount: 82.5,
-        treatment_date: thisYear('02-10'),
-      }),
-    ],
+  const invoiceErika = await seedReviewedInvoice(api, insuredErika.id, {
+    date: thisYear('02-10'),
+    number: 'R-2001',
+    provider: 'Praxis Dr. Müller',
+    providerType: 'arzt',
+    ziffer: '0003',
+    description: 'Eingehende Beratung',
+    base: 35.87,
+    charged: 82.5,
   });
-  await api.markReviewed(invoiceErika.id);
 
   // Lena: bezahlt und eingereicht, aber noch nicht erstattet → ausstehende Einreichung.
-  const invoiceLena = await api.createInvoice({
-    insured_person_id: insuredLena.id,
-    invoice_date: thisYear('03-05'),
-    invoice_number: 'R-2002',
-    provider_name: 'Kinderarztpraxis Sonne',
-    provider_type: 'arzt',
-    total_amount: 45.9,
-    positions: [
-      goaePosition({
-        goae_number: '0001',
-        description: 'Beratung',
-        base_amount: 19.96,
-        charged_amount: 45.9,
-        treatment_date: thisYear('03-05'),
-      }),
-    ],
+  const invoiceLena = await seedReviewedInvoice(api, insuredLena.id, {
+    date: thisYear('03-05'),
+    number: 'R-2002',
+    provider: 'Kinderarztpraxis Sonne',
+    providerType: 'arzt',
+    ziffer: '0001',
+    description: 'Beratung',
+    base: 19.96,
+    charged: 45.9,
   });
-  await api.markReviewed(invoiceLena.id);
   await api.markPaid(invoiceLena.id, thisYear('03-12'));
   await api.submit(invoiceLena.id, { submitted_via: 'app', expected_refund: 45.9 });
 
   // Jonas: bezahlt, nicht eingereicht — und weit über der Einreich-Schwelle.
-  const invoiceJonas = await api.createInvoice({
-    insured_person_id: insuredJonas.id,
-    invoice_date: thisYear('04-02'),
-    invoice_number: 'R-2003',
-    provider_name: 'Klinik am Park',
-    provider_type: 'krankenhaus',
-    total_amount: 4000,
-    positions: [
-      goaePosition({
-        goae_number: '0034',
-        description: 'Erörterung und Behandlungsplan',
-        base_amount: 1739.13,
-        charged_amount: 4000,
-        treatment_date: thisYear('04-02'),
-      }),
-    ],
+  const invoiceJonas = await seedReviewedInvoice(api, insuredJonas.id, {
+    date: thisYear('04-02'),
+    number: 'R-2003',
+    provider: 'Klinik am Park',
+    providerType: 'krankenhaus',
+    ziffer: '0034',
+    description: 'Erörterung und Behandlungsplan',
+    base: 1739.13,
+    charged: 4000,
   });
-  await api.markReviewed(invoiceJonas.id);
   await api.markPaid(invoiceJonas.id, thisYear('04-10'));
 
   const today: TodayFacts = {
@@ -313,44 +352,31 @@ async function seedFamilieZweiVertraege(api: SeedApi) {
  * outweigh the extra reimbursement, so self-paying still wins.
  */
 async function seedSbErreicht(api: SeedApi) {
-  const person = await api.createPerson({ name: 'Sofia Reiter', birth_date: '1978-04-22' });
-  const contract = await api.createContract({
-    policyholder_id: person.id,
-    insurer_name: 'Debeka',
-    contract_number: 'KV-3001',
-    type: 'vollversicherung',
-    start_date: `${CURRENT_YEAR - 5}-01-01`,
-  });
   // S = 200 against a 500 €/month premium: the three-tier ladder is worth several
   // hundred Euro, so the threshold sits far above the 300 € seeded below.
-  const insured = await api.createInsured(contract.id, {
-    person_id: person.id,
+  const { person, contract, insured } = await seedMember(api, {
+    name: 'Sofia Reiter',
+    birthDate: '1978-04-22',
+    insurer: 'Debeka',
+    contractNo: 'KV-3001',
+    yearsAgo: 5,
     kvnr: 'A300000001',
-    tariff_name: 'PremiumSchwelle',
-    monthly_premium: 500,
-    self_retention: 200,
-    bre_structure: breLadder(`${CURRENT_YEAR - 1}-01-01`),
-    included_benefits: fullCover('ambulant'),
+    tariff: 'PremiumSchwelle',
+    premium: 500,
+    sb: 200,
+    benefits: fullCover('ambulant'),
   });
 
-  const invoice = await api.createInvoice({
-    insured_person_id: insured.id,
-    invoice_date: thisYear('05-20'),
-    invoice_number: 'R-3001',
-    provider_name: 'Praxis Dr. Hoffmann',
-    provider_type: 'arzt',
-    total_amount: 300,
-    positions: [
-      goaePosition({
-        goae_number: '0007',
-        description: 'Vollständige körperliche Untersuchung',
-        base_amount: 130.43,
-        charged_amount: 300,
-        treatment_date: thisYear('05-20'),
-      }),
-    ],
+  const invoice = await seedReviewedInvoice(api, insured.id, {
+    date: thisYear('05-20'),
+    number: 'R-3001',
+    provider: 'Praxis Dr. Hoffmann',
+    providerType: 'arzt',
+    ziffer: '0007',
+    description: 'Vollständige körperliche Untersuchung',
+    base: 130.43,
+    charged: 300,
   });
-  await api.markReviewed(invoice.id);
 
   const today: TodayFacts = {
     summary: /^1 Aufgabe · 300,00\s€ zu bezahlen$/,
@@ -367,60 +393,39 @@ async function seedSbErreicht(api: SeedApi) {
  * `S + NPV(ΔBRE)`, so the Günstigerprüfung says einreichen.
  */
 async function seedUeberSchwelle(api: SeedApi) {
-  const person = await api.createPerson({ name: 'Tobias Frank', birth_date: '1969-08-08' });
-  const contract = await api.createContract({
-    policyholder_id: person.id,
-    insurer_name: 'Barmenia',
-    contract_number: 'KV-4001',
-    type: 'vollversicherung',
-    start_date: `${CURRENT_YEAR - 6}-01-01`,
-  });
-  const insured = await api.createInsured(contract.id, {
-    person_id: person.id,
+  const { person, contract, insured } = await seedMember(api, {
+    name: 'Tobias Frank',
+    birthDate: '1969-08-08',
+    insurer: 'Barmenia',
+    contractNo: 'KV-4001',
+    yearsAgo: 6,
     kvnr: 'A400000001',
-    tariff_name: 'SchwelleGerissen',
-    monthly_premium: 120,
-    self_retention: 500,
-    bre_structure: breLadder(`${CURRENT_YEAR - 1}-01-01`),
-    included_benefits: fullCover('ambulant', 'stationaer'),
+    tariff: 'SchwelleGerissen',
+    premium: 120,
+    sb: 500,
+    benefits: fullCover('ambulant', 'stationaer'),
   });
 
-  const first = await api.createInvoice({
-    insured_person_id: insured.id,
-    invoice_date: thisYear('02-01'),
-    invoice_number: 'R-4001',
-    provider_name: 'Radiologie Zentrum',
-    provider_type: 'arzt',
-    total_amount: 1800,
-    positions: [
-      goaePosition({
-        goae_number: '5370',
-        description: 'Computertomographie',
-        base_amount: 782.61,
-        charged_amount: 1800,
-        treatment_date: thisYear('02-01'),
-      }),
-    ],
+  const first = await seedReviewedInvoice(api, insured.id, {
+    date: thisYear('02-01'),
+    number: 'R-4001',
+    provider: 'Radiologie Zentrum',
+    providerType: 'arzt',
+    ziffer: '5370',
+    description: 'Computertomographie',
+    base: 782.61,
+    charged: 1800,
   });
-  const second = await api.createInvoice({
-    insured_person_id: insured.id,
-    invoice_date: thisYear('06-11'),
-    invoice_number: 'R-4002',
-    provider_name: 'Klinik Nordlicht',
-    provider_type: 'krankenhaus',
-    total_amount: 3400,
-    positions: [
-      goaePosition({
-        goae_number: '2800',
-        description: 'Operativer Eingriff',
-        base_amount: 1478.26,
-        charged_amount: 3400,
-        treatment_date: thisYear('06-11'),
-      }),
-    ],
+  const second = await seedReviewedInvoice(api, insured.id, {
+    date: thisYear('06-11'),
+    number: 'R-4002',
+    provider: 'Klinik Nordlicht',
+    providerType: 'krankenhaus',
+    ziffer: '2800',
+    description: 'Operativer Eingriff',
+    base: 1478.26,
+    charged: 3400,
   });
-  await api.markReviewed(first.id);
-  await api.markReviewed(second.id);
 
   const today: TodayFacts = {
     summary: /^2 Aufgaben · 5\.200,00\s€ zu bezahlen$/,
@@ -452,24 +457,20 @@ async function seedUeberSchwelle(api: SeedApi) {
  * "Staffel gerissen" Ampel — the realised reimbursement exceeds the Selbstbehalt.
  */
 async function seedStaffelZweiLeistungsjahre(api: SeedApi) {
-  const person = await api.createPerson({ name: 'Miriam Kraus', birth_date: '1974-02-19' });
-  const contract = await api.createContract({
-    policyholder_id: person.id,
-    insurer_name: 'Signal Iduna',
-    contract_number: 'KV-5001',
-    type: 'vollversicherung',
-    start_date: `${CURRENT_YEAR - 8}-01-01`,
-  });
-  const insured = await api.createInsured(contract.id, {
-    person_id: person.id,
+  const { person, contract, insured } = await seedMember(api, {
+    name: 'Miriam Kraus',
+    birthDate: '1974-02-19',
+    insurer: 'Signal Iduna',
+    contractNo: 'KV-5001',
+    yearsAgo: 8,
     kvnr: 'A500000001',
-    tariff_name: 'ZahnStaffel',
-    monthly_premium: 380,
-    self_retention: 400,
-    bre_structure: breLadder(`${CURRENT_YEAR - 2}-01-01`),
-    included_benefits: {
+    tariff: 'ZahnStaffel',
+    premium: 380,
+    sb: 400,
+    streakStart: `${CURRENT_YEAR - 2}-01-01`,
+    benefits: {
       benefits: [
-        { category: 'ambulant', tiers: [{ up_to: null, pct: 100 }] },
+        ...fullCover('ambulant').benefits,
         // Schwellen-Staffel: 80 % bis 500 €, darüber 50 %.
         {
           category: 'zahnersatz',

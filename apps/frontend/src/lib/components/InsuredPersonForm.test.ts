@@ -3,6 +3,7 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { breLadder } from '@selbstbehalt/shared/testing';
 import type { InsuredPerson, Person } from '@selbstbehalt/shared';
 
 const { toast } = vi.hoisted(() => ({ toast: vi.fn() }));
@@ -37,11 +38,7 @@ const INSURED: InsuredPerson = {
   tariff_name: 'NK4',
   monthly_premium: 480,
   self_retention: 600,
-  bre_structure: {
-    type: 'staffel',
-    levels: [{ claim_free_years: 1, bre_years: 1, pct_of_premium: 100 }],
-    current_streak_start: '2024-01-01',
-  },
+  bre_structure: breLadder('2024-01-01', 1),
   included_benefits: null,
   start_date: '2020-01-01',
   end_date: null,

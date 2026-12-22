@@ -6,43 +6,16 @@
 // lifecycle tracks (review / payment / submission) derived from the event log.
 
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
-import { createApp } from '../app.js';
-import { loadConfig } from '../config.js';
-import { createDb, type DbHandle } from '../db/client.js';
-import { runMigrations } from '../db/migrate.js';
-import { contracts, insuredPersons, invoicePositions, persons, submissions } from '../db/schema.js';
+import { insuredPersons, invoicePositions, submissions } from '../db/schema.js';
+import { seedInsured, useTestApp } from '../test/setup.js';
 
-let handle: DbHandle;
-let app: ReturnType<typeof createApp>;
+const ctx = useTestApp();
 let insuredPersonId: string;
 
 beforeEach(() => {
-  handle = createDb(':memory:');
-  runMigrations(handle);
-  app = createApp({ db: handle.db, config: loadConfig({}) });
-  const db = handle.db;
-  const personId = db.insert(persons).values({ name: 'Erika' }).returning().get().id;
-  const contractId = db
-    .insert(contracts)
-    .values({
-      policyholder_id: personId,
-      insurer_name: 'DKV',
-      type: 'vollversicherung',
-      start_date: '2024-01-01',
-    })
-    .returning()
-    .get().id;
-  insuredPersonId = db
-    .insert(insuredPersons)
-    .values({ contract_id: contractId, person_id: personId, monthly_premium: 452.3 })
-    .returning()
-    .get().id;
-});
-
-afterEach(() => {
-  if (handle.sqlite.open) handle.sqlite.close();
+  ({ insuredPersonId } = seedInsured(ctx.db, { insured: { monthly_premium: 452.3 } }));
 });
 
 const baseInvoice = () => ({
@@ -52,26 +25,18 @@ const baseInvoice = () => ({
   total_amount: 85.0,
 });
 
-function json(method: string, path: string, body?: unknown) {
-  return app.request(path, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-}
-
 async function createInvoice(body: unknown = baseInvoice()) {
-  const res = await json('POST', '/api/invoices', body);
+  const res = await ctx.json('POST', '/api/invoices', body);
   return { res, body: await res.json() };
 }
 
 const clarify = (id: string, status: string, extra: object = {}) =>
-  json('POST', `/api/invoices/${id}/clarification`, { status, ...extra });
+  ctx.json('POST', `/api/invoices/${id}/clarification`, { status, ...extra });
 const review = (id: string, status = 'geprüft', extra: object = {}) =>
-  json('POST', `/api/invoices/${id}/review`, { status, ...extra });
+  ctx.json('POST', `/api/invoices/${id}/review`, { status, ...extra });
 const pay = (id: string, extra: object = {}) =>
-  json('POST', `/api/invoices/${id}/payment`, { status: 'bezahlt', ...extra });
-const getDetail = async (id: string) => (await app.request(`/api/invoices/${id}`)).json();
+  ctx.json('POST', `/api/invoices/${id}/payment`, { status: 'bezahlt', ...extra });
+const getDetail = async (id: string) => (await ctx.app.request(`/api/invoices/${id}`)).json();
 
 describe('self_paid_amount and the Selbstbehalt', () => {
   /** Runs one single-position invoice through to `erstattet`. */
@@ -90,15 +55,15 @@ describe('self_paid_amount and the Selbstbehalt', () => {
       ],
     });
     await review(body.id);
-    await json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'app' });
-    const res = await json('PUT', `/api/invoices/${body.id}/refund`, {
+    await ctx.json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'app' });
+    const res = await ctx.json('PUT', `/api/invoices/${body.id}/refund`, {
       positions: [{ id: body.positions[0].id, refund_amount: recognised }],
       refund_date: refundDate,
     });
     return res.json();
   }
   const setSelbstbehalt = (selfRetention: number) =>
-    handle.db.update(insuredPersons).set({ self_retention: selfRetention }).run();
+    ctx.db.update(insuredPersons).set({ self_retention: selfRetention }).run();
 
   it('counts an amount credited against the Selbstbehalt as self-borne', async () => {
     setSelbstbehalt(600);
@@ -118,7 +83,7 @@ describe('self_paid_amount and the Selbstbehalt', () => {
     // Its 80 € now came first, so only 20 € are left to deduct from the later one.
     expect((await getDetail(settledLast.id)).self_paid_amount).toBe(20);
 
-    const list = await (await app.request('/api/invoices')).json();
+    const list = await (await ctx.app.request('/api/invoices')).json();
     expect(
       Object.fromEntries(
         list.map((i: { id: string; self_paid_amount: number }) => [i.id, i.self_paid_amount]),
@@ -131,7 +96,7 @@ describe('self_paid_amount and the Selbstbehalt', () => {
     const first = await settle(80, 80, '2026-07-01');
     const second = await settle(200, 200, '2026-09-01');
 
-    await json('POST', `/api/invoices/${first.id}/submission/revert`, {});
+    await ctx.json('POST', `/api/invoices/${first.id}/submission/revert`, {});
     expect((await getDetail(second.id)).self_paid_amount).toBe(100);
 
     setSelbstbehalt(0);
@@ -176,7 +141,7 @@ describe('POST /api/invoices', () => {
   });
 
   it('rejects a client-set status field (lifecycle is server-derived)', async () => {
-    const res = await json('POST', '/api/invoices', { ...baseInvoice(), status: 'geprüft' });
+    const res = await ctx.json('POST', '/api/invoices', { ...baseInvoice(), status: 'geprüft' });
     expect(res.status).toBe(400);
   });
 
@@ -184,7 +149,7 @@ describe('POST /api/invoices', () => {
     const withDue = await createInvoice({ ...baseInvoice(), payment_due_date: '2026-06-15' });
     expect(withDue.body.payment_due_date).toBe('2026-06-15');
     expect((await getDetail(withDue.body.id)).payment_due_date).toBe('2026-06-15');
-    const [listed] = await (await app.request('/api/invoices')).json();
+    const [listed] = await (await ctx.app.request('/api/invoices')).json();
     expect(listed.payment_due_date).toBe('2026-06-15');
 
     const without = await createInvoice();
@@ -193,13 +158,15 @@ describe('POST /api/invoices', () => {
 
   it('updates the Zahlungsziel on PUT', async () => {
     const { body } = await createInvoice({ ...baseInvoice(), payment_due_date: '2026-06-15' });
-    const res = await json('PUT', `/api/invoices/${body.id}`, { payment_due_date: '2026-07-01' });
+    const res = await ctx.json('PUT', `/api/invoices/${body.id}`, {
+      payment_due_date: '2026-07-01',
+    });
     expect(res.status).toBe(200);
     expect((await res.json()).payment_due_date).toBe('2026-07-01');
   });
 
   it('rejects an Arznei-/Hilfsmittel position whose Gesamtbetrag ≠ Anzahl × Basis with 400', async () => {
-    const res = await json('POST', '/api/invoices', {
+    const res = await ctx.json('POST', '/api/invoices', {
       ...baseInvoice(),
       positions: [
         {
@@ -214,7 +181,7 @@ describe('POST /api/invoices', () => {
       ],
     });
     expect(res.status).toBe(400);
-    expect(handle.db.select().from(invoicePositions).all()).toHaveLength(0);
+    expect(ctx.db.select().from(invoicePositions).all()).toHaveLength(0);
   });
 
   it('records a Sanitätshaus invoice whose positions are all non-reimbursable', async () => {
@@ -251,7 +218,7 @@ describe('POST /api/invoices', () => {
   });
 
   it('rolls back the invoice when a position is invalid (atomicity)', async () => {
-    const res = await json('POST', '/api/invoices', {
+    const res = await ctx.json('POST', '/api/invoices', {
       ...baseInvoice(),
       positions: [
         {
@@ -264,11 +231,11 @@ describe('POST /api/invoices', () => {
       ],
     });
     expect(res.status).toBe(400);
-    expect(handle.db.select().from(invoicePositions).all()).toHaveLength(0);
+    expect(ctx.db.select().from(invoicePositions).all()).toHaveLength(0);
   });
 
   it('rejects an invoice for an unknown insured person with 400', async () => {
-    const res = await json('POST', '/api/invoices', {
+    const res = await ctx.json('POST', '/api/invoices', {
       ...baseInvoice(),
       insured_person_id: crypto.randomUUID(),
     });
@@ -286,22 +253,22 @@ describe('GET /api/invoices', () => {
     await createInvoice({ ...baseInvoice(), invoice_date: '2026-08-20', provider_name: 'Dr. B' });
 
     const byPeriod = await (
-      await app.request('/api/invoices?from=2026-06-01&to=2026-12-31')
+      await ctx.app.request('/api/invoices?from=2026-06-01&to=2026-12-31')
     ).json();
     expect(byPeriod).toHaveLength(1);
     expect(byPeriod[0].provider_name).toBe('Dr. B');
 
-    const bySearch = await (await app.request('/api/invoices?q=Zahn')).json();
+    const bySearch = await (await ctx.app.request('/api/invoices?q=Zahn')).json();
     expect(bySearch).toHaveLength(1);
 
     const byInsured = await (
-      await app.request(`/api/invoices?insured_person_id=${insuredPersonId}`)
+      await ctx.app.request(`/api/invoices?insured_person_id=${insuredPersonId}`)
     ).json();
     expect(byInsured).toHaveLength(2);
 
-    const bySubmission = await (await app.request('/api/invoices?submission=erstattet')).json();
+    const bySubmission = await (await ctx.app.request('/api/invoices?submission=erstattet')).json();
     expect(bySubmission).toHaveLength(0);
-    const byPayment = await (await app.request('/api/invoices?payment=offen')).json();
+    const byPayment = await (await ctx.app.request('/api/invoices?payment=offen')).json();
     expect(byPayment).toHaveLength(2);
   });
 
@@ -311,7 +278,7 @@ describe('GET /api/invoices', () => {
     await review(a.id);
     await pay(a.id);
 
-    const paid = await (await app.request('/api/invoices?payment=bezahlt')).json();
+    const paid = await (await ctx.app.request('/api/invoices?payment=bezahlt')).json();
     expect(paid).toHaveLength(1);
     expect(paid[0].provider_name).toBe('Paid Dr.');
     expect(paid[0].status.payment).toBe('bezahlt');
@@ -332,11 +299,11 @@ describe('GET /api/invoices', () => {
     });
     await createInvoice({ ...baseInvoice(), provider_name: 'Dr. Null' });
 
-    const plain = await (await app.request('/api/invoices')).json();
+    const plain = await (await ctx.app.request('/api/invoices')).json();
     expect(plain).toHaveLength(2);
     expect(plain.every((inv: { positions?: unknown }) => inv.positions === undefined)).toBe(true);
 
-    const withPositions = await (await app.request('/api/invoices?include=positions')).json();
+    const withPositions = await (await ctx.app.request('/api/invoices?include=positions')).json();
     expect(withPositions).toHaveLength(2);
     const byProvider = Object.fromEntries(
       withPositions.map((inv: { provider_name: string; positions: unknown[] }) => [
@@ -355,13 +322,15 @@ describe('GET /api/invoices', () => {
     await createInvoice({ ...baseInvoice(), provider_name: 'Dr. Treffer' });
     await createInvoice({ ...baseInvoice(), provider_name: 'Dr. Daneben' });
 
-    const filtered = await (await app.request('/api/invoices?q=Treffer&include=positions')).json();
+    const filtered = await (
+      await ctx.app.request('/api/invoices?q=Treffer&include=positions')
+    ).json();
     expect(filtered).toHaveLength(1);
     expect(filtered[0]).toMatchObject({ provider_name: 'Dr. Treffer', positions: [] });
   });
 
   it('rejects an unknown include value with 400', async () => {
-    const res = await app.request('/api/invoices?include=alles');
+    const res = await ctx.app.request('/api/invoices?include=alles');
     expect(res.status).toBe(400);
   });
 
@@ -369,7 +338,9 @@ describe('GET /api/invoices', () => {
     await createInvoice({ ...baseInvoice(), provider_name: 'Dr. 50% Rabatt' });
     await createInvoice({ ...baseInvoice(), provider_name: 'Dr. ohne Sonderzeichen' });
 
-    const wildcard = await (await app.request(`/api/invoices?q=${encodeURIComponent('%')}`)).json();
+    const wildcard = await (
+      await ctx.app.request(`/api/invoices?q=${encodeURIComponent('%')}`)
+    ).json();
     expect(wildcard).toHaveLength(1);
     expect(wildcard[0].provider_name).toBe('Dr. 50% Rabatt');
   });
@@ -389,7 +360,7 @@ describe('GET /api/invoices/:id', () => {
         },
       ],
     });
-    const res = await app.request(`/api/invoices/${body.id}`);
+    const res = await ctx.app.request(`/api/invoices/${body.id}`);
     expect(res.status).toBe(200);
     const detail = await res.json();
     expect(detail.positions).toHaveLength(1);
@@ -397,7 +368,7 @@ describe('GET /api/invoices/:id', () => {
   });
 
   it('returns 404 for an unknown invoice', async () => {
-    const res = await app.request(`/api/invoices/${crypto.randomUUID()}`);
+    const res = await ctx.app.request(`/api/invoices/${crypto.randomUUID()}`);
     expect(res.status).toBe(404);
   });
 });
@@ -417,7 +388,7 @@ describe('PUT /api/invoices/:id', () => {
       ],
     });
     await review(body.id); // geprüft alone does not lock editing
-    const res = await json('PUT', `/api/invoices/${body.id}`, { notes: 'ok' });
+    const res = await ctx.json('PUT', `/api/invoices/${body.id}`, { notes: 'ok' });
     const updated = await res.json();
     expect(res.status).toBe(200);
     expect(updated.notes).toBe('ok');
@@ -428,15 +399,15 @@ describe('PUT /api/invoices/:id', () => {
     const { body } = await createInvoice();
     await review(body.id);
     await pay(body.id);
-    const res = await json('PUT', `/api/invoices/${body.id}`, { notes: 'zu spät' });
+    const res = await ctx.json('PUT', `/api/invoices/${body.id}`, { notes: 'zu spät' });
     expect(res.status).toBe(422);
   });
 
   it('locks editing once the invoice is submitted (422)', async () => {
     const { body } = await createInvoice();
     await review(body.id);
-    await json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
-    const res = await json('PUT', `/api/invoices/${body.id}`, { notes: 'zu spät' });
+    await ctx.json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
+    const res = await ctx.json('PUT', `/api/invoices/${body.id}`, { notes: 'zu spät' });
     expect(res.status).toBe(422);
   });
 });
@@ -455,9 +426,9 @@ describe('DELETE /api/invoices/:id', () => {
         },
       ],
     });
-    const res = await json('DELETE', `/api/invoices/${body.id}`);
+    const res = await ctx.json('DELETE', `/api/invoices/${body.id}`);
     expect(res.status).toBe(204);
-    expect(handle.db.select().from(invoicePositions).all()).toHaveLength(0);
+    expect(ctx.db.select().from(invoicePositions).all()).toHaveLength(0);
   });
 });
 
@@ -543,10 +514,10 @@ describe('POST /api/invoices/:id/clarification', () => {
     const { body } = await createInvoice();
     await review(body.id);
     await clarify(body.id, 'in_klärung');
-    const edit = await json('PUT', `/api/invoices/${body.id}`, { provider_name: 'Dr. Neu' });
+    const edit = await ctx.json('PUT', `/api/invoices/${body.id}`, { provider_name: 'Dr. Neu' });
     expect(edit.status).toBe(200);
     expect((await pay(body.id)).status).toBe(200);
-    const { status } = await (await app.request(`/api/invoices/${body.id}`)).json();
+    const { status } = await (await ctx.app.request(`/api/invoices/${body.id}`)).json();
     expect(status).toMatchObject({ clarification: 'in_klärung', payment: 'bezahlt' });
   });
 
@@ -556,10 +527,10 @@ describe('POST /api/invoices/:id/clarification', () => {
     await clarify(asked.id, 'in_klärung');
 
     const list = await (
-      await app.request(`/api/invoices?clarification=${encodeURIComponent('in_klärung')}`)
+      await ctx.app.request(`/api/invoices?clarification=${encodeURIComponent('in_klärung')}`)
     ).json();
     expect(list).toHaveLength(1);
-    const detail = await (await app.request(`/api/invoices/${asked.id}`)).json();
+    const detail = await (await ctx.app.request(`/api/invoices/${asked.id}`)).json();
     expect(list[0].status).toEqual(detail.status);
   });
 });
@@ -571,7 +542,7 @@ describe('GET /api/invoices/:id/events', () => {
     await pay(body.id, { paid_on: '2099-01-01' });
     await clarify(body.id, 'in_klärung');
 
-    const events = await (await app.request(`/api/invoices/${body.id}/events`)).json();
+    const events = await (await ctx.app.request(`/api/invoices/${body.id}/events`)).json();
     expect(events.map((e: { status: string }) => e.status)).toEqual([
       'in_klärung',
       'bezahlt',
@@ -609,7 +580,7 @@ describe('POST /api/invoices/:id/payment', () => {
     const { body } = await createInvoice();
     await review(body.id);
     await pay(body.id, { paid_on: '2026-07-15' });
-    const res = await json('POST', `/api/invoices/${body.id}/payment`, { status: 'offen' });
+    const res = await ctx.json('POST', `/api/invoices/${body.id}/payment`, { status: 'offen' });
     expect(res.status).toBe(200);
     const updated = await res.json();
     expect(updated.status.payment).toBe('offen');
@@ -621,12 +592,12 @@ describe('append order of the status log', () => {
   it('lets a later revert win over a future-dated Zahlungsdatum', async () => {
     // The view orders by rowid, not changed_at (ADR-0008).
     const { body } = await createInvoice(baseInvoice());
-    await json('POST', `/api/invoices/${body.id}/review`, { status: 'geprüft' });
-    await json('POST', `/api/invoices/${body.id}/payment`, {
+    await ctx.json('POST', `/api/invoices/${body.id}/review`, { status: 'geprüft' });
+    await ctx.json('POST', `/api/invoices/${body.id}/payment`, {
       status: 'bezahlt',
       paid_on: '2099-12-31',
     });
-    const res = await json('POST', `/api/invoices/${body.id}/payment`, { status: 'offen' });
+    const res = await ctx.json('POST', `/api/invoices/${body.id}/payment`, { status: 'offen' });
     expect((await res.json()).status).toMatchObject({ payment: 'offen', paid_on: null });
   });
 });
@@ -635,7 +606,7 @@ describe('POST /api/invoices/:id/submit', () => {
   it('submits a reviewed invoice without requiring payment first (parallel tracks)', async () => {
     const { body } = await createInvoice();
     await review(body.id);
-    const res = await json('POST', `/api/invoices/${body.id}/submit`, {
+    const res = await ctx.json('POST', `/api/invoices/${body.id}/submit`, {
       submitted_via: 'email',
       expected_refund: 62.5,
     });
@@ -652,20 +623,24 @@ describe('POST /api/invoices/:id/submit', () => {
 
   it('rejects submitting an unreviewed invoice with 409', async () => {
     const { body } = await createInvoice();
-    const res = await json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
+    const res = await ctx.json('POST', `/api/invoices/${body.id}/submit`, {
+      submitted_via: 'email',
+    });
     expect(res.status).toBe(409);
   });
 
   it('rejects submitting an already-submitted invoice with 409', async () => {
     const { body } = await createInvoice();
     await review(body.id);
-    await json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
-    const res = await json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'post' });
+    await ctx.json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
+    const res = await ctx.json('POST', `/api/invoices/${body.id}/submit`, {
+      submitted_via: 'post',
+    });
     expect(res.status).toBe(409);
   });
 
   it('returns 404 when submitting an unknown invoice', async () => {
-    const res = await json('POST', `/api/invoices/${crypto.randomUUID()}/submit`, {});
+    const res = await ctx.json('POST', `/api/invoices/${crypto.randomUUID()}/submit`, {});
     expect(res.status).toBe(404);
   });
 
@@ -678,19 +653,15 @@ describe('POST /api/invoices/:id/submit', () => {
     await review(body.id);
 
     const [first, second] = await Promise.all([
-      json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' }),
-      json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'post' }),
+      ctx.json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' }),
+      ctx.json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'post' }),
     ]);
     expect([first.status, second.status].sort()).toEqual([201, 409]);
 
-    const rows = handle.db
-      .select()
-      .from(submissions)
-      .where(eq(submissions.invoice_id, body.id))
-      .all();
+    const rows = ctx.db.select().from(submissions).where(eq(submissions.invoice_id, body.id)).all();
     expect(rows).toHaveLength(1);
 
-    const events = await (await app.request(`/api/invoices/${body.id}/events`)).json();
+    const events = await (await ctx.app.request(`/api/invoices/${body.id}/events`)).json();
     expect(
       events.filter((e: { track: string; status: string }) => e.status === 'eingereicht'),
     ).toHaveLength(1);
@@ -712,13 +683,13 @@ describe('PUT /api/invoices/:id/refund', () => {
       ],
     });
     await review(body.id);
-    await json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
+    await ctx.json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
     return { invoice_id: body.id as string, positionId: body.positions[0].id as string };
   }
 
   it('records a refund and moves the submission track to erstattet', async () => {
     const { invoice_id: invoiceId, positionId } = await submittedWithPosition();
-    const res = await json('PUT', `/api/invoices/${invoiceId}/refund`, {
+    const res = await ctx.json('PUT', `/api/invoices/${invoiceId}/refund`, {
       positions: [{ id: positionId, refund_amount: 62.5 }],
       refund_date: '2026-07-01',
     });
@@ -730,7 +701,7 @@ describe('PUT /api/invoices/:id/refund', () => {
 
   it('records a zero refund (Ablehnung) and moves the submission track to erstattet', async () => {
     const { invoice_id: invoiceId, positionId } = await submittedWithPosition();
-    await json('PUT', `/api/invoices/${invoiceId}/refund`, {
+    await ctx.json('PUT', `/api/invoices/${invoiceId}/refund`, {
       positions: [{ id: positionId, refund_amount: 0 }],
       note: 'Leistung nicht im Tarif',
     });
@@ -740,18 +711,18 @@ describe('PUT /api/invoices/:id/refund', () => {
 
   it('rejects refunding an invoice that was never submitted with 409', async () => {
     const { body } = await createInvoice();
-    const res = await json('PUT', `/api/invoices/${body.id}/refund`, { positions: [] });
+    const res = await ctx.json('PUT', `/api/invoices/${body.id}/refund`, { positions: [] });
     expect(res.status).toBe(409);
   });
 
   it('corrects an already-recorded refund in place without a new status event', async () => {
     const { invoice_id: invoiceId, positionId } = await submittedWithPosition();
-    await json('PUT', `/api/invoices/${invoiceId}/refund`, {
+    await ctx.json('PUT', `/api/invoices/${invoiceId}/refund`, {
       positions: [{ id: positionId, refund_amount: 62.5 }],
       refund_date: '2026-07-01',
     });
 
-    const res = await json('PUT', `/api/invoices/${invoiceId}/refund`, {
+    const res = await ctx.json('PUT', `/api/invoices/${invoiceId}/refund`, {
       positions: [{ id: positionId, refund_amount: 55 }],
       refund_date: '2026-07-05',
     });
@@ -760,7 +731,7 @@ describe('PUT /api/invoices/:id/refund', () => {
     expect(detail.status.submission).toBe('erstattet');
     expect(detail.positions[0].refund_amount).toBe(55);
 
-    const events = await (await app.request(`/api/invoices/${invoiceId}/events`)).json();
+    const events = await (await ctx.app.request(`/api/invoices/${invoiceId}/events`)).json();
     expect(events.filter((e: { status: string }) => e.status === 'erstattet')).toHaveLength(1);
   });
 });
@@ -769,7 +740,7 @@ describe('GET/PUT /api/invoices/:id/submission', () => {
   async function submittedInvoice() {
     const { body } = await createInvoice();
     await review(body.id);
-    await json('POST', `/api/invoices/${body.id}/submit`, {
+    await ctx.json('POST', `/api/invoices/${body.id}/submit`, {
       submitted_via: 'email',
       expected_refund: 62.5,
     });
@@ -778,7 +749,7 @@ describe('GET/PUT /api/invoices/:id/submission', () => {
 
   it('returns the current submission', async () => {
     const invoiceId = await submittedInvoice();
-    const res = await app.request(`/api/invoices/${invoiceId}/submission`);
+    const res = await ctx.app.request(`/api/invoices/${invoiceId}/submission`);
     expect(res.status).toBe(200);
     const submission = await res.json();
     expect(submission.submitted_via).toBe('email');
@@ -787,13 +758,13 @@ describe('GET/PUT /api/invoices/:id/submission', () => {
 
   it('returns 404 when the invoice was never submitted', async () => {
     const { body } = await createInvoice();
-    const res = await app.request(`/api/invoices/${body.id}/submission`);
+    const res = await ctx.app.request(`/api/invoices/${body.id}/submission`);
     expect(res.status).toBe(404);
   });
 
   it('corrects the submission in place while staying eingereicht', async () => {
     const invoiceId = await submittedInvoice();
-    const res = await json('PUT', `/api/invoices/${invoiceId}/submission`, {
+    const res = await ctx.json('PUT', `/api/invoices/${invoiceId}/submission`, {
       submitted_via: 'post',
       expected_refund: 70,
     });
@@ -809,7 +780,9 @@ describe('GET/PUT /api/invoices/:id/submission', () => {
   it('rejects editing the submission of a non-eingereicht invoice with 409', async () => {
     const { body } = await createInvoice();
     await review(body.id);
-    const res = await json('PUT', `/api/invoices/${body.id}/submission`, { submitted_via: 'post' });
+    const res = await ctx.json('PUT', `/api/invoices/${body.id}/submission`, {
+      submitted_via: 'post',
+    });
     expect(res.status).toBe(409);
   });
 });
@@ -818,18 +791,18 @@ describe('POST /api/invoices/:id/submission/revert', () => {
   it('reverts eingereicht back to nicht_eingereicht and deletes the submission', async () => {
     const { body } = await createInvoice();
     await review(body.id);
-    await json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
+    await ctx.json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
 
-    const res = await json('POST', `/api/invoices/${body.id}/submission/revert`, {});
+    const res = await ctx.json('POST', `/api/invoices/${body.id}/submission/revert`, {});
     expect(res.status).toBe(200);
     const detail = await res.json();
     expect(detail.status.submission).toBe('nicht_eingereicht');
 
-    const submissionRes = await app.request(`/api/invoices/${body.id}/submission`);
+    const submissionRes = await ctx.app.request(`/api/invoices/${body.id}/submission`);
     expect(submissionRes.status).toBe(404);
 
     // It can be submitted again.
-    const resubmit = await json('POST', `/api/invoices/${body.id}/submit`, {
+    const resubmit = await ctx.json('POST', `/api/invoices/${body.id}/submit`, {
       submitted_via: 'post',
     });
     expect(resubmit.status).toBe(201);
@@ -849,32 +822,32 @@ describe('POST /api/invoices/:id/submission/revert', () => {
       ],
     });
     await review(body.id);
-    await json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
-    await json('PUT', `/api/invoices/${body.id}/refund`, {
+    await ctx.json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
+    await ctx.json('PUT', `/api/invoices/${body.id}/refund`, {
       positions: [{ id: body.positions[0].id, refund_amount: 10.72 }],
       refund_date: '2026-07-01',
     });
 
-    const res = await json('POST', `/api/invoices/${body.id}/submission/revert`, {});
+    const res = await ctx.json('POST', `/api/invoices/${body.id}/submission/revert`, {});
     expect(res.status).toBe(200);
     const detail = await res.json();
     expect(detail.status.submission).toBe('eingereicht');
     expect(detail.positions[0].refund_amount).toBeNull();
     expect(detail.self_paid_amount).toBe(10.72);
 
-    const submission = await (await app.request(`/api/invoices/${body.id}/submission`)).json();
+    const submission = await (await ctx.app.request(`/api/invoices/${body.id}/submission`)).json();
     expect(submission.refund_date).toBeNull();
   });
 
   it('logs the revert as a submission status event', async () => {
     const { body } = await createInvoice();
     await review(body.id);
-    await json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
-    await json('POST', `/api/invoices/${body.id}/submission/revert`, {
+    await ctx.json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
+    await ctx.json('POST', `/api/invoices/${body.id}/submission/revert`, {
       note: 'Falsch eingereicht',
     });
 
-    const events = await (await app.request(`/api/invoices/${body.id}/events`)).json();
+    const events = await (await ctx.app.request(`/api/invoices/${body.id}/events`)).json();
     expect(events[0].track).toBe('submission');
     expect(events[0].status).toBe('nicht_eingereicht');
     expect(events[0].note).toBe('Falsch eingereicht');
@@ -882,12 +855,16 @@ describe('POST /api/invoices/:id/submission/revert', () => {
 
   it('rejects reverting a never-submitted invoice with 409', async () => {
     const { body } = await createInvoice();
-    const res = await json('POST', `/api/invoices/${body.id}/submission/revert`, {});
+    const res = await ctx.json('POST', `/api/invoices/${body.id}/submission/revert`, {});
     expect(res.status).toBe(409);
   });
 
   it('returns 404 when reverting an unknown invoice', async () => {
-    const res = await json('POST', `/api/invoices/${crypto.randomUUID()}/submission/revert`, {});
+    const res = await ctx.json(
+      'POST',
+      `/api/invoices/${crypto.randomUUID()}/submission/revert`,
+      {},
+    );
     expect(res.status).toBe(404);
   });
 });

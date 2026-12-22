@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BREStructure } from '@selbstbehalt/shared';
 import { describe, expect, it } from 'vitest';
+import { breLadder, fixedLadder } from '@selbstbehalt/shared/testing';
 
 import {
   aggregateByYear,
@@ -36,22 +37,6 @@ function st(
 }
 
 /**
- * Three-tier ladder: 1/2/3 claim-free years → 1/2/3 months' premium at 100%.
- * With monthlyPremium=100: B(1)=100, B(2)=200, B(3)=300.
- */
-function ladder(currentStreakStart: string | null): BREStructure {
-  return {
-    type: 'staffel',
-    levels: [
-      { claim_free_years: 1, bre_years: 1, pct_of_premium: 100 },
-      { claim_free_years: 2, bre_years: 2, pct_of_premium: 100 },
-      { claim_free_years: 3, bre_years: 3, pct_of_premium: 100 },
-    ],
-    current_streak_start: currentStreakStart,
-  };
-}
-
-/**
  * Baseline GCP_YearInput; spread and override per test. Defaults to `selbstbehalt: 0`
  * so the bare fixture already crosses the deductible and the NPV/ladder is computed
  * — tests that need the under-deductible case set `selbstbehalt` explicitly.
@@ -62,7 +47,7 @@ function input(overrides: Partial<GCP_YearInput> = {}): GCP_YearInput {
     erstattungsBetrag: 250,
     alreadyReimbursed: 0,
     selbstbehalt: 0,
-    breStructure: ladder('2023-06-01'), // ~0 complete years at 2024-05-01
+    breStructure: breLadder('2023-06-01'), // ~0 complete years at 2024-05-01
     monthlyPremium: 100,
     asOf: '2024-05-01',
     ...overrides,
@@ -330,7 +315,7 @@ describe('calculateGCP — Sofort-Term NPV (j=0)', () => {
     // s=2 (streak since 2022-04-01, asOf 2024-05-01 → 2 complete years)
     // B(min(3,3)) = B(3) = 3 × 100€ = 300€
     const result = calculateGCP(
-      input({ breStructure: ladder('2022-04-01'), monthlyPremium: 100, asOf: '2024-05-01' }),
+      input({ breStructure: breLadder('2022-04-01'), monthlyPremium: 100, asOf: '2024-05-01' }),
     );
     expect(result.breakdown.currentStreakYears).toBe(2);
     expect(result.breakdown.ladderTerms[0]?.gross).toBe(300);
@@ -339,7 +324,7 @@ describe('calculateGCP — Sofort-Term NPV (j=0)', () => {
   it('caps gross at nMax when streak already at top', () => {
     // s=5 (way beyond nMax=3); B(min(6,3)) = B(3) = 300€
     const result = calculateGCP(
-      input({ breStructure: ladder('2018-01-01'), monthlyPremium: 100, asOf: '2024-05-01' }),
+      input({ breStructure: breLadder('2018-01-01'), monthlyPremium: 100, asOf: '2024-05-01' }),
     );
     expect(result.breakdown.currentStreakYears).toBeGreaterThanOrEqual(3);
     expect(result.breakdown.ladderTerms[0]?.gross).toBe(300);
@@ -486,11 +471,7 @@ describe('calculateGCP — recommendation thresholds', () => {
     // Use a single-level ladder (nMax=1) so the NPV has exactly one term (j=0).
     // discountRate=0, s=0 → NPV = B(1)-B(0) = 100. erstattungsBetrag=100, selbstbehalt=0
     // → refundAfterDeductible=100, netBenefit = 100-100 = 0.
-    const singleLevel: BREStructure = {
-      type: 'staffel',
-      levels: [{ claim_free_years: 1, bre_years: 1, pct_of_premium: 100 }],
-      current_streak_start: '2023-06-01',
-    };
+    const singleLevel = breLadder('2023-06-01', 1);
     const result = calculateGCP({
       year: 2024,
       erstattungsBetrag: 100,
@@ -507,11 +488,7 @@ describe('calculateGCP — recommendation thresholds', () => {
   });
 
   it('tips to einreichen one cent above the tie', () => {
-    const singleLevel: BREStructure = {
-      type: 'staffel',
-      levels: [{ claim_free_years: 1, bre_years: 1, pct_of_premium: 100 }],
-      current_streak_start: '2023-06-01',
-    };
+    const singleLevel = breLadder('2023-06-01', 1);
     const result = calculateGCP({
       year: 2024,
       erstattungsBetrag: 100.01,
@@ -527,11 +504,7 @@ describe('calculateGCP — recommendation thresholds', () => {
   });
 
   it('tips to selbst_zahlen one cent below the tie', () => {
-    const singleLevel: BREStructure = {
-      type: 'staffel',
-      levels: [{ claim_free_years: 1, bre_years: 1, pct_of_premium: 100 }],
-      current_streak_start: '2023-06-01',
-    };
+    const singleLevel = breLadder('2023-06-01', 1);
     const result = calculateGCP({
       year: 2024,
       erstattungsBetrag: 99.99,
@@ -551,7 +524,7 @@ describe('calculateGCP — recommendation thresholds', () => {
         erstattungsBetrag: 2000,
         selbstbehalt: 0,
         monthlyPremium: 50,
-        breStructure: ladder('2024-01-01'),
+        breStructure: breLadder('2024-01-01'),
         asOf: '2024-04-01',
       }),
     );
@@ -577,7 +550,9 @@ describe('calculateGCP — breakdown fields', () => {
 
   it('reports currentStreakYears correctly', () => {
     // streak started 2022-04-01, asOf 2024-05-01 → 2 complete years
-    const result = calculateGCP(input({ breStructure: ladder('2022-04-01'), asOf: '2024-05-01' }));
+    const result = calculateGCP(
+      input({ breStructure: breLadder('2022-04-01'), asOf: '2024-05-01' }),
+    );
     expect(result.breakdown.currentStreakYears).toBe(2);
   });
 
@@ -715,15 +690,7 @@ describe('exported constants', () => {
  *   B(0)=0, B(1)=200, B(2)=350, B(3)=500; nMax=3.
  */
 function ladderDesign525(currentStreakStart: string | null): BREStructure {
-  return {
-    type: 'staffel',
-    levels: [
-      { claim_free_years: 1, fixed_amount_eur: 200 },
-      { claim_free_years: 2, fixed_amount_eur: 350 },
-      { claim_free_years: 3, fixed_amount_eur: 500 },
-    ],
-    current_streak_start: currentStreakStart,
-  };
+  return fixedLadder(currentStreakStart, 200, 350, 500);
 }
 
 describe('calculateGCP — multi-year NPV (issue #141, architecture §8.5.4)', () => {
@@ -754,7 +721,7 @@ describe('calculateGCP — multi-year NPV (issue #141, architecture §8.5.4)', (
       erstattungsBetrag: 10_000,
       alreadyReimbursed: 0,
       selbstbehalt: 0,
-      breStructure: ladder('2023-01-01'),
+      breStructure: breLadder('2023-01-01'),
       monthlyPremium: 100,
       discountRate: 0,
       claimFreeProbability: 1,
@@ -776,7 +743,7 @@ describe('calculateGCP — multi-year NPV (issue #141, architecture §8.5.4)', (
       erstattungsBetrag: 10_000,
       alreadyReimbursed: 0,
       selbstbehalt: 0,
-      breStructure: ladder('2022-01-01'), // s=2 so there are recovery terms
+      breStructure: breLadder('2022-01-01'), // s=2 so there are recovery terms
       monthlyPremium: 100,
       discountRate: 0,
       claimFreeProbability: 0,
@@ -795,11 +762,7 @@ describe('calculateGCP — multi-year NPV (issue #141, architecture §8.5.4)', (
 
   it('s ≥ nMax: only immediate term (both reset-paths reach nMax, no recovery gap)', () => {
     // nMax=1: j=0 only (j=1 would be j < 1, loop doesn't run)
-    const singleLevelLadder: BREStructure = {
-      type: 'staffel',
-      levels: [{ claim_free_years: 1, bre_years: 1, pct_of_premium: 100 }],
-      current_streak_start: '2020-01-01', // s=4 >> nMax=1
-    };
+    const singleLevelLadder = breLadder('2020-01-01', 1); // s=4 >> nMax=1
     const result = calculateGCP({
       year: 2024,
       erstattungsBetrag: 10_000,
@@ -822,7 +785,7 @@ describe('calculateGCP — multi-year NPV (issue #141, architecture §8.5.4)', (
       erstattungsBetrag: 10_000,
       alreadyReimbursed: 10_000, // fully realised → exceeds S=0 → streak broken
       selbstbehalt: 0,
-      breStructure: ladder('2022-01-01'),
+      breStructure: breLadder('2022-01-01'),
       monthlyPremium: 100,
       discountRate: 0.03,
       claimFreeProbability: 0.7,
@@ -840,7 +803,7 @@ describe('calculateGCP — multi-year NPV (issue #141, architecture §8.5.4)', (
       erstattungsBetrag: 10_000,
       alreadyReimbursed: 0,
       selbstbehalt: 0,
-      breStructure: ladder('2023-01-01'), // s=1 → still has recovery transient
+      breStructure: breLadder('2023-01-01'), // s=1 → still has recovery transient
       monthlyPremium: 100,
       discountRate: 0.03,
       payoutMonth: 7,
@@ -877,7 +840,7 @@ describe('calculateBRELadderNPV', () => {
     // The engine and the helper must agree — single source of the ladder math.
     const shared = {
       year: 2024,
-      breStructure: ladder('2022-04-01'), // s=2
+      breStructure: breLadder('2022-04-01'), // s=2
       monthlyPremium: 100,
       discountRate: 0.03,
       claimFreeProbability: 0.7,
@@ -900,7 +863,7 @@ describe('calculateBRELadderNPV', () => {
     // drawable while the year is still under S, where calculateGCP reports NPV = 0.
     const shared = {
       year: 2024,
-      breStructure: ladder('2022-04-01'),
+      breStructure: breLadder('2022-04-01'),
       monthlyPremium: 100,
       discountRate: 0.03,
       claimFreeProbability: 0.7,
@@ -920,13 +883,13 @@ describe('calculateBRELadderNPV', () => {
   it('applies the documented defaults for discountRate, claimFreeProbability, payoutMonth', () => {
     const withDefaults = calculateBRELadderNPV({
       year: 2024,
-      breStructure: ladder('2022-04-01'),
+      breStructure: breLadder('2022-04-01'),
       monthlyPremium: 100,
       asOf: '2024-05-01',
     });
     const explicit = calculateBRELadderNPV({
       year: 2024,
-      breStructure: ladder('2022-04-01'),
+      breStructure: breLadder('2022-04-01'),
       monthlyPremium: 100,
       discountRate: DEFAULT_DISCOUNT_RATE,
       claimFreeProbability: DEFAULT_CLAIM_FREE_PROBABILITY,
@@ -939,7 +902,7 @@ describe('calculateBRELadderNPV', () => {
   it('validates its inputs like the engine', () => {
     const base = {
       year: 2024,
-      breStructure: ladder('2022-04-01'),
+      breStructure: breLadder('2022-04-01'),
       monthlyPremium: 100,
       asOf: '2024-05-01',
     };

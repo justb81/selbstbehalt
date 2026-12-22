@@ -4,99 +4,47 @@
 // the search, which survives "open an invoice, go back" without being part of the URL.
 import { expect, test, type Page } from '@playwright/test';
 
-const NOW = '2026-01-01T00:00:00.000Z';
+import { insured, invoiceItem, mockBackend } from './fixtures';
 
 const P_ALICE = '20000000-0000-4000-8000-000000000001';
 const P_BOB = '20000000-0000-4000-8000-000000000002';
-const CONTRACT_ID = '20000000-0000-4000-8000-000000000003';
-const IP_A = '20000000-0000-4000-8000-000000000004';
-const IP_B = '20000000-0000-4000-8000-000000000005';
 const INV_A = '20000000-0000-4000-8000-000000000006';
-const INV_B = '20000000-0000-4000-8000-000000000007';
 
-function insured(id: string, personId: string, personName: string) {
-  return {
-    id,
-    contract_id: CONTRACT_ID,
-    person_id: personId,
-    person_name: personName,
-    kvnr: null,
-    tariff_name: null,
-    monthly_premium: 450,
-    self_retention: 0,
-    bre_structure: null,
-    included_benefits: null,
-    start_date: null,
-    end_date: null,
-    notes: null,
-    created_at: NOW,
-  };
-}
-
-function invoiceItem(over: {
-  id: string;
-  insured_person_id: string;
-  provider_name: string;
-  provider_type: string;
-  invoice_date: string;
-  total_amount: number;
-}) {
-  return {
-    payment_due_date: '2099-01-01',
-    invoice_number: 'R-001',
-    status: {
-      review: 'neu',
-      clarification: 'keine_rückfrage',
-      payment: 'offen',
-      submission: 'nicht_eingereicht',
-      asked_on: null,
-      paid_on: null,
-    },
-    file_path: null,
-    ocr_raw: null,
-    notes: null,
-    eligible_amount: null,
-    self_paid_amount: 0,
-    created_at: NOW,
-    positions: [],
-    ...over,
-  };
-}
+const ALICE = insured({
+  id: '20000000-0000-4000-8000-000000000004',
+  person_id: P_ALICE,
+  person_name: 'Alice Anders',
+});
+const BOB = insured({
+  id: '20000000-0000-4000-8000-000000000005',
+  person_id: P_BOB,
+  person_name: 'Bob Berg',
+});
 
 const INVOICE_A = invoiceItem({
   id: INV_A,
-  insured_person_id: IP_A,
+  insured_person_id: ALICE.id,
   provider_name: 'Dr. Arzt',
   provider_type: 'arzt',
   invoice_date: '2026-03-15',
   total_amount: 100,
 });
 const INVOICE_B = invoiceItem({
-  id: INV_B,
-  insured_person_id: IP_B,
+  id: '20000000-0000-4000-8000-000000000007',
+  insured_person_id: BOB.id,
   provider_name: 'Zahnarzt Weber',
   provider_type: 'zahnarzt',
   invoice_date: '2025-11-02',
   total_amount: 200,
 });
 
-async function mock(page: Page): Promise<void> {
-  await page.route('**/api/insured', (r) =>
-    r.fulfill({ json: [insured(IP_A, P_ALICE, 'Alice Anders'), insured(IP_B, P_BOB, 'Bob Berg')] }),
-  );
-  await page.route('**/api/invoices*', (route) =>
-    new URL(route.request().url()).pathname === '/api/invoices'
-      ? route.fulfill({ json: [INVOICE_A, INVOICE_B] })
-      : route.fallback(),
-  );
-  // Detail fetch after a click on a row — enough to keep the detail page happy.
-  await page.route('**/api/invoices/*', (r) => r.fulfill({ json: INVOICE_A }));
-}
+test.beforeEach(({ page }) =>
+  mockBackend(page, { populated: true, insured: [ALICE, BOB], invoices: [INVOICE_A, INVOICE_B] }),
+);
 
 const row = (page: Page, name: RegExp) => page.getByRole('link', { name });
 
 test('lists an invoice as one link to its page', async ({ page }) => {
-  await mock(page);
   await page.goto('/invoices');
 
   const todo = page.getByRole('region', { name: 'Zu tun' });
@@ -107,7 +55,6 @@ test('lists an invoice as one link to its page', async ({ page }) => {
 });
 
 test('keeps person and year in the URL, without a history entry per change', async ({ page }) => {
-  await mock(page);
   await page.goto('/settings');
   await page.goto('/invoices');
 
@@ -134,7 +81,6 @@ test('keeps person and year in the URL, without a history entry per change', asy
 });
 
 test('keeps the search on the way back from an invoice, but out of the URL', async ({ page }) => {
-  await mock(page);
   await page.goto('/invoices');
 
   await page.getByRole('button', { name: 'Suchen' }).click();

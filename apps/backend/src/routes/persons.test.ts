@@ -8,12 +8,8 @@
 // contract (person_id) — and leave no orphaned personal data, while touching
 // nothing that belongs to other people.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { createApp } from '../app.js';
-import { loadConfig } from '../config.js';
-import { createDb, type DbHandle } from '../db/client.js';
-import { runMigrations } from '../db/migrate.js';
 import {
   brePeriods,
   contracts,
@@ -24,31 +20,13 @@ import {
   persons,
   submissions,
 } from '../db/schema.js';
+import { seedInsured, useTestApp } from '../test/setup.js';
 
-let handle: DbHandle;
-let app: ReturnType<typeof createApp>;
-
-beforeEach(() => {
-  handle = createDb(':memory:');
-  runMigrations(handle);
-  app = createApp({ db: handle.db, config: loadConfig({}) });
-});
-
-afterEach(() => {
-  if (handle.sqlite.open) handle.sqlite.close();
-});
-
-function json(method: string, path: string, body?: unknown) {
-  return app.request(path, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-}
+const ctx = useTestApp();
 
 describe('/api/persons CRUD', () => {
   it('creates, reads, updates and lists a person', async () => {
-    const created = await json('POST', '/api/persons', {
+    const created = await ctx.json('POST', '/api/persons', {
       name: 'Erika Mustermann',
       birth_date: '1980-05-01',
     });
@@ -57,12 +35,14 @@ describe('/api/persons CRUD', () => {
     expect(person.id).toMatch(/[0-9a-f-]{36}/);
     expect(person.name).toBe('Erika Mustermann');
 
-    expect((await json('GET', `/api/persons/${person.id}`)).status).toBe(200);
+    expect((await ctx.json('GET', `/api/persons/${person.id}`)).status).toBe(200);
 
-    const updated = await json('PUT', `/api/persons/${person.id}`, { name: 'Erika Musterfrau' });
+    const updated = await ctx.json('PUT', `/api/persons/${person.id}`, {
+      name: 'Erika Musterfrau',
+    });
     expect((await updated.json()).name).toBe('Erika Musterfrau');
 
-    const list = await (await json('GET', '/api/persons')).json();
+    const list = await (await ctx.json('GET', '/api/persons')).json();
     expect(list).toHaveLength(1);
   });
 
@@ -70,74 +50,52 @@ describe('/api/persons CRUD', () => {
     // `text/plain` is one of the three types an HTML `<form>` can send, so
     // insisting on `application/json` keeps every write endpoint out of reach
     // of a form post — regardless of the CSRF middleware in front of it.
-    const res = await app.request('/api/persons', {
+    const res = await ctx.app.request('/api/persons', {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain', 'Sec-Fetch-Site': 'same-origin' },
       body: JSON.stringify({ name: 'Max Mustermann' }),
     });
     expect(res.status).toBe(415);
     expect((await res.json()).error.message).toContain('application/json');
-    expect(await (await json('GET', '/api/persons')).json()).toHaveLength(0);
+    expect(await (await ctx.json('GET', '/api/persons')).json()).toHaveLength(0);
   });
 
   it('returns 404 for an unknown person on GET, PUT and DELETE', async () => {
     const path = `/api/persons/${crypto.randomUUID()}`;
-    expect((await json('GET', path)).status).toBe(404);
-    expect((await json('PUT', path, { name: 'X' })).status).toBe(404);
-    expect((await json('DELETE', path)).status).toBe(404);
+    expect((await ctx.json('GET', path)).status).toBe(404);
+    expect((await ctx.json('PUT', path, { name: 'X' })).status).toBe(404);
+    expect((await ctx.json('DELETE', path)).status).toBe(404);
   });
 
   it('returns 400 for an id that is not a UUID on GET, PUT and DELETE', async () => {
-    expect((await json('GET', '/api/persons/does-not-exist')).status).toBe(400);
-    expect((await json('PUT', '/api/persons/does-not-exist', { name: 'X' })).status).toBe(400);
-    expect((await json('DELETE', '/api/persons/does-not-exist')).status).toBe(400);
+    expect((await ctx.json('GET', '/api/persons/does-not-exist')).status).toBe(400);
+    expect((await ctx.json('PUT', '/api/persons/does-not-exist', { name: 'X' })).status).toBe(400);
+    expect((await ctx.json('DELETE', '/api/persons/does-not-exist')).status).toBe(400);
   });
 });
 
 describe('DELETE /api/persons/:id (Art. 17 erasure cascade)', () => {
   it('erases a person via both relationships and leaves no orphaned data, sparing others', async () => {
-    const db = handle.db;
+    const db = ctx.db;
 
     // Two people. Person A holds contract A and is also insured on person B's
-    // contract B (the dual-path case). Person B holds contract B.
-    const personA = db.insert(persons).values({ name: 'Anna A' }).returning().get().id;
-    const personB = db.insert(persons).values({ name: 'Ben B' }).returning().get().id;
-
-    const contractA = db
-      .insert(contracts)
-      .values({
-        policyholder_id: personA,
-        insurer_name: 'DKV',
-        type: 'vollversicherung',
-        start_date: '2024-01-01',
-      })
-      .returning()
-      .get().id;
-    const contractB = db
-      .insert(contracts)
-      .values({
-        policyholder_id: personB,
-        insurer_name: 'Allianz',
-        type: 'vollversicherung',
-        start_date: '2024-01-01',
-      })
-      .returning()
-      .get().id;
-
-    // A on her own contract, A on B's contract, and B on his own contract.
-    const insuredAonA = db
-      .insert(insuredPersons)
-      .values({ contract_id: contractA, person_id: personA, monthly_premium: 200 })
-      .returning()
-      .get().id;
+    // contract B (the dual-path case). Person B holds contract B. Each is insured
+    // on their own contract, and A additionally on B's.
+    const { personId: personA, insuredPersonId: insuredAonA } = seedInsured(db, {
+      person: { name: 'Anna A' },
+    });
+    const {
+      personId: personB,
+      contractId: contractB,
+      insuredPersonId: insuredBonB,
+    } = seedInsured(db, {
+      person: { name: 'Ben B' },
+      contract: { insurer_name: 'Allianz' },
+      insured: { monthly_premium: 300 },
+    });
     const insuredAonB = db
       .insert(insuredPersons)
       .values({ contract_id: contractB, person_id: personA, monthly_premium: 150 })
-      .returning()
-      .get().id;
-    const insuredBonB = db
-      .insert(insuredPersons)
-      .values({ contract_id: contractB, person_id: personB, monthly_premium: 300 })
       .returning()
       .get().id;
 
@@ -182,7 +140,7 @@ describe('DELETE /api/persons/:id (Art. 17 erasure cascade)', () => {
     db.insert(brePeriods).values({ insured_person_id: insuredBonB, year: 2026 }).run();
 
     // Erase person A through the public DELETE route.
-    expect((await json('DELETE', `/api/persons/${personA}`)).status).toBe(204);
+    expect((await ctx.json('DELETE', `/api/persons/${personA}`)).status).toBe(204);
 
     // Person B and their contract/insured row/invoice/BRE survive untouched.
     expect(

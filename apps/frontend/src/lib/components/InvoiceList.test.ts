@@ -3,6 +3,7 @@
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { invoiceStatus } from '@selbstbehalt/shared/testing';
 import type { InsuredPerson, InvoiceStatus, InvoiceWithPositions } from '@selbstbehalt/shared';
 
 // Route helper stub — expand the [id] pattern so hrefs are assertable.
@@ -43,15 +44,7 @@ function invoice(
     created_at: '2025-03-15T10:00:00Z',
     positions: [],
     ...over,
-    status: {
-      review: 'geprüft',
-      clarification: 'keine_rückfrage',
-      payment: 'offen',
-      submission: 'nicht_eingereicht',
-      asked_on: null,
-      paid_on: null,
-      ...status,
-    },
+    status: invoiceStatus({ review: 'geprüft', ...status }),
   };
 }
 

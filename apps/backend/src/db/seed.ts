@@ -14,6 +14,18 @@
 
 import { fileURLToPath } from 'node:url';
 
+import {
+  breLadder,
+  fullCover,
+  MUSTERMANN_BERATUNG,
+  MUSTERMANN_ERIKA,
+  MUSTERMANN_ERIKA_COVER,
+  MUSTERMANN_INSURER,
+  MUSTERMANN_LENA,
+  MUSTERMANN_LENA_COVER,
+  STEIGERUNG_FLAG_REASON,
+} from '@selbstbehalt/shared/testing';
+
 import { loadConfig } from '../config.js';
 import { createDb, type DbHandle } from './client.js';
 import { runMigrations } from './migrate.js';
@@ -39,22 +51,14 @@ export function seed(handle: DbHandle): void {
   }
 
   // Versicherungsnehmer (policyholder) plus a covered family member.
-  const person = db
-    .insert(persons)
-    .values({ name: 'Erika Mustermann', birth_date: '1985-03-12' })
-    .returning()
-    .get();
-  const child = db
-    .insert(persons)
-    .values({ name: 'Lena Mustermann', birth_date: '2015-09-04' })
-    .returning()
-    .get();
+  const person = db.insert(persons).values(MUSTERMANN_ERIKA).returning().get();
+  const child = db.insert(persons).values(MUSTERMANN_LENA).returning().get();
 
   const contract = db
     .insert(contracts)
     .values({
       policyholder_id: person.id,
-      insurer_name: 'DKV',
+      insurer_name: MUSTERMANN_INSURER,
       contract_number: 'KV-12345678',
       type: 'vollversicherung',
       start_date: '2024-01-01',
@@ -70,23 +74,12 @@ export function seed(handle: DbHandle): void {
       person_id: person.id,
       kvnr: 'A123456780',
       tariff_name: 'KomfortSelect',
-      monthly_premium: 452.3,
-      self_retention: 600,
+      ...MUSTERMANN_ERIKA_COVER,
       start_date: '2024-01-01',
-      bre_structure: {
-        type: 'staffel',
-        levels: [
-          { claim_free_years: 1, bre_years: 1, pct_of_premium: 100 },
-          { claim_free_years: 2, bre_years: 2, pct_of_premium: 100 },
-          { claim_free_years: 3, bre_years: 3, pct_of_premium: 100 },
-        ],
-        current_streak_start: '2025-07-01',
-      },
+      bre_structure: breLadder('2025-07-01'),
       included_benefits: {
         benefits: [
-          { category: 'ambulant', tiers: [{ up_to: null, pct: 100 }] },
-          { category: 'stationaer', tiers: [{ up_to: null, pct: 100 }] },
-          { category: 'zahnbehandlung', tiers: [{ up_to: null, pct: 100 }] },
+          ...fullCover('ambulant', 'stationaer', 'zahnbehandlung').benefits,
           { category: 'zahnersatz', waiting_period_months: 8, tiers: [{ up_to: null, pct: 80 }] },
         ],
       },
@@ -100,17 +93,10 @@ export function seed(handle: DbHandle): void {
       contract_id: contract.id,
       person_id: child.id,
       kvnr: 'A123456781',
-      tariff_name: 'KinderSelect',
-      monthly_premium: 168.5,
+      ...MUSTERMANN_LENA_COVER,
       self_retention: 0,
       start_date: '2024-01-01',
-      included_benefits: {
-        benefits: [
-          { category: 'ambulant', tiers: [{ up_to: null, pct: 100 }] },
-          { category: 'stationaer', tiers: [{ up_to: null, pct: 100 }] },
-          { category: 'zahnbehandlung', tiers: [{ up_to: null, pct: 100 }] },
-        ],
-      },
+      included_benefits: fullCover('ambulant', 'stationaer', 'zahnbehandlung'),
     })
     .run();
 
@@ -138,12 +124,8 @@ export function seed(handle: DbHandle): void {
     .values([
       {
         invoice_id: invoice1.id,
-        goae_number: '0001',
-        goae_category: 'GOÄ',
+        ...MUSTERMANN_BERATUNG,
         description: 'Beratung, auch mittels Fernsprecher',
-        multiplier: 2.3,
-        base_amount: 4.66,
-        charged_amount: 10.72,
         treatment_date: '2026-06-01',
         eligible_amount: 10.72,
         is_valid: true,
@@ -159,7 +141,7 @@ export function seed(handle: DbHandle): void {
         treatment_date: '2026-06-01',
         eligible_amount: null, // nicht erstattungsfähig (Steigerungsfaktor überschritten)
         is_valid: false,
-        flag_reason: 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).',
+        flag_reason: STEIGERUNG_FLAG_REASON,
       },
       {
         // Arznei-/Hilfsmittel per Rezept: keine Ziffer, Faktor fix 1, Betrag = Anzahl × Basis.

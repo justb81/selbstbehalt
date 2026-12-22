@@ -6,6 +6,7 @@ import type {
   InvoiceStatus,
   InvoiceWithPositions,
 } from '@selbstbehalt/shared';
+import { invoiceStatus, STEIGERUNG_FLAG_REASON } from '@selbstbehalt/shared/testing';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -21,7 +22,6 @@ import { createRadarLookup } from './today-tasks';
 
 const ASOF = '2026-06-10';
 const DUE = { leadDays: 7, termDays: 30, asOf: ASOF };
-const FLAG = 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).';
 
 const position = (over: Partial<InvoicePosition> = {}): InvoicePosition =>
   ({
@@ -60,20 +60,12 @@ function invoice(id: string, { status, ...over }: InvoiceOver = {}): InvoiceWith
     notes: null,
     positions: [position()],
     ...over,
-    status: {
-      review: 'geprüft',
-      clarification: 'keine_rückfrage',
-      payment: 'offen',
-      submission: 'nicht_eingereicht',
-      asked_on: null,
-      paid_on: null,
-      ...status,
-    },
+    status: invoiceStatus({ review: 'geprüft', ...status }),
   };
 }
 
 const paid = { payment: 'bezahlt', paid_on: '2026-06-05' } as const;
-const flagged = [position({ is_valid: false, flag_reason: FLAG })];
+const flagged = [position({ is_valid: false, flag_reason: STEIGERUNG_FLAG_REASON })];
 
 const person = (over: Partial<InsuredPerson> = {}): InsuredPerson =>
   ({

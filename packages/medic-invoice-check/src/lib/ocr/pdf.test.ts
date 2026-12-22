@@ -11,8 +11,9 @@ import {
   type RenderPdfDeps,
 } from './pdf';
 import type { OcrResult } from './types';
+import { imageData } from '../test-utils/images';
 
-const sentinel = { data: new Uint8ClampedArray(4), width: 1, height: 1 } as unknown as ImageData;
+const sentinel = imageData(1, 1);
 
 function fakePdfJs(numPages = 2, textContent: { items: PdfTextItemLike[] } = { items: [] }) {
   const render = vi.fn().mockReturnValue({ promise: Promise.resolve() });

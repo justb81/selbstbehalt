@@ -5,7 +5,7 @@
 // stays reachable at the narrowest supported width.
 import { expect, test } from '@playwright/test';
 
-import { CONTRACT_ID, INVOICE_ID, mockBackend } from './fixtures';
+import { CONTRACT_ID, INVOICE_ID, mockBackend, openFullyExpandedInsuredForm } from './fixtures';
 
 const VIEWPORTS = [
   { name: '360×800 (small Android)', width: 360, height: 800 },
@@ -75,17 +75,7 @@ for (const viewport of VIEWPORTS) {
       await mockBackend(page, { populated: true });
       await page.goto(`/contracts/${CONTRACT_ID}`);
 
-      await page.getByRole('button', { name: '+ Person hinzufügen' }).click();
-      await page.getByRole('checkbox', { name: 'BRE-Staffel konfigurieren' }).click();
-      await expect(page.getByRole('columnheader', { name: 'Leistungsfreie Jahre' })).toBeVisible();
-      await expectNoHorizontalOverflow(page);
-
-      await page.getByRole('checkbox', { name: 'Enthaltene Leistungen konfigurieren' }).click();
-      await page.getByRole('button', { name: /Leistungsbereich hinzufügen/ }).click();
-      for (const box of ['Erstattungsstaffel', 'Summengrenzen', 'Aufbaujahre (Zahnstaffel)']) {
-        await page.getByRole('checkbox', { name: box }).click();
-      }
-      await expect(page.getByRole('columnheader', { name: 'Bis (€)' })).toBeVisible();
+      await openFullyExpandedInsuredForm(page, () => expectNoHorizontalOverflow(page));
       await expectNoHorizontalOverflow(page);
 
       // Each table owns its scroll container, so a wide row stays inside it.

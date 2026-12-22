@@ -7,41 +7,22 @@ import { describe, expect, it, vi } from 'vitest';
 import InvoicePagePreview from './InvoicePagePreview.svelte';
 import { buildScanPreview, createPagePreview, createTextPagePreview } from '../ocr/preview';
 import type { OcrResult } from '../ocr/types';
+import { imageData, ocrLine } from '../test-utils/images';
 
-/** Structural ImageData — jsdom ships none (a canvas API). */
-function frame(width: number, height: number): ImageData {
-  return {
-    data: new Uint8ClampedArray(width * height * 4),
-    width,
-    height,
-    colorSpace: 'srgb',
-  } as unknown as ImageData;
-}
-
-/** A PDF text-layer line: exact text, no geometry at all. */
-function textLine(text: string): OcrResult {
-  return { text, bbox: { points: [] }, confidence: 1 };
-}
-
+/** A recognised line spanning the page width at height `y`. */
 function line(text: string, y: number): OcrResult {
-  return {
-    text,
-    bbox: {
-      points: [
-        [10, y],
-        [90, y],
-        [90, y + 10],
-        [10, y + 10],
-      ],
-    },
-    confidence: 0.9,
-  };
+  return ocrLine(text, [
+    [10, y],
+    [90, y],
+    [90, y + 10],
+    [10, y + 10],
+  ]);
 }
 
 /** One image page carrying two recognised lines. */
 function singlePage() {
   return buildScanPreview(
-    [createPagePreview(frame(100, 200), { documentPage: 1 })],
+    [createPagePreview(imageData(100, 200), { documentPage: 1 })],
     [line('250 Blutentnahme', 20), line('75 Bericht', 60)],
     [{ start: 0, end: 2 }],
     1,
@@ -52,8 +33,8 @@ function singlePage() {
 function twoPages() {
   return buildScanPreview(
     [
-      createPagePreview(frame(100, 200), { documentPage: 1 }),
-      createPagePreview(frame(100, 200), { documentPage: 2 }),
+      createPagePreview(imageData(100, 200), { documentPage: 1 }),
+      createPagePreview(imageData(100, 200), { documentPage: 2 }),
     ],
     [line('Seite eins', 20), line('Seite zwei', 20)],
     [
@@ -68,7 +49,7 @@ function twoPages() {
 function textLayerPage() {
   return buildScanPreview(
     [createTextPagePreview(1)],
-    [textLine('Rechnungsdatum: 07.05.2026'), textLine('1 Beratung 2,3 10,72')],
+    [ocrLine('Rechnungsdatum: 07.05.2026', [], 1), ocrLine('1 Beratung 2,3 10,72', [], 1)],
     [{ start: 0, end: 2 }],
     1,
   );
@@ -80,8 +61,8 @@ function textLayerPage() {
  */
 function mixedPages() {
   return buildScanPreview(
-    [createTextPagePreview(1), createPagePreview(frame(100, 200), { documentPage: 2 })],
-    [textLine('aus dem Textlayer'), line('gescannte Zeile', 20)],
+    [createTextPagePreview(1), createPagePreview(imageData(100, 200), { documentPage: 2 })],
+    [ocrLine('aus dem Textlayer', [], 1), line('gescannte Zeile', 20)],
     [
       { start: 0, end: 1 },
       { start: 1, end: 2 },
@@ -226,8 +207,8 @@ describe('InvoicePagePreview', () => {
   it('says how many pages it kept a preview for when the tail was truncated', () => {
     const preview = buildScanPreview(
       [
-        createPagePreview(frame(100, 200), { documentPage: 1 }),
-        createPagePreview(frame(100, 200), { documentPage: 2 }),
+        createPagePreview(imageData(100, 200), { documentPage: 1 }),
+        createPagePreview(imageData(100, 200), { documentPage: 2 }),
       ],
       [line('Seite eins', 20), line('Seite zwei', 20)],
       [

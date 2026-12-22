@@ -22,6 +22,8 @@ export default mergeConfig(
           // shadcn-svelte generated components are vendored UI primitives;
           // they are not authored here and do not need unit-test coverage.
           'src/lib/components/ui/**',
+          // Fakes used only by tests.
+          'src/lib/offline/test-helpers.ts',
         ],
         thresholds: {
           // Branch coverage on compiled Svelte components is inherently noisy

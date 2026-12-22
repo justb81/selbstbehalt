@@ -2,28 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 
-import {
-  consumeSharedFile,
-  storeSharedFile,
-  type ShareCacheLike,
-  type ShareRequestLike,
-} from './share-target.js';
-
-/** A minimal in-memory Cache keyed by string URL. */
-function fakeCache(): ShareCacheLike {
-  const store = new Map<string, Response>();
-  return {
-    async match(key) {
-      return store.get(key);
-    },
-    async put(key, response) {
-      store.set(key, response);
-    },
-    async delete(key) {
-      return store.delete(key);
-    },
-  };
-}
+import { consumeSharedFile, storeSharedFile, type ShareRequestLike } from './share-target.js';
+import { fakeCache } from '../offline/test-helpers.js';
 
 /**
  * A fake share-target POST — not a real `Request`, since actually
