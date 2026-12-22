@@ -265,7 +265,8 @@ nie ausgeliefert — daher außerhalb des Lizenz-Gates, siehe
   Tabellen unter `data/input/` und schreibt `packages/fee-rules/src/data/{goae,goz,
   got}.json` inkl. `source`-Provenienz. Hilfsmodule: `scripts/lib/xml.mjs`
   (Adapter auf `fast-xml-parser`), `scripts/lib/fee-constraints.mjs`
-  (Constraint-Extraktion).
+  (Constraint-Extraktion) und `scripts/lib/repo.mjs` (von allen Scripts
+  geteilte Konstanten und Helfer, ohne npm-Abhängigkeiten).
 - **`scripts/validate-fee-schedules.mjs`** (`pnpm fees:validate`) prüft die in
   §6 genannten Regeln.
 

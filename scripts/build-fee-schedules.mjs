@@ -15,8 +15,8 @@
 // Run: node scripts/build-fee-schedules.mjs
 
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { ROOT, round2 } from './lib/repo.mjs';
 import { parseXml, findAll, findFirst, isElement, text } from './lib/xml.mjs';
 import {
   clean,
@@ -27,7 +27,6 @@ import {
   parseZuschlagRequires,
 } from './lib/fee-constraints.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = join(ROOT, 'packages', 'fee-rules', 'src', 'data');
 
 const GOAE_LIMITS = {
@@ -205,10 +204,6 @@ function normNamed(root, enbez) {
     if (e && clean(text(e)) === enbez) return norm;
   }
   throw new Error(`norm <enbez>${enbez}</enbez> not found`);
-}
-
-function round2(x) {
-  return Math.round((x + Number.EPSILON) * 100) / 100;
 }
 
 function parseEuro(s) {

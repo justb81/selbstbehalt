@@ -310,7 +310,8 @@ Die enthaltenen Bausteine sind die sieben pnpm-Workspaces:
 
 Werkzeuge liegen im Repo-Wurzelverzeichnis und werden geteilt: eine
 `tsconfig.base.json` (strict), eine flache `eslint.config.js`, eine
-`.prettierrc.json`. Regeneriert bzw. hereingeholt werden zur Build-Zeit die
+`.prettierrc.json`, dazu die Test-Grundeinstellungen `vitest.shared.ts` und
+`e2e/playwright.base.ts`, auf denen die Konfigurationen der Pakete aufsetzen. Regeneriert bzw. hereingeholt werden zur Build-Zeit die
 Gebührenordnungs-JSON (`pnpm fees:build`), die OCR-Modelle (`pnpm ocr:models`) und
 die ONNX-Runtime-WASM (`scripts/copy-ort-wasm.mjs`).
 

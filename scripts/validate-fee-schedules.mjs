@@ -14,10 +14,9 @@
 // Run: node scripts/validate-fee-schedules.mjs
 
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { ROOT, round2 } from './lib/repo.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const FILES = ['goae.json', 'goz.json', 'got.json'].map((f) =>
   join(ROOT, 'packages', 'fee-rules', 'src', 'data', f),
 );
@@ -42,10 +41,6 @@ const CONSTRAINT_TYPES = [
   'ageLimit',
   'fixedFactor',
 ];
-
-function round2(x) {
-  return Math.round((x + Number.EPSILON) * 100) / 100;
-}
 
 function validate(path) {
   const errors = [];

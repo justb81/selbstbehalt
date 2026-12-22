@@ -32,17 +32,12 @@
 //
 // Run: node scripts/fetch-ocr-models.mjs   (or: pnpm ocr:models)
 
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { OCR_APPS, ROOT, curl } from './lib/repo.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-// Every app that serves the OCR models from its own static/models/ocr/. Keep in
-// sync with COPY_ORT_WASM's DEST_APPS.
-const DEST_APPS = ['apps/frontend', 'apps/goae-waechter'];
-const DEST_DIRS = DEST_APPS.map((app) => join(ROOT, app, 'static/models/ocr'));
+const DEST_DIRS = OCR_APPS.map((app) => join(ROOT, app, 'static/models/ocr'));
 // The canonical hash list lives with the first app; the rest just receive a copy.
 const HASH_DIR = DEST_DIRS[0];
 
@@ -78,29 +73,25 @@ for (const { out, url } of ASSETS) {
 
   const dest = join(HASH_DIR, out);
   try {
-    execFileSync(
-      'curl',
-      [
-        '-fsSL',
-        '--connect-timeout',
-        '30',
-        '--retry',
-        '5',
-        '--retry-delay',
-        '2',
-        '--retry-all-errors',
-        '--retry-max-time',
-        '300',
-        '--max-time',
-        '600',
-        '-A',
-        'selbstbehalt-ocr-model-fetcher',
-        '-o',
-        dest,
-        url,
-      ],
-      { stdio: ['ignore', 'ignore', 'inherit'] },
-    );
+    curl([
+      '-fsSL',
+      '--connect-timeout',
+      '30',
+      '--retry',
+      '5',
+      '--retry-delay',
+      '2',
+      '--retry-all-errors',
+      '--retry-max-time',
+      '300',
+      '--max-time',
+      '600',
+      '-A',
+      'selbstbehalt-ocr-model-fetcher',
+      '-o',
+      dest,
+      url,
+    ]);
   } catch (err) {
     throw new Error(
       `Failed to download ${url} (curl exited ${err.status ?? err.code ?? '?'}). ` +
@@ -123,7 +114,7 @@ for (const { out, url } of ASSETS) {
   for (const dir of DEST_DIRS.slice(1)) {
     copyFileSync(dest, join(dir, out));
   }
-  console.log(`${out} ← ${url} (sha256 ok) → ${DEST_APPS.join(', ')}`);
+  console.log(`${out} ← ${url} (sha256 ok) → ${OCR_APPS.join(', ')}`);
 }
 
 console.log('OCR models fetched and verified');

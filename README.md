@@ -110,7 +110,7 @@ pnpm lint           # ESLint across the whole monorepo
 pnpm format         # format with Prettier (format:check to verify only)
 pnpm typecheck      # type-check every workspace package
 pnpm test           # run unit/component tests (test:coverage for coverage)
-pnpm test:e2e       # run Playwright end-to-end tests (frontend)
+pnpm test:e2e       # run Playwright end-to-end tests (frontend, then GOÄ-Wächter)
 ```
 
 The repository is a [pnpm workspace](https://pnpm.io/workspaces) monorepo — see
@@ -163,7 +163,7 @@ automatically. Two workflows run on every push to `main` and every pull request
 - [`codeql.yml`](.github/workflows/codeql.yml) — GitHub **CodeQL** static analysis
   for JavaScript/TypeScript (`security-and-quality` query suite); results appear
   under the repository's **Security → Code scanning** tab.
-- [`security.yml`](.github/workflows/security.yml) — three jobs:
+- [`security.yml`](.github/workflows/security.yml) — one job, three checks:
   - **Dependency audit** — `pnpm audit --prod --audit-level high` fails the build
     on any high/critical advisory in a production dependency (`pnpm audit` locally).
   - **License compliance** — [`scripts/check-licenses.mjs`](scripts/check-licenses.mjs)
@@ -212,12 +212,13 @@ something else — a shebang, a `# syntax=` directive, a doctype, a
 [`scripts/check-spdx-headers.mjs`](scripts/check-spdx-headers.mjs) enforces the
 pair in CI ([`headers.yml`](.github/workflows/headers.yml)); run `pnpm
 headers:check` locally, or `pnpm headers:check --fix` to insert what is missing.
-Three groups are deliberately out of scope, each listed with its reason in the
-script's `EXCLUDES`: vendored third-party code (see
-[Third-party components](#third-party-components)), generated artifacts (Drizzle
-migrations, the fee-schedule tables, `CHANGELOG.md`, the lockfile), the official
-fee-schedule XML under [`data/input/`](data/input/) (amtliche Werke, § 5 UrhG),
-and formats that cannot carry a comment at all (JSON, images). Claiming
+Deliberately out of scope are vendored third-party code (see
+[Third-party components](#third-party-components)) and generated artifacts
+(Drizzle migrations, `CHANGELOG.md`, the lockfile), each listed with its reason
+in the script's `EXCLUDES`. File types the script does not map are not checked at
+all: the official fee-schedule XML under [`data/input/`](data/input/) (amtliche
+Werke, § 5 UrhG) and formats that cannot carry a comment (JSON, including the
+generated fee-schedule tables, and images). Claiming
 copyright over any of those would be a false assertion, so full
 [REUSE](https://reuse.software/) conformance — which would need a `REUSE.toml`
 for the JSON and binary files — is not a goal.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Registers @testing-library/jest-dom matchers (e.g. toBeInTheDocument) with Vitest.
 import '@testing-library/jest-dom/vitest';
+import { stubMatchMedia, stubPointerCaptureAndScroll } from '@selbstbehalt/ui/test/jsdom-stubs';
 import { afterAll, afterEach } from 'vitest';
 
 // bits-ui's Dialog/AlertDialog lock body scroll while open by setting inline
@@ -33,44 +34,8 @@ afterAll(async () => {
   await new Promise((resolve) => setTimeout(resolve, 32));
 });
 
-// JSDOM does not implement window.matchMedia; svelte-sonner's Toaster calls it in a
-// $effect. Provide a minimal stub so component tests that include the AppShell don't
-// blow up with "window.matchMedia is not a function".
-if (typeof window !== 'undefined' && !window.matchMedia) {
-  Object.defineProperty(window, 'matchMedia', {
-    writable: true,
-    value: (query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      dispatchEvent: () => false,
-    }),
-  });
-}
-
-// JSDOM does not implement the Pointer Capture API or Element.scrollIntoView; bits-ui
-// primitives (e.g. Select, our hand-authored HoverCard) call these from pointer/keyboard
-// handlers, so without stubs a user-event click on a trigger throws mid-handler and the
-// popover never opens in component tests.
-if (typeof window !== 'undefined') {
-  const proto = window.HTMLElement.prototype;
-  if (!proto.hasPointerCapture) {
-    proto.hasPointerCapture = () => false;
-  }
-  if (!proto.setPointerCapture) {
-    proto.setPointerCapture = () => {};
-  }
-  if (!proto.releasePointerCapture) {
-    proto.releasePointerCapture = () => {};
-  }
-  if (!proto.scrollIntoView) {
-    proto.scrollIntoView = () => {};
-  }
-}
+stubMatchMedia();
+stubPointerCaptureAndScroll();
 
 // JSDOM does not implement ResizeObserver; LayerChart's <Chart> container measures
 // itself with one to size the SVG, so chart component tests (issue #28) would throw
