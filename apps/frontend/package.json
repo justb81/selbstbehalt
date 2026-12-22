@@ -30,10 +30,10 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@lucide/svelte": "^1.91.0",
+    "@lucide/svelte": "^1.92.0",
     "@playwright/test": "^1.66.0",
     "@sveltejs/adapter-static": "4.0.1",
-    "@sveltejs/kit": "^3.5.2",
+    "@sveltejs/kit": "^3.5.3",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
@@ -43,13 +43,13 @@
     "@vite-pwa/workbox-window": "8.0.15",
     "fake-indexeddb": "6.2.9",
     "jsdom": "^31.2.0",
-    "layerchart": "2.16.0",
-    "svelte": "^5.60.2",
-    "svelte-check": "^4.8.0",
+    "layerchart": "2.17.0",
+    "svelte": "^5.61.1",
+    "svelte-check": "^4.8.1",
     "svelte-sonner": "^1.2.3",
     "tailwind-variants": "^4.1.0",
     "tailwindcss": "^4.3.5",
-    "vite": "^8.4.2",
+    "vite": "^8.4.4",
     "vite-plugin-pwa": "^2.0.0"
   }
 }
