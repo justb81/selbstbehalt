@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | akzeptiert |
-| **Beschlossen** | PR „Klärung mit der Praxis" |
+| **Beschlossen** | PR #627 |
 | **Kapitel** | [`architecture.md`](../architecture.md) §5.2, §5.5, §6.2 |
 
 ## Kontext
