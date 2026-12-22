@@ -30,8 +30,7 @@
   let error = $state<string | null>(null);
   let filterWarning = $state<string | null>(null);
 
-  // Deep-link filters, e.g. the dashboard's "Ausstehende Einreichungen" tile
-  // linking to `?submission=eingereicht` (issue #261), or `?payment=offen`.
+  // Deep-link filters, e.g. `?submission=eingereicht` or `?payment=offen` (issue #261).
   // Read-only for now — the write-back lands with the InvoiceList rebuild (#466).
   const initialSubmission = $derived(
     readParam(page.url, 'submission', submissionStatusValues) ?? undefined,

@@ -3,7 +3,7 @@
 <!--
   Jahresauswertung (docs/architecture.md §5.2, issue #28):
   Vollständige Jahresanalyse — Kosten, Erstattungen, BRE-Jahresverlauf.
-  Das Dashboard zeigt offene Aktionen und BRE-Schnellstatus; diese Seite liefert
+  Die Startseite zeigt, was zu tun ist; diese Seite liefert
   die detaillierte Jahresanalyse über die Stats-API (#13). Der CSV/PDF-Export
   wurde nach #184 ausgegliedert.
 -->
@@ -262,7 +262,7 @@
       message="Noch keine Rechnungen oder versicherten Personen für eine Auswertung vorhanden."
     >
       {#snippet action()}
-        <Button href={resolve('/')}>Zum Dashboard</Button>
+        <Button href={resolve('/')}>Zur Startseite</Button>
       {/snippet}
     </EmptyState>
   {:else}

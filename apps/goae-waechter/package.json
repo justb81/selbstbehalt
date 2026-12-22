@@ -20,7 +20,7 @@
     "test:e2e": "vite build && playwright test"
   },
   "dependencies": {
-    "@lucide/svelte": "^1.91.0",
+    "@lucide/svelte": "^1.92.0",
     "@selbstbehalt/medic-invoice-check": "workspace:*",
     "@selbstbehalt/shared": "workspace:*",
     "@selbstbehalt/ui": "workspace:*",
@@ -29,7 +29,7 @@
   "devDependencies": {
     "@playwright/test": "^1.66.0",
     "@sveltejs/adapter-static": "4.0.1",
-    "@sveltejs/kit": "^3.5.2",
+    "@sveltejs/kit": "^3.5.3",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
@@ -38,10 +38,10 @@
     "@vite-pwa/sveltekit": "2.0.6",
     "@vite-pwa/workbox-window": "8.0.15",
     "jsdom": "^31.2.0",
-    "svelte": "^5.60.2",
-    "svelte-check": "^4.8.0",
+    "svelte": "^5.61.1",
+    "svelte-check": "^4.8.1",
     "tailwindcss": "^4.3.5",
-    "vite": "^8.4.2",
+    "vite": "^8.4.4",
     "vite-plugin-pwa": "^2.0.0"
   }
 }

@@ -3,7 +3,7 @@
 <!--
   Global, route-based breadcrumb trail (issue #133): a single component rendered
   once in the AppShell, above every page's h1. Pattern: `Bereich › Objekt ›
-  Aktion`, one separator (the shadcn chevron). Top-level pages (dashboard,
+  Aktion`, one separator (the shadcn chevron). Top-level pages (start page,
   section lists, /stats, /settings) show no trail — the top-bar brand + nav
   already anchor those. The object crumb shows the real entity name via the
   breadcrumbEntity store (a detail page sets it once its data loads); a generic
@@ -43,7 +43,7 @@
 
   function buildCrumbs(pathname: string, entity: BreadcrumbEntity | null): Crumb[] {
     const parts = pathname.split('/').filter(Boolean);
-    if (parts.length < 2) return []; // dashboard, section lists, /stats, /settings — no trail
+    if (parts.length < 2) return []; // start page, section lists, /stats, /settings — no trail
 
     const section = parts[0]!;
     const id = parts[1]!;

@@ -7,10 +7,8 @@
   and plain-text hint. The parent computes the radar via `computeSelbstbehaltRadar`
   (owning data fetching, settings and `asOf`); this component only renders it.
 
-  `compact` renders a slim variant for the dashboard / insured detail; an optional
-  `href` turns the compact card into a link to the full Günstigerprüfung verdict.
-  `bare` renders just that compact body with no card/link wrapper, for composing
-  into `PersonStatusCard` (issue #261).
+  `compact` renders a slim variant for the insured detail; an optional `href` turns the
+  compact card into a link to the full Günstigerprüfung verdict.
 -->
 <script lang="ts">
   import { formatEur } from '@selbstbehalt/shared';
@@ -18,28 +16,17 @@
   import { cn } from '@selbstbehalt/ui/utils';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Card, CardContent, CardHeader } from '@selbstbehalt/ui/card';
-  import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 
   let {
     radar,
     label = undefined,
     compact = false,
-    bare = false,
-    chevron = false,
     href = undefined,
   }: {
     radar: SBRadar;
     /** Optional heading (e.g. the insured person's name/tariff). */
     label?: string;
     compact?: boolean;
-    /**
-     * Renders only the header/thermometer/status body, without a card or link
-     * wrapper — for embedding inside a combined card (`PersonStatusCard`, issue
-     * #261). Takes precedence over `compact`/`href`.
-     */
-    bare?: boolean;
-    /** Shows a chevron next to the Ampel badge — a visible hint that an ancestor card is a link. */
-    chevron?: boolean;
     /**
      * Link to the full Günstigerprüfung verdict. When compact, wraps the whole card
      * in the link; in the full variant it renders as a footer link.
@@ -163,15 +150,7 @@
     <span class="text-foreground text-sm font-semibold">
       {label ?? `Selbstbehalt ${radar.year}`}
     </span>
-    <span class="flex items-center gap-1.5">
-      <Badge variant="outline" class={STATE_BADGE[radar.state]}>{STATE_LABEL[radar.state]}</Badge>
-      {#if chevron}
-        <ChevronRightIcon
-          class="text-muted-foreground group-hover:text-primary size-4 shrink-0 transition-colors"
-          aria-hidden="true"
-        />
-      {/if}
-    </span>
+    <Badge variant="outline" class={STATE_BADGE[radar.state]}>{STATE_LABEL[radar.state]}</Badge>
   </div>
   {@render thermometer('h-2')}
   <!-- Compact markers have no room for the full legend — a minimal one-line
@@ -191,9 +170,7 @@
   <span class="text-muted-foreground text-xs">{statusText}</span>
 {/snippet}
 
-{#if bare}
-  {@render compactInner()}
-{:else if compact}
+{#if compact}
   {#if href}
     <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href is pre-resolved by caller -->
     <a {href} class={compactLinkClass}>

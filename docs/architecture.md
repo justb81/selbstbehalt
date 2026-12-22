@@ -320,7 +320,7 @@ die ONNX-Runtime-WASM (`scripts/copy-ort-wasm.mjs`).
 #### Seitenstruktur / Routing
 
 ```
-/                       → Dashboard (offene Aktionen, BRE-Schnellstatus — kein Ersatz für Auswertung)
+/                       → Heute (was zu tun ist: je Rechnung der nächste Schritt — kein Ersatz für Auswertung)
 /contracts              → Vertragsliste
 /contracts/[id]         → Vertragsdetail + Verwaltung der versicherten Personen
 /contracts/new          → Neuer Vertrag
@@ -352,17 +352,37 @@ Diese Parameter sind vergeben; sie umzubenennen bricht bestehende Lesezeichen:
 | `/invoices/[id]/edit` | `replace` | `1` — nimmt eine korrigierte Rechnung in diese auf (§6.2) |
 
 Ein fehlender Parameter heißt „Default", ein unbekannter Wert fällt auf den
-Default zurück, ohne die URL umzuschreiben. Das Dashboard verlinkt darüber auf
-vorgefilterte Listen (z. B. `/invoices?submission=eingereicht`,
-`/invoices?clarification=in_klärung`).
+Default zurück, ohne die URL umzuschreiben.
 
 **Informationsarchitektur und Rollentrennung:**
 
-- **Dashboard** (`/`) — offene Aktionen (unbearbeitete / eingereichte Rechnungen, Rechnungen in Klärung) und BRE-Schnellstatus (kompakt, verlinkt auf `/insured/[id]`). Keine vollständige Jahresanalyse — das ist Aufgabe der Auswertung.
+- **Heute** (`/`) — was zu tun ist: je Rechnung höchstens **ein** Eintrag, ihr nächster Schritt (Regeln unten). Darunter, was ohne Zutun läuft, und je versicherter Person, ob sich Einreichen im laufenden Leistungsjahr lohnt (verlinkt auf `/insured/[id]`). Keine Jahreskennzahlen — das ist Aufgabe der Auswertung.
 - **Auswertung** (`/stats`) — vollständige Jahresanalyse (Kosten, Erstattungen, BRE-Jahresverlauf). Der CSV-/PDF-Export für die Steuererklärung ist ausgegliedert (Issue #184).
 - **Versicherte** (`/insured`, `/insured/[id]`) — zentraler Knoten für versicherte Personen: Tarif, KVNR, Selbstbehalt, BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr, Rechnungsliste. Primärer Ort für BRE-Information (vollständig).
 - **Verträge** (`/contracts/[id]`) — Verwaltung des Vertrags und seiner versicherten Personen (kompakter BRE-Status mit Link auf `/insured/[id]`).
 - **Personen** (`/persons`) — Verwaltung natürlicher Personen (Versicherungsnehmer, Haushaltsmitglieder). Versicherungsspezifische Daten (KVNR, Tarif, BRE) leben ausschließlich in `insured_persons`, nicht hier.
+
+**Der nächste Schritt auf „Heute"** (`lib/utils/today-tasks.ts`) — die erste zutreffende
+Zeile gilt:
+
+| Zustand der Rechnung | Eintrag |
+|---|---|
+| `review = neu` | Aufgabe „Prüfen" |
+| `in_klärung`, Fälligkeits-Hinweis noch nicht erreicht (oder bezahlt) | läuft: Praxis gefragt |
+| `in_klärung`, Zahlung überfällig oder bald fällig | Aufgabe: bei der Praxis nachhaken |
+| unbezahlt, beanstandete Positionen, noch nicht nachgefragt | Aufgabe „Klären" |
+| unbezahlt | Aufgabe „Ist bezahlt" |
+| bezahlt, nicht eingereicht, Einreich-Schwelle überschritten oder Selbstbehalt schon aufgebraucht | Aufgabe „Einreichen" |
+| Überweisung nach dem Zahlungsziel terminiert | läuft: mit Hinweis |
+| eingereicht | läuft: Abrechnung offen |
+
+Unbezahlte Rechnungen stehen nach Zahlungsziel geordnet zuerst, das Einreichen danach. Ob
+Einreichen überhaupt ein Schritt ist, entscheidet der Selbstbehalt-Radar des Leistungsjahrs der
+Rechnung und damit die Günstigerprüfung (§8.5), keine eigene Regel. Unterhalb der Schwelle
+erscheint **keine** Aufgabe: Unter dem Selbstbehalt bringt Einreichen nichts, zwischen
+Selbstbehalt und Schwelle kostet es mehr Beitragsrückerstattung, als es einbringt. Aus demselben
+Grund bietet „Wann bezahlt?" (`PaymentDialog`) den direkten Weg zum Einreichen zwischen
+Selbstbehalt und Schwelle nicht an.
 
 **Begriffliche Trennung (UI-Labels):**
 
@@ -390,7 +410,9 @@ aggregiert über alle Rechnungen der Person, §8.5). `/invoices/[id]` zeigt nur 
 | `InvoiceRefundForm` | `lib/components/InvoiceRefundForm.svelte` | Erstattungs-Erfassung je Leistungsbereich (Default) oder je Position; Zeilenaufbau und Payload in `lib/utils/refund-rows.ts` |
 | `InvoiceStatusHistory` | `lib/components/InvoiceStatusHistory.svelte` | Statusverlauf: alle Events der vier Tracks in Aufzeichnungsreihenfolge, neuestes zuerst |
 | `ContractCard` | `lib/components/ContractCard.svelte` | Vertragszusammenfassung |
-| `BRETracker` | `lib/components/BRETracker.svelte` | BRE-Staffel-Fortschrittsanzeige; `compact` + optionaler `href` für verlinkte Kompaktkarten (Dashboard, Vertragsdetail) |
+| `BRETracker` | `lib/components/BRETracker.svelte` | BRE-Staffel-Fortschrittsanzeige; `compact` + optionaler `href` für verlinkte Kompaktkarten (Versicherte, Vertragsdetail) |
+| `TodayRow` | `lib/components/TodayRow.svelte` | Zeile der Startseite: welche Rechnung, warum sie dort steht, genau eine Aktion |
+| `PaymentDialog` | `lib/components/PaymentDialog.svelte` | „Wann bezahlt?" auf der Startseite: Zahlungsdatum erfassen (auch in der Zukunft für eine Terminüberweisung), optional direkt weiter zum Einreichen |
 | `InvoiceBadge` | `lib/components/InvoiceBadge.svelte` | Status-Badge für Rechnungen |
 
 `InvoiceForm` umschließt das `InvoiceReview` aus
@@ -855,7 +877,7 @@ solange die Rechnung nichts anderes nennt. Nennt sie ein eigenes Ziel, gilt dies
   die Zahlung ist beauftragt, aber noch nicht ausgeführt. Solche Rechnungen sind darum **nie
   überfällig**; markiert wird nur ein Zahltermin **nach** dem Zahlungsziel.
 - **UI-Kennzeichnung** ist bewusst *still* (kein Push, keine OS-Benachrichtigung — es gibt keinen
-  Server, der sie senden könnte): Badge an der Rechnung und Zähler im Dashboard, gesteuert über die
+  Server, der sie senden könnte): Badge an der Rechnung und Grund auf „Heute", gesteuert über die
   Einstellungen (Standard-Zahlungsfrist, Hinweis-Schwelle in Tagen, Hinweise ganz abschaltbar, §5.2).
 
 **Status-Workflow — vier unabhängige Tracks:**
@@ -1314,7 +1336,7 @@ Beides läuft im Client, auf denselben Positionsdaten, in dieser Reihenfolge:
 
 Der Alltagsindikator (`utils/selbstbehalt-radar.ts`) läuft auf denselben Größen,
 ist aber eine Ampel, kein zweites Verdikt: es gibt eine Engine und keine zweite
-Rechnung.
+Rechnung. Er entscheidet auch, ob „Heute" das Einreichen als Aufgabe zeigt (Kapitel 5.2).
 
 ### 6.4 Schreiben ohne Verbindung und Wiederabspielen
 
@@ -2185,7 +2207,8 @@ gekennzeichnet.
   bzw. offenes Sheet (`e2e/a11y.spec.ts`) — und schlägt Verstöße fehl; jede
   Fortschrittsanzeige braucht ein `aria-label`. Weil `axe` nur statisches ARIA
   prüft und kaputte Fokus-Flüsse nicht sieht, steuert derselbe Spec zusätzlich per
-  Tastatur: Skip-Link, Focus-Trap/Escape/Fokus-Rückgabe des `alertdialog`,
+  Tastatur: Skip-Link, Focus-Trap/Escape/Fokus-Rückgabe des `alertdialog` und des
+  Dialogs „Wann bezahlt?",
   Tab-Reihenfolge der Formularfelder und das „Mehr"-Sheet der Bottom-Navigation.
   Nicht automatisiert prüfbar und darum bewusst offen: Screenreader-Verhalten
   (Ansagereihenfolge, Live-Regionen) braucht einen manuellen NVDA-/VoiceOver-
@@ -2409,7 +2432,7 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **`R_Y`** | die maßgebliche Erstattungssumme einer versicherten Person im Leistungsjahr `Y`: `refund_amount` bei erstatteten, sonst `eligible_amount` je Position; `review = neu` zählt nicht | `aggregateByYear`, `/api/stats/positions/:id`, Kapitel 8.5.1 |
 | **Kapitalwert / NPV (ΔBRE)** | der auf heute abgezinste Wert der Beitragsrückerstattungen, die durch eine Erstattung im Jahr `Y` verloren gehen — inklusive des Wiederaufstiegs in der Staffel; Standard-Zinssatz 3 % p. a. | `calculateBRELadderNPV`, `breakdown.lostBREValue_NPV`, Kapitel 8.5.2 |
 | **Einreichen / selbst zahlen** | die beiden Verdikte der Günstigerprüfung für ein Leistungsjahr: einreichen, wenn `max(0, R_Y − S) > NPV(ΔBRE)`, sonst selbst zahlen. „Selbst zahlen" ist im Modell `payment = bezahlt` bei `submission = nicht_eingereicht` | `calculateGCP(...).recommendation` |
-| **Selbstbehalt-Radar** | die Alltags-Ampel je versicherter Person: wie weit `R_Y` vom Selbstbehalt bzw. von der Einreichschwelle `S + NPV` entfernt ist. Ein Indikator, kein zweites Verdikt | `utils/selbstbehalt-radar.ts`, `SelbstbehaltRadar` |
+| **Selbstbehalt-Radar** | die Alltags-Ampel je versicherter Person: wie weit `R_Y` vom Selbstbehalt bzw. von der Einreichschwelle `S + NPV` entfernt ist. Ein Indikator, kein zweites Verdikt | `utils/selbstbehalt-radar.ts`, `SelbstbehaltRadar`, „Heute" (`utils/today-tasks.ts`) |
 | **Stichtag** (`asOf`) | das injizierte „Heute" aller Datums- und Fristenrechnungen; ersetzt jedes versteckte `Date.now()` und macht Ergebnisse reproduzierbar | `DateInput asOf`, `toCalendarDate`, Kapitel 8.8 |
 | **Vorleistungen** (`priorClaims`) | die bereits verbrauchten Beträge je Grenzfenster (Leistungsjahr, lebenslang, Staffel ab Versicherungsbeginn) und Leistungsbereich aus den **übrigen** Rechnungen der Person — nötig für rechnungsübergreifende Tarifgrenzen | `aggregatePriorClaims`, `ErstattungInput.priorClaims`, Kapitel 8.4 |
 | **GOÄ-Wächter** | die öffentliche, backendfreie Demo der Rechnungsprüfung auf GitHub Pages — dieselbe Engine ohne Tarife und ohne Speicherung | `apps/goae-waechter`, Kapitel 5.6 |

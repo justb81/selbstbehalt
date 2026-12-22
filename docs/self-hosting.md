@@ -71,9 +71,9 @@ services:
 ```
 
 Once containers are healthy (`docker compose ps` shows both `healthy`), open
-the app and its Dashboard should look like this:
+the app. Its start page „Heute“ lists what to do next, one step per invoice:
 
-![Dashboard](../assets/screenshots/dashboard.png)
+![Heute](../assets/screenshots/today.png)
 
 ## Configuration reference
 

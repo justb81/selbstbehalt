@@ -39,7 +39,7 @@ adds.
 externe Requests" acceptance criterion): the built frontend was served by a
 real nginx binary running the shipped config, confirming the headers render
 on every route (including error responses) and that a headless Chromium
-instance loads the dashboard plus five other routes directly and opens the
+instance loads the start page plus five other routes directly and opens the
 OCR scanner (which instantiates the same-origin module worker) without a
 single `securitypolicyviolation` event.
 The one fragile-looking part — the CSP hash that allowlists SvelteKit's inline

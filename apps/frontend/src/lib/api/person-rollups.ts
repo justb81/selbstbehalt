@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The positions roll-up per versicherte Person (architecture §8.5.1, #239) that
-// the Selbstbehalt radar on the dashboard and on /stats is computed from.
+// the Selbstbehalt radar on /stats is computed from.
 
 import type { InsuredPerson, PositionYearRollup } from '@selbstbehalt/shared';
 

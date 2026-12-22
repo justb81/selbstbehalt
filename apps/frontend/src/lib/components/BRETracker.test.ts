@@ -123,30 +123,3 @@ describe('BRETracker', () => {
     expect(screen.getByText(/^BRE: /)).toBeInTheDocument();
   });
 });
-
-describe('BRETracker — bare variant', () => {
-  it('renders the streak/progress body without a card wrapper or name header', () => {
-    render(BRETracker, { props: { insuredPerson: PERSON_WITH_BRE, bare: true } });
-    expect(screen.getByText(/Jahr.*leistungsfrei/)).toBeInTheDocument();
-    expect(screen.getByRole('progressbar')).toBeInTheDocument();
-    expect(screen.queryByText('Anna Muster')).not.toBeInTheDocument();
-  });
-
-  it('ignores href when bare is set', () => {
-    render(BRETracker, {
-      props: { insuredPerson: PERSON_WITH_BRE, bare: true, compact: true, href: '/insured/abc' },
-    });
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
-  });
-
-  it('shows the "Keine BRE-Staffel konfiguriert" fallback when bare', () => {
-    render(BRETracker, { props: { insuredPerson: BASE_PERSON, bare: true } });
-    expect(screen.getByText(/Keine BRE-Staffel konfiguriert/)).toBeInTheDocument();
-  });
-
-  it('labels the bare BRE amount and shows the next-level hint', () => {
-    render(BRETracker, { props: { insuredPerson: PERSON_BELOW_NEXT_LEVEL, bare: true } });
-    expect(screen.getByText(/^BRE: /)).toBeInTheDocument();
-    expect(screen.getByText(/Nächste Stufe in \d+ Jahr/)).toBeInTheDocument();
-  });
-});

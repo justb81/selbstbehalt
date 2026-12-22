@@ -293,7 +293,7 @@
                 </span>
               </div>
               <p class="text-xs text-muted-foreground">
-                Markiert fällige und überfällige Rechnungen in Listen und im Dashboard. „Aus"
+                Markiert fällige und überfällige Rechnungen in Listen und auf „Heute“. „Aus"
                 deaktiviert jede Fälligkeits-Markierung.
               </p>
             </div>

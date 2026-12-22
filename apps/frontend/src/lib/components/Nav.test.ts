@@ -35,7 +35,7 @@ describe('Nav', () => {
   it('renders primary nav links and the overflow trigger', () => {
     nav.pathname = '/';
     render(Nav);
-    expect(screen.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Heute' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Rechnungen' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Auswertung' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Erfassen/i })).toBeInTheDocument();
@@ -45,7 +45,7 @@ describe('Nav', () => {
   it('marks the home link active only on the exact root path', () => {
     nav.pathname = '/';
     render(Nav);
-    expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Heute' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Rechnungen' })).not.toHaveAttribute('aria-current');
   });
 
@@ -56,13 +56,13 @@ describe('Nav', () => {
       'aria-current',
       'page',
     );
-    expect(screen.getByRole('link', { name: 'Dashboard' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('link', { name: 'Heute' })).not.toHaveAttribute('aria-current');
   });
 
   it('does not mark a primary link active when an overflow section is active', () => {
     nav.pathname = '/contracts/new';
     render(Nav);
-    expect(screen.getByRole('link', { name: 'Dashboard' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('link', { name: 'Heute' })).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('link', { name: 'Rechnungen' })).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('link', { name: 'Auswertung' })).not.toHaveAttribute('aria-current');
   });

@@ -7,8 +7,8 @@
 //
 // The app deliberately has no push/OS notifications: there is no server to send
 // them and a self-hosted PWA cannot schedule them reliably. "Benachrichtigung"
-// here means silent UI marking — a badge on the invoice and a count on the
-// dashboard — so the lead time only decides when something is *flagged*.
+// here means silent UI marking — a badge on the invoice and its place on the start
+// page — so the lead time only decides when something is *flagged*.
 //
 // Pure and deterministic: the reference day is injectable via `asOf`.
 
@@ -83,46 +83,4 @@ export function upcomingReminderDate(invoice: Invoice, options: PaymentDueOption
   const { dueDate } = classifyInvoiceDue(invoice, options);
   const reminder = addDaysIso(dueDate, -leadDays);
   return daysUntilDue(reminder, asOf) > 0 ? reminder : null;
-}
-
-/** Overdue first, then by Zahlungsziel, then by provider for a stable order. */
-function byUrgency(a: DueInvoice, b: DueInvoice): number {
-  return (
-    a.dueDate.localeCompare(b.dueDate) ||
-    a.invoice.provider_name.localeCompare(b.invoice.provider_name, 'de')
-  );
-}
-
-/** The invoices needing attention, grouped by what is wrong with them. */
-export interface DueSummary {
-  /** Unpaid and past their Zahlungsziel. */
-  overdue: DueInvoice[];
-  /** Unpaid and due within the lead time (including today). */
-  dueSoon: DueInvoice[];
-  /** Paid as a Terminüberweisung whose scheduled day is after the Zahlungsziel. */
-  scheduledLate: DueInvoice[];
-}
-
-/**
- * Buckets a list of invoices for the dashboard. Empty across the board when
- * Fälligkeits-Hinweise are switched off.
- */
-export function summarizeDueInvoices(
-  invoices: readonly Invoice[],
-  options: PaymentDueOptions,
-): DueSummary {
-  const summary: DueSummary = { overdue: [], dueSoon: [], scheduledLate: [] };
-  if (options.leadDays === null) return summary;
-
-  for (const invoice of invoices) {
-    const due = classifyInvoiceDue(invoice, options);
-    if (due.state === 'ueberfaellig') summary.overdue.push(due);
-    else if (due.state === 'faellig_bald') summary.dueSoon.push(due);
-    else if (due.state === 'terminiert_spaet') summary.scheduledLate.push(due);
-  }
-
-  summary.overdue.sort(byUrgency);
-  summary.dueSoon.sort(byUrgency);
-  summary.scheduledLate.sort(byUrgency);
-  return summary;
 }

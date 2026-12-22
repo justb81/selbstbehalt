@@ -24,6 +24,22 @@ for (const viewport of VIEWPORTS) {
   test.describe(`viewport ${viewport.name}`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height } });
 
+    test('start page has no horizontal overflow and thumb-sized actions', async ({ page }) => {
+      await mockBackend(page, {
+        populated: true,
+        invoiceStatus: { review: 'geprüft', clarification: 'geklärt' },
+      });
+      await page.goto('/');
+      const pay = page.getByRole('button', { name: /^Ist bezahlt: / });
+      await expect(pay).toBeVisible();
+      expect((await pay.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expectNoHorizontalOverflow(page);
+
+      await pay.click();
+      await expect(page.getByRole('dialog', { name: 'Wann bezahlt?' })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+    });
+
     test('invoices list has no horizontal overflow and stays usable', async ({ page }) => {
       await mockBackend(page, { populated: true });
       await page.goto('/invoices');

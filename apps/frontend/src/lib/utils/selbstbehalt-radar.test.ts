@@ -190,7 +190,7 @@ describe('computeSelbstbehaltRadar — edge cases', () => {
 });
 
 // ---------------------------------------------------------------------------
-// ampelPriority (dashboard sort order, issue #261)
+// ampelPriority (start page sort order, issue #261)
 // ---------------------------------------------------------------------------
 
 describe('ampelPriority', () => {

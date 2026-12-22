@@ -14,7 +14,7 @@ import UsersIcon from '@lucide/svelte/icons/users';
 
 /** Daily-goal sections, shown directly in both navigation bars. */
 export const primaryItems = [
-  { href: '/', label: 'Dashboard', icon: HouseIcon },
+  { href: '/', label: 'Heute', icon: HouseIcon },
   { href: '/invoices', label: 'Rechnungen', icon: ReceiptIcon },
   { href: '/stats', label: 'Auswertung', icon: ChartBarIcon },
 ] as const;

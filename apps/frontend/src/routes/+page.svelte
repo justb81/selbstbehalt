@@ -1,136 +1,87 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  Dashboard (docs/architecture.md §5.2, issue #23): overview of open invoices,
-  pending actions, year stats and per-person Selbstbehalt/BRE status. Reworked
-  for UX consistency in issue #261 — see that issue for the full rationale
-  (KPI-tile baselines, one merged card per person, compact-mode legends, error/
-  loading states, and the mobile invoice-row layout).
+  Start page „Heute" (docs/architecture.md §5.2): what there is to do, one next step per
+  invoice, most urgent first. Below it what is running without the user, and per person
+  whether submitting pays off yet. The rules live in `#lib/utils/today-tasks.ts`; figures
+  about a whole year belong to /stats.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
-  import { api, serverStatus } from '#lib/api/index.js';
+  import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
+  import ClockIcon from '@lucide/svelte/icons/clock';
+  import { toast } from 'svelte-sonner';
   import {
     formatDate,
     formatEur,
     insuredPersonLabel,
     leistungsjahrOf,
-    rollupYearToRY,
     type InsuredPerson,
     type Invoice,
+    type InvoiceWithPositions,
   } from '@selbstbehalt/shared';
+  import { Button } from '@selbstbehalt/ui/button';
+  import { Card, CardContent } from '@selbstbehalt/ui/card';
+  import { Progress } from '@selbstbehalt/ui/progress';
+  import { cn } from '@selbstbehalt/ui/utils';
+  import { api, serverStatus } from '#lib/api/index.js';
   import { resolvePaymentReminderLeadDays, settings } from '#lib/stores/settings.js';
-  import { ampelPriority, radarForPerson } from '#lib/utils/selbstbehalt-radar.js';
-  import { summarizeDueInvoices } from '#lib/utils/payment-reminders.js';
-  import { loadPersonRollups, type PersonRollups } from '#lib/api/person-rollups.js';
-  import PersonStatusCard from '#lib/components/PersonStatusCard.svelte';
-  import InvoiceBadge from '#lib/components/InvoiceBadge.svelte';
-  import PaymentDueBadge from '#lib/components/PaymentDueBadge.svelte';
+  import { settledTuple } from '#lib/utils/partial-load.js';
+  import { ampelPriority } from '#lib/utils/selbstbehalt-radar.js';
+  import {
+    awaitsSettlement,
+    buildTodayOverview,
+    createRadarLookup,
+    leadsToSubmission,
+    submissionOutlook,
+    taskReasons,
+    taskTitle,
+    waitingReason,
+    type TodayTask,
+  } from '#lib/utils/today-tasks.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';
-  import { Button } from '@selbstbehalt/ui/button';
-  import { Card, CardContent, CardDescription, CardHeader } from '@selbstbehalt/ui/card';
+  import PaymentDialog from '#lib/components/PaymentDialog.svelte';
+  import TodayRow from '#lib/components/TodayRow.svelte';
+  import { REASON_CLASS } from '#lib/components/today-reason.js';
   import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 
+  /** A list longer than this starts folded, so the sections below stay in reach. */
+  const FOLD_AFTER = 5;
+
   // ---- State ----
-  let invoices = $state<Invoice[]>([]);
-  let insuredPersons = $state<InsuredPerson[]>([]);
-  // `rollup: null` = did not load, kept apart from a loaded roll-up with no row
-  // for the year (which genuinely is zero) — issue #381.
-  let rollups = $state<PersonRollups['rollups']>(new Map());
-  let contractCount = $state(0);
-  let yearInvoiceCount = $state(0);
-  let totalAmount = $state(0);
-  let eligibleAmount = $state(0);
+  let invoices = $state<InvoiceWithPositions[]>([]);
+  /** `null` = did not load, kept apart from "there are none" (issue #381). */
+  let insuredPersons = $state<InsuredPerson[] | null>(null);
+  let contractCount = $state<number | null>(null);
   let loading = $state(true);
   let hasError = $state(false);
-  let insuredWarning = $state<string | null>(null);
-  let rollupWarning = $state<string | null>(null);
 
-  // "Offen" = neither track has progressed yet (not paid and not submitted).
-  const openInvoices = $derived(
-    invoices.filter(
-      (i) => i.status.payment === 'offen' && i.status.submission === 'nicht_eingereicht',
-    ),
-  );
-  const pendingSubmissions = $derived(
-    invoices.filter((i) => i.status.submission === 'eingereicht'),
-  );
-
-  /** The practice still owes an answer — whatever else has happened to the invoice. */
-  const awaitingAnswer = $derived(invoices.filter((i) => i.status.clarification === 'in_klärung'));
-
-  // Zahlungsziel-Status (issue #288). Base set is every *unpaid* invoice — one
-  // already submitted to the insurer still has to be paid to the doctor. A
-  // Terminüberweisung is stored as bezahlt with a future Zahlungsdatum and is
-  // therefore never counted as overdue, only flagged when its scheduled day lies
-  // after the Zahlungsziel.
-  const reminderLeadDays = $derived(resolvePaymentReminderLeadDays($settings));
-  const dueSummary = $derived(
-    summarizeDueInvoices(invoices, {
-      leadDays: reminderLeadDays,
-      termDays: $settings.defaultPaymentTermDays,
-    }),
-  );
-  const dueParts = $derived(
-    [
-      dueSummary.overdue.length > 0 ? `${dueSummary.overdue.length} überfällig` : null,
-      dueSummary.dueSoon.length > 0
-        ? `${dueSummary.dueSoon.length} fällig in ≤ ${reminderLeadDays} Tagen`
-        : null,
-      dueSummary.scheduledLate.length > 0
-        ? `${dueSummary.scheduledLate.length} Zahlungstermin nach Zahlungsziel`
-        : null,
-    ].filter((p): p is string => p !== null),
-  );
-  const asOf = new Date();
-  const year = leistungsjahrOf(asOf);
-  // resolve() has no query-string support; appended here once so the links below
-  // can stay plain, single-line <a>.
-  const pendingSubmissionsHref = `${resolve('/invoices')}?submission=eingereicht`;
-  const awaitingAnswerHref = `${resolve('/invoices')}?clarification=${encodeURIComponent('in_klärung')}`;
-  // Shared KPI-tile footer-link style, kept as a const so each <a> stays on one
-  // line — the eslint-disable for the pre-resolved href must sit directly above it.
-  const tileLinkClass = 'text-sm text-primary hover:underline font-medium';
+  let allTasksShown = $state(false);
+  let allWaitingShown = $state(false);
+  let paying = $state<InvoiceWithPositions | null>(null);
+  let heading = $state<HTMLHeadingElement | null>(null);
 
   async function load() {
     loading = true;
     hasError = false;
-    insuredWarning = null;
-    rollupWarning = null;
-    try {
-      // Contracts and invoices are the page's spine. They used to be caught into
-      // `[]`, which rendered a dead backend as "0 Verträge, keine Rechnungen" —
-      // and left `hasError` unreachable (issue #381). Let them reject.
-      const [contracts, invs] = await Promise.all([api.contracts.list(), api.invoices.list()]);
-
-      contractCount = contracts.length;
-      invoices = invs;
-
-      // Year stats from invoices
-      const yearInvoices = invs.filter((i) => i.invoice_date?.startsWith(String(year)));
-      yearInvoiceCount = yearInvoices.length;
-      totalAmount = yearInvoices.reduce((s, i) => s + i.total_amount, 0);
-      eligibleAmount = yearInvoices.reduce((s, i) => s + (i.eligible_amount ?? 0), 0);
-
-      // Every versicherte Person in one request (#463) — this used to fan out
-      // one `insured.list` per contract. Caught separately, not swallowed: the
-      // tiles above stay real, the gap gets named.
-      try {
-        insuredPersons = await api.insured.listAll();
-      } catch {
-        insuredPersons = [];
-        insuredWarning = 'Die versicherten Personen konnten nicht geladen werden.';
-      }
-
-      // Positions roll-up per person (architecture §8.5.1, #239) for the Selbstbehalt radar.
-      ({ rollups, warning: rollupWarning } = await loadPersonRollups(insuredPersons));
-    } catch {
-      hasError = true;
-    } finally {
-      loading = false;
-    }
+    const [loadedInvoices, loadedPersons, loadedContracts] = settledTuple(
+      await Promise.allSettled([
+        // With positions: they carry the flags and the amounts per Leistungsjahr (#463).
+        api.invoices.listWithPositions(),
+        api.insured.listAll(),
+        api.contracts.list(),
+      ]),
+    );
+    // Without the invoices there is nothing to say, and an empty list would claim that
+    // everything is done (issue #381).
+    hasError = loadedInvoices === null;
+    invoices = loadedInvoices ?? [];
+    insuredPersons = loadedPersons;
+    contractCount = loadedContracts?.length ?? null;
+    loading = false;
   }
 
   onMount(load);
@@ -146,250 +97,162 @@
     void load();
   });
 
-  // Insured person label for the open-invoices rows (#261) — every invoice
-  // belongs to exactly one insured person, but the row itself only showed
-  // provider/date/amount, invisible in multi-person households.
-  const insuredLabelById = $derived(
-    new Map(insuredPersons.map((ip) => [ip.id, insuredPersonLabel(ip)])),
-  );
-
-  // Forward-looking Selbstbehalt/Einreich-Ampel per person for the current year (#234).
-  const personRadars = $derived(
-    insuredPersons.flatMap((ip) => {
-      const rollup = rollups.get(ip.id);
-      // Unknown is not zero: without a roll-up, no Ampel at all (issue #381).
-      if (!rollup) return [];
-      const row = rollup.years.find((y) => y.year === year);
-      return {
-        ip,
-        radar: radarForPerson(
-          ip,
-          // Safe now: a missing row on a *loaded* roll-up genuinely is R_Y = 0.
-          { R_Y: rollupYearToRY(row), alreadyReimbursed: row?.refund_amount ?? 0 },
-          year,
-          $settings,
-          asOf,
-        ),
-      };
+  // ---- What to show ----
+  const radarOf = $derived(
+    createRadarLookup(insuredPersons ?? [], invoices, {
+      discountRate: $settings.discountRate,
+      claimFreeProbability: $settings.claimFreeProbability,
     }),
   );
-
-  // Most actionable person first — "Einreichen lohnt" must not sit below two
-  // cards where submitting is currently inconsequential (#261).
-  const personCards = $derived(
-    personRadars.toSorted((a, b) => ampelPriority(a.radar.state) - ampelPriority(b.radar.state)),
+  const overview = $derived(
+    buildTodayOverview(
+      invoices,
+      {
+        leadDays: resolvePaymentReminderLeadDays($settings),
+        termDays: $settings.defaultPaymentTermDays,
+      },
+      radarOf,
+    ),
+  );
+  const first = $derived(overview.tasks.at(0));
+  const later = $derived(overview.tasks.slice(1));
+  const shownLater = $derived(allTasksShown ? later : later.slice(0, FOLD_AFTER));
+  const shownWaiting = $derived(
+    allWaitingShown ? overview.waiting : overview.waiting.slice(0, FOLD_AFTER),
   );
 
-  const invoiceRowClass =
-    'flex flex-col gap-1.5 px-4 py-3 border-b border-border last:border-b-0 hover:bg-muted/50 text-sm no-underline text-foreground sm:grid sm:grid-cols-[7rem_1fr_8rem_auto] sm:items-center sm:gap-2';
+  const summary = $derived.by(() => {
+    const n = overview.tasks.length;
+    if (n === 0) return 'Gerade ist nichts zu tun.';
+    const tasks = `${n} ${n === 1 ? 'Aufgabe' : 'Aufgaben'}`;
+    return overview.payableTotal > 0
+      ? `${tasks} · ${formatEur(overview.payableTotal)} zu bezahlen`
+      : tasks;
+  });
+
+  const year = leistungsjahrOf(new Date());
+  // Most actionable person first (issue #261).
+  const outlooks = $derived(
+    (insuredPersons ?? [])
+      .flatMap((person) => {
+        const radar = radarOf(person.id, year);
+        return radar
+          ? [{ person, radar, awaiting: awaitsSettlement(invoices, person.id, year) }]
+          : [];
+      })
+      .sort((a, b) => ampelPriority(a.radar.state) - ampelPriority(b.radar.state)),
+  );
+
+  const personNames = $derived(
+    new Map((insuredPersons ?? []).map((person) => [person.id, insuredPersonLabel(person)])),
+  );
+  /** The treated person, where a household has more than one. */
+  const personOf = (invoice: Invoice): string | null =>
+    personNames.size > 1 ? (personNames.get(invoice.insured_person_id) ?? null) : null;
+
+  // ---- Actions ----
+  const invoiceHref = (invoice: Invoice) => resolve('/invoices/[id]', { id: invoice.id });
+  const submitHref = (invoice: Invoice) => resolve('/invoices/[id]/submit', { id: invoice.id });
+
+  /** The one button of a task; without `href` it opens the payment dialog. */
+  function actionOf({ step, invoice }: TodayTask): { label: string; href?: string } {
+    switch (step) {
+      case 'pruefen':
+        return { label: 'Prüfen', href: invoiceHref(invoice) };
+      case 'klaeren':
+        return {
+          label: invoice.status.clarification === 'in_klärung' ? 'Eintragen' : 'Klären',
+          href: invoiceHref(invoice),
+        };
+      case 'bezahlen':
+        return { label: 'Ist bezahlt' };
+      case 'einreichen':
+        return { label: 'Einreichen', href: submitHref(invoice) };
+    }
+  }
+
+  /** Takes over the changed invoice; the lists follow without a reload. */
+  function replaceInvoice(updated: Invoice) {
+    invoices = invoices.map((i) => (i.id === updated.id ? { ...i, ...updated } : i));
+  }
+
+  async function paymentSaved(updated: Invoice, thenSubmit: boolean) {
+    if (thenSubmit) {
+      await goto(submitHref(updated));
+      return;
+    }
+    replaceInvoice(updated);
+    toast.success(`${updated.provider_name} ist als bezahlt gespeichert.`, {
+      action: { label: 'Rückgängig', onClick: () => void undoPayment(updated) },
+    });
+    // The button that opened the dialog is gone together with its task.
+    await tick();
+    heading?.focus();
+  }
+
+  async function undoPayment(invoice: Invoice) {
+    try {
+      replaceInvoice(await api.invoices.changePayment(invoice.id, { status: 'offen' }));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Rückgängig machen fehlgeschlagen.');
+    }
+  }
+
+  const sectionTitleClass = 'text-base font-semibold';
+  const personLinkClass =
+    '-mx-1 block space-y-2 rounded-md px-1 py-2 no-underline text-foreground hover:bg-muted/50';
 </script>
 
-<svelte:head><title>Dashboard · selbstbehalt</title></svelte:head>
+<svelte:head><title>Heute · selbstbehalt</title></svelte:head>
 
-<div class="container mx-auto max-w-5xl px-4 py-8 space-y-6">
-  <div class="flex items-center justify-between flex-wrap gap-3">
-    <h1 class="text-2xl font-bold tracking-tight">Dashboard</h1>
-    <div class="flex gap-2 flex-wrap">
-      <Button href={resolve('/invoices/new')}>Rechnung scannen</Button>
-      <Button variant="outline" href={resolve('/contracts/new')}>Vertrag anlegen</Button>
-    </div>
+{#snippet taskButton(task: TodayTask, primary: boolean)}
+  {@const action = actionOf(task)}
+  <Button
+    variant={primary ? 'default' : 'outline'}
+    class={cn('h-11 px-4', primary && 'flex-1 text-base sm:flex-none')}
+    href={action.href}
+    onclick={action.href ? undefined : () => (paying = task.invoice)}
+    aria-label={`${action.label}: ${task.invoice.provider_name}`}
+  >
+    {action.label}
+  </Button>
+{/snippet}
+
+{#snippet unfold(hidden: number, onclick: () => void)}
+  {#if hidden > 0}
+    <Button variant="ghost" class="h-11 w-full" {onclick}>
+      {hidden === 1 ? '1 weitere anzeigen' : `${hidden} weitere anzeigen`}
+    </Button>
+  {/if}
+{/snippet}
+
+<div class="container mx-auto max-w-5xl space-y-6 py-4 sm:px-4 sm:py-8">
+  <div class="space-y-1">
+    <h1 bind:this={heading} tabindex="-1" class="text-2xl font-bold tracking-tight outline-none">
+      Heute zu tun
+    </h1>
+    {#if !loading && !hasError}
+      <p class="text-muted-foreground tabular-nums">{summary}</p>
+    {/if}
   </div>
 
   {#if loading}
-    <span class="sr-only" role="status" aria-live="polite">Dashboard wird geladen …</span>
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" aria-hidden="true">
-      {#each [0, 1, 2, 3] as i (i)}
-        <Card>
-          <CardHeader class="pb-2"><Skeleton class="h-4 w-28" /></CardHeader>
-          <CardContent class="flex flex-col gap-2">
-            <Skeleton class="h-8 w-14" />
-            <Skeleton class="h-4 w-20" />
-          </CardContent>
-        </Card>
-      {/each}
-    </div>
-    <div class="space-y-3" aria-hidden="true">
-      <Skeleton class="h-4 w-36" />
-      <div class="rounded-md border border-border bg-card shadow-sm overflow-hidden">
-        {#each [0, 1, 2] as i (i)}
-          <div class="flex items-center gap-3 px-4 py-3 border-b border-border last:border-b-0">
-            <Skeleton class="h-4 w-14 shrink-0" />
-            <Skeleton class="h-4 flex-1" />
-            <Skeleton class="h-4 w-16 shrink-0" />
-          </div>
-        {/each}
+    <span class="sr-only" role="status" aria-live="polite">Aufgaben werden geladen …</span>
+    <div class="grid gap-6 lg:grid-cols-[3fr_2fr]" aria-hidden="true">
+      <div class="space-y-6">
+        <Skeleton class="h-52 rounded-xl" />
+        <Skeleton class="h-36 rounded-xl" />
       </div>
-    </div>
-    <div class="space-y-3" aria-hidden="true">
-      <Skeleton class="h-4 w-44" />
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <Skeleton class="h-28 rounded-xl" />
-        <Skeleton class="h-28 rounded-xl" />
-      </div>
+      <Skeleton class="h-36 rounded-xl" />
     </div>
   {:else if hasError}
-    <!-- Der Fehler ersetzt die Kacheln, statt über ihnen zu stehen: darunter
-         stünden sonst lauter Nullen, die wie ein echter Kontostand aussehen
-         (issue #381). Wer das Warum sucht, findet den globalen Hinweis
-         „Server nicht erreichbar" als Toast. -->
     <ErrorState
       title="Daten konnten nicht geladen werden"
-      message="Verträge und Rechnungen sind gerade nicht abrufbar. Bis dahin werden hier keine Zahlen angezeigt — sie wären nicht die echten."
+      message="Deine Rechnungen sind gerade nicht abrufbar. Was zu tun ist, lässt sich deshalb nicht sagen."
       onRetry={load}
     />
-  {:else}
-    {#if insuredWarning}
-      <ErrorState variant="warning" message={insuredWarning} onRetry={load} />
-    {/if}
-    {#if rollupWarning}
-      <ErrorState
-        variant="warning"
-        title="Selbstbehalt-Stand unvollständig"
-        message={rollupWarning}
-        onRetry={load}
-      />
-    {/if}
-
-    <!-- Stats tiles -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <Card>
-        <CardHeader class="pb-2">
-          <CardDescription class="truncate">Offene Rechnungen</CardDescription>
-        </CardHeader>
-        <CardContent class="flex flex-col gap-1">
-          <p class="text-2xl font-bold tabular-nums">{openInvoices.length}</p>
-          <div class="min-h-5">
-            {#if dueParts.length > 0}
-              <p class="text-xs text-muted-foreground truncate">{dueParts.join(' · ')}</p>
-            {/if}
-            {#if openInvoices.length > 0}
-              <a href="#offene-rechnungen" class={tileLinkClass}>Anzeigen →</a>
-            {/if}
-            {#if awaitingAnswer.length > 0}
-              <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- query string appended to a resolved path -->
-              <a href={awaitingAnswerHref} class={`block ${tileLinkClass}`}>
-                {awaitingAnswer.length} in Klärung →
-              </a>
-            {/if}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader class="pb-2">
-          <CardDescription class="truncate">Ausstehende Einreichungen</CardDescription>
-        </CardHeader>
-        <CardContent class="flex flex-col gap-1">
-          <p class="text-2xl font-bold tabular-nums">{pendingSubmissions.length}</p>
-          <div class="min-h-5">
-            {#if pendingSubmissions.length > 0}
-              <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- query string appended to a resolved path -->
-              <a href={pendingSubmissionsHref} class={tileLinkClass}>Anzeigen →</a>
-            {/if}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader class="pb-2">
-          <CardDescription class="truncate">Jahr {year}</CardDescription>
-        </CardHeader>
-        <CardContent class="flex flex-col gap-1">
-          <p class="text-2xl font-bold tabular-nums">{yearInvoiceCount}</p>
-          <div class="min-h-5">
-            {#if totalAmount > 0}
-              <p class="text-muted-foreground truncate text-xs">
-                {formatEur(totalAmount)}{#if eligibleAmount > 0}, {formatEur(eligibleAmount)}
-                  erstattungsfähig{/if}
-              </p>
-            {/if}
-            <a href={resolve('/stats')} class={tileLinkClass}>Zur Auswertung →</a>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader class="pb-2">
-          <CardDescription class="truncate">Verträge</CardDescription>
-        </CardHeader>
-        <CardContent class="flex flex-col gap-1">
-          <p class="text-2xl font-bold tabular-nums">{contractCount}</p>
-          <div class="min-h-5">
-            <a href={resolve('/contracts')} class={tileLinkClass}>Verwalten →</a>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-
-    <!-- Open invoices -->
-    {#if openInvoices.length > 0}
-      <div class="space-y-3" id="offene-rechnungen">
-        <h2 class="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-          Offene Rechnungen
-        </h2>
-        <div class="rounded-md border border-border bg-card shadow-sm overflow-hidden">
-          {#each openInvoices.slice(0, 5) as invoice (invoice.id)}
-            <a href={resolve('/invoices/[id]', { id: invoice.id })} class={invoiceRowClass}>
-              <span class="flex items-center justify-between gap-2 sm:contents">
-                <span class="text-muted-foreground sm:order-1">
-                  {formatDate(invoice.invoice_date)}
-                </span>
-                <span class="flex flex-wrap justify-end gap-1 sm:order-4">
-                  {#if invoice.status.clarification === 'in_klärung'}
-                    <InvoiceBadge status={invoice.status.clarification} />
-                  {/if}
-                  <InvoiceBadge status={invoice.status.submission} />
-                  <PaymentDueBadge {invoice} />
-                </span>
-              </span>
-              <span class="flex items-center justify-between gap-2 sm:contents">
-                <span class="min-w-0 sm:order-2">
-                  <span class="block truncate">{invoice.provider_name}</span>
-                  <span class="block text-xs font-normal text-muted-foreground truncate">
-                    {insuredLabelById.get(invoice.insured_person_id) ?? 'Versicherte Person'}
-                  </span>
-                </span>
-                <span class="text-right font-medium tabular-nums shrink-0 sm:order-3">
-                  {formatEur(invoice.total_amount)}
-                </span>
-              </span>
-            </a>
-          {/each}
-          {#if openInvoices.length > 5}
-            <a
-              href={resolve('/invoices')}
-              class="block px-4 py-2 text-center text-sm text-primary hover:underline border-t border-border bg-muted/30"
-            >
-              + {openInvoices.length - 5} weitere →
-            </a>
-          {/if}
-        </div>
-      </div>
-    {/if}
-
-    <!-- Selbstbehalt & BRE status — one merged card per person (issue #261),
-         sorted by Ampel priority (most actionable first). -->
-    {#if insuredPersons.length > 0}
-      <div class="space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-            Selbstbehalt & BRE-Status
-          </h2>
-          <a href={resolve('/insured')} class="text-xs text-primary hover:underline font-medium">
-            Alle Versicherten →
-          </a>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {#each personCards as { ip, radar } (ip.id)}
-            <PersonStatusCard
-              insuredPerson={ip}
-              {radar}
-              href={resolve('/insured/[id]', { id: ip.id })}
-            />
-          {/each}
-        </div>
-      </div>
-    {:else if contractCount === 0}
+  {:else if insuredPersons?.length === 0 && invoices.length === 0}
+    {#if contractCount === 0}
       <EmptyState message="Noch keine Verträge angelegt.">
         {#snippet action()}
           <Button href={resolve('/contracts/new')}>Ersten Vertrag anlegen</Button>
@@ -406,5 +269,162 @@
         {/snippet}
       </EmptyState>
     {/if}
+  {:else}
+    {#if insuredPersons === null}
+      <ErrorState
+        variant="warning"
+        message="Die versicherten Personen konnten nicht geladen werden. Ob sich Einreichen lohnt, steht deshalb nicht hier."
+        onRetry={load}
+      />
+    {/if}
+
+    <div class="grid items-start gap-6 lg:grid-cols-[3fr_2fr]">
+      <div class="min-w-0 space-y-6">
+        {#if first}
+          <Card>
+            <CardContent class="space-y-4">
+              <div class="space-y-1">
+                {#each taskReasons(first) as reason (reason.text)}
+                  <p class={cn('flex items-center gap-2', REASON_CLASS[reason.tone])}>
+                    {#if first.step === 'bezahlen'}
+                      <ClockIcon class="size-4 shrink-0" aria-hidden="true" />
+                    {/if}
+                    <span class="block first-letter:uppercase">{reason.text}</span>
+                  </p>
+                {/each}
+                <h2 class="text-xl font-bold break-words">{taskTitle(first)}</h2>
+                <p class="text-muted-foreground">
+                  {[
+                    personOf(first.invoice),
+                    `Rechnung vom ${formatDate(first.invoice.invoice_date)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </div>
+              <p class="text-3xl font-bold tabular-nums">{formatEur(first.invoice.total_amount)}</p>
+              <div class="flex gap-2">
+                {@render taskButton(first, true)}
+                {#if first.step === 'bezahlen' || first.step === 'einreichen'}
+                  <Button
+                    variant="outline"
+                    class="h-11 px-4 text-base"
+                    href={invoiceHref(first.invoice)}
+                    aria-label={`Ansehen: ${first.invoice.provider_name}`}
+                  >
+                    Ansehen
+                  </Button>
+                {/if}
+              </div>
+            </CardContent>
+          </Card>
+        {:else}
+          <Card>
+            <CardContent class="flex flex-col items-start gap-4">
+              <p class="flex items-center gap-2 text-base font-semibold">
+                <CircleCheckIcon class="size-5 shrink-0 text-success" aria-hidden="true" />
+                {invoices.length === 0 ? 'Noch keine Rechnungen erfasst' : 'Alles erledigt'}
+              </p>
+              <Button class="h-11 px-4 text-base" href={resolve('/invoices/new')}>
+                {invoices.length === 0 ? 'Erste Rechnung erfassen' : 'Rechnung erfassen'}
+              </Button>
+            </CardContent>
+          </Card>
+        {/if}
+
+        {#if later.length > 0}
+          <section class="space-y-2" aria-labelledby="today-later">
+            <h2 id="today-later" class={sectionTitleClass}>Danach</h2>
+            <Card class="gap-0 py-0">
+              <ul>
+                {#each shownLater as task (task.invoice.id)}
+                  <TodayRow
+                    invoice={task.invoice}
+                    href={invoiceHref(task.invoice)}
+                    person={personOf(task.invoice)}
+                    reasons={taskReasons(task)}
+                  >
+                    {#snippet action()}{@render taskButton(task, false)}{/snippet}
+                  </TodayRow>
+                {/each}
+              </ul>
+              {@render unfold(later.length - shownLater.length, () => (allTasksShown = true))}
+            </Card>
+          </section>
+        {/if}
+
+        {#if overview.waiting.length > 0}
+          <section class="space-y-2" aria-labelledby="today-waiting">
+            <h2 id="today-waiting" class={sectionTitleClass}>Läuft gerade</h2>
+            <Card class="gap-0 py-0">
+              <ul>
+                {#each shownWaiting as entry (entry.invoice.id)}
+                  {@const label = entry.waitingFor === 'ueberweisung' ? 'Ansehen' : 'Eintragen'}
+                  <TodayRow
+                    invoice={entry.invoice}
+                    href={invoiceHref(entry.invoice)}
+                    person={personOf(entry.invoice)}
+                    reasons={[waitingReason(entry)]}
+                  >
+                    {#snippet action()}
+                      <Button
+                        variant="outline"
+                        class="h-11 px-4"
+                        href={invoiceHref(entry.invoice)}
+                        aria-label={`${label}: ${entry.invoice.provider_name}`}
+                      >
+                        {label}
+                      </Button>
+                    {/snippet}
+                  </TodayRow>
+                {/each}
+              </ul>
+              {@render unfold(
+                overview.waiting.length - shownWaiting.length,
+                () => (allWaitingShown = true),
+              )}
+            </Card>
+          </section>
+        {/if}
+      </div>
+
+      {#if outlooks.length > 0}
+        <section class="min-w-0 space-y-2" aria-labelledby="today-outlook">
+          <h2 id="today-outlook" class={sectionTitleClass}>Lohnt sich Einreichen {year}?</h2>
+          <ul>
+            {#each outlooks as { person, radar, awaiting } (person.id)}
+              <li>
+                <a href={resolve('/insured/[id]', { id: person.id })} class={personLinkClass}>
+                  <span class="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <span class="font-semibold">{insuredPersonLabel(person)}</span>
+                    <span class="text-sm text-muted-foreground tabular-nums">
+                      {submissionOutlook(radar, awaiting)}
+                    </span>
+                  </span>
+                  <!-- Decorative: the text above says the same. -->
+                  <Progress
+                    class="h-1.5"
+                    value={radar.gcpThreshold > 0
+                      ? Math.min(100, (radar.R_Y / radar.gcpThreshold) * 100)
+                      : 0}
+                    aria-hidden="true"
+                  />
+                </a>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+    </div>
   {/if}
 </div>
+
+{#if paying}
+  <PaymentDialog
+    invoice={paying}
+    offerSubmission={leadsToSubmission(paying, radarOf)}
+    onSaved={paymentSaved}
+    onQueued={(message) => toast(message)}
+    onClose={() => (paying = null)}
+  />
+{/if}

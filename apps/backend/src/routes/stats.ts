@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // `/api/stats` aggregation endpoints (§5.4, issues #13 and #239). These are
-// read-only roll-ups that drive the dashboard (#23) and the statistics page
-// (#28):
+// read-only roll-ups that drive the statistics page (#28):
 //   - `GET /year/:year`                 calendar-year totals (costs, refunds, BRE)
 //   - `GET /bre/:insuredPersonId`       an insured person's premium-refund ladder
 //   - `GET /positions/:insuredPersonId` positions-by-Leistungsjahr roll-up (§8.5.1)

@@ -71,16 +71,45 @@ async function tabbedIdsUntil(page: Page, untilId: string, max = 60): Promise<st
 }
 
 test.describe('axe: core flows', () => {
-  test('dashboard — empty and populated', async ({ page }) => {
+  test('start page — empty, with a task, and with an invoice that is under way', async ({
+    page,
+  }) => {
     await mockBackend(page, { populated: false });
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+    await expect(page.getByText('Noch keine Verträge angelegt.')).toBeVisible();
     await expectNoViolations(page);
 
     await mockBackend(page, { populated: true });
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Offene Rechnungen' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Rechnung von .* prüfen$/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^Lohnt sich Einreichen/ })).toBeVisible();
     await expectNoViolations(page);
+
+    await mockBackend(page, {
+      populated: true,
+      invoiceStatus: { review: 'geprüft', payment: 'bezahlt', submission: 'eingereicht' },
+    });
+    await page.goto('/');
+    await expect(page.getByRole('region', { name: 'Läuft gerade' })).toBeVisible();
+    await expectNoViolations(page);
+  });
+
+  test('start page — the payment dialog keeps the focus and gives it back', async ({ page }) => {
+    await mockBackend(page, {
+      populated: true,
+      invoiceStatus: { review: 'geprüft', clarification: 'geklärt' },
+    });
+    await page.goto('/');
+    const pay = page.getByRole('button', { name: /^Ist bezahlt: / });
+    await pay.click();
+    const dialog = page.getByRole('dialog', { name: 'Wann bezahlt?' });
+    await expect(dialog).toBeVisible();
+    await expectNoViolations(page);
+    expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(pay).toBeFocused();
   });
 
   test('invoices list — empty and populated', async ({ page }) => {
@@ -396,7 +425,7 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
   });
 
-  test('dashboard — Server nicht erreichbar', async ({ page }) => {
+  test('start page — Server nicht erreichbar', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await abortApi(page);
 
