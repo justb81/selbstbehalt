@@ -256,13 +256,6 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
   });
 
-  test('scan route redirects into the invoice form', async ({ page }) => {
-    await mockBackend(page, { populated: true });
-    await page.goto('/invoices/scan');
-    await expect(page).toHaveURL(/\/invoices\/new$/);
-    await expectNoViolations(page);
-  });
-
   test('contracts list — empty and populated', async ({ page }) => {
     await mockBackend(page, { populated: false });
     await page.goto('/contracts');

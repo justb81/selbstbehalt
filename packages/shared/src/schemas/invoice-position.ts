@@ -12,9 +12,9 @@ import { roundCents } from '../utils/money.js';
  * nested inside their parent invoice (`POST /api/invoices`): the FK comes from
  * the freshly inserted invoice, so a body-level `invoice_id` would be redundant.
  *
- * The write-side schemas below layer {@link refineNonScheduleAmount} on top; this
- * raw object is kept separate so `.extend()`/`.partial()` stay available (a
- * refined schema is a ZodEffects and can no longer be extended). The persisted
+ * {@link invoicePositionInputSchema} layers {@link refineNonScheduleAmount} on top;
+ * this raw object is kept separate so `.extend()` stays available (a refined
+ * schema can no longer be extended). The persisted
  * read schema ({@link invoicePositionSchema}) deliberately omits that refinement —
  * see the note there.
  */
@@ -76,7 +76,7 @@ const invoicePositionFields = z
  * For non-fee-schedule categories (Auslagenersatz, Arznei-/Hilfsmittel) the amount is
  * `quantity × base_amount` (Anzahl × Basis) — enforce that `charged_amount` matches, to
  * the cent. GOÄ/GOZ/GOT positions (Basis × Steigerungsfaktor × Anzahl) are unconstrained.
- * Defensive: skips the check when the relevant fields are absent (partial updates).
+ * Defensive: skips the check when the relevant fields are absent.
  */
 function refineNonScheduleAmount(
   data: {
@@ -102,16 +102,11 @@ function refineNonScheduleAmount(
 export const invoicePositionInputSchema =
   invoicePositionFields.superRefine(refineNonScheduleAmount);
 
-/** Full create payload, including the `invoice_id` FK the server persists. */
-export const invoicePositionCreateSchema = invoicePositionFields
-  .extend({ invoice_id: uuid })
-  .superRefine(refineNonScheduleAmount);
-
 /**
  * A persisted invoice line, as read back from the server. Note this table carries
  * no `created_at` — its only server-assigned field is `id`.
  *
- * Unlike the write-side schemas this does **not** enforce {@link refineNonScheduleAmount}:
+ * Unlike the write-side schema this does **not** enforce {@link refineNonScheduleAmount}:
  * `charged_amount == Anzahl × Basis` is a write-time invariant, and a response schema
  * must faithfully deserialize whatever is already persisted. Positions created before the
  * non-fee-schedule model (#248) stored `base_amount = 0` alongside a non-zero
@@ -127,11 +122,5 @@ export const invoicePositionSchema = invoicePositionFields.extend({
   id: uuid,
 });
 
-export const invoicePositionUpdateSchema = invoicePositionFields
-  .partial()
-  .superRefine(refineNonScheduleAmount);
-
 export type InvoicePositionInput = z.infer<typeof invoicePositionInputSchema>;
-export type InvoicePositionCreate = z.infer<typeof invoicePositionCreateSchema>;
 export type InvoicePosition = z.infer<typeof invoicePositionSchema>;
-export type InvoicePositionUpdate = z.infer<typeof invoicePositionUpdateSchema>;

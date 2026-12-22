@@ -9,30 +9,24 @@
   time from the amounts (`isNonReimbursable`) and is never persisted — there is no such
   `invoice_status_events` value and no such submission state.
 -->
-<script lang="ts">
-  import type { InvoiceStatusEventValue } from '@selbstbehalt/shared';
-  import { Badge } from '#lib/components/ui/badge/index.js';
-  import { cn } from '@selbstbehalt/ui/utils';
+<script module lang="ts">
+  import { INVOICE_STATUS_LABELS, type InvoiceStatusEventValue } from '@selbstbehalt/shared';
 
   /** A real event value, or the derived display-only "nothing to submit" state. */
   export type InvoiceBadgeStatus = InvoiceStatusEventValue | 'nicht_erstattungsfaehig';
 
-  let { status }: { status: InvoiceBadgeStatus } = $props();
-
-  const LABELS: Record<InvoiceBadgeStatus, string> = {
-    neu: 'Neu',
-    geprüft: 'Geprüft',
-    keine_rückfrage: 'Keine Rückfrage',
-    in_klärung: 'In Klärung',
-    geklärt: 'Geklärt',
-    strittig: 'Strittig',
-    offen: 'Offen',
-    bezahlt: 'Bezahlt',
-    nicht_eingereicht: 'Nicht eingereicht',
-    eingereicht: 'Eingereicht',
-    erstattet: 'Erstattet',
+  export const INVOICE_BADGE_LABELS: Record<InvoiceBadgeStatus, string> = {
+    ...INVOICE_STATUS_LABELS,
     nicht_erstattungsfaehig: 'Nicht erstattungsfähig',
   };
+</script>
+
+<script lang="ts">
+  import { Badge } from '#lib/components/ui/badge/index.js';
+  import { cn } from '@selbstbehalt/ui/utils';
+  import { badgeTintClass } from '#lib/utils/variant-classes.js';
+
+  let { status }: { status: InvoiceBadgeStatus } = $props();
 
   type BadgeConfig = {
     variant: 'secondary' | 'outline' | 'destructive';
@@ -43,37 +37,31 @@
     neu: { variant: 'secondary' },
     geprüft: {
       variant: 'outline',
-      class:
-        'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-300',
+      class: badgeTintClass.blue,
     },
     keine_rückfrage: { variant: 'secondary' },
     in_klärung: {
       variant: 'outline',
-      class:
-        'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300',
+      class: badgeTintClass.amber,
     },
     geklärt: {
       variant: 'outline',
-      class:
-        'border-green-300 bg-green-50 text-green-700 dark:border-green-700 dark:bg-green-950 dark:text-green-300',
+      class: badgeTintClass.green,
     },
     strittig: { variant: 'destructive' },
     offen: { variant: 'secondary' },
     bezahlt: {
       variant: 'outline',
-      class:
-        'border-green-300 bg-green-50 text-green-700 dark:border-green-700 dark:bg-green-950 dark:text-green-300',
+      class: badgeTintClass.green,
     },
     nicht_eingereicht: { variant: 'secondary' },
     eingereicht: {
       variant: 'outline',
-      class:
-        'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300',
+      class: badgeTintClass.amber,
     },
     erstattet: {
       variant: 'outline',
-      class:
-        'border-green-300 bg-green-50 text-green-700 dark:border-green-700 dark:bg-green-950 dark:text-green-300',
+      class: badgeTintClass.green,
     },
     nicht_erstattungsfaehig: { variant: 'outline' },
   };
@@ -82,5 +70,5 @@
 </script>
 
 <Badge variant={config.variant} class={cn(config.class)}>
-  {LABELS[status]}
+  {INVOICE_BADGE_LABELS[status]}
 </Badge>

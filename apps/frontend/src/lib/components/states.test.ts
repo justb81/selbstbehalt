@@ -26,6 +26,14 @@ describe('ErrorState', () => {
     expect(alert).toHaveTextContent('Serverfehler');
   });
 
+  it.each([
+    ['error', 'Fehler beim Laden'],
+    ['warning', 'Teilweise geladen'],
+  ] as const)('titles the %s variant „%s" by default', (variant, heading) => {
+    render(ErrorState, { props: { variant } });
+    expect(screen.getByRole('alert')).toHaveTextContent(heading);
+  });
+
   it('omits the retry button when no handler is given', () => {
     render(ErrorState);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();

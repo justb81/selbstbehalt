@@ -8,8 +8,7 @@
   import { onMount } from 'svelte';
   import { resolve } from '$app/paths';
   import { api } from '#lib/api/index.js';
-  import type { Person } from '#lib/api/resources.js';
-  import { formatDate } from '@selbstbehalt/shared';
+  import { formatDate, type Person } from '@selbstbehalt/shared';
   import LoadingState from '#lib/components/LoadingState.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
@@ -52,7 +51,7 @@
   {#if loading}
     <LoadingState label="Personen werden geladen …" />
   {:else if error}
-    <ErrorState title="Fehler beim Laden" message={error} onRetry={load} />
+    <ErrorState message={error} onRetry={load} />
   {:else if persons.length === 0}
     <EmptyState message="Noch keine Personen angelegt.">
       {#snippet action()}

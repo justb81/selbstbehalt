@@ -16,9 +16,7 @@ import {
   breStructureSchema,
 } from './insured-person.js';
 import { invoiceCreateSchema, invoiceSchema } from './invoice.js';
-import { invoicePositionCreateSchema, invoicePositionSchema } from './invoice-position.js';
-import { submissionCreateSchema } from './submission.js';
-import { brePeriodCreateSchema } from './bre-period.js';
+import { invoicePositionInputSchema, invoicePositionSchema } from './invoice-position.js';
 
 const UUID = '3f9a8c2e-1d4b-4c6a-9e2f-7b1c0d5e6a7f';
 
@@ -218,9 +216,8 @@ describe('invoiceCreateSchema', () => {
   });
 });
 
-describe('invoicePositionCreateSchema', () => {
+describe('invoicePositionInputSchema', () => {
   const base = {
-    invoice_id: UUID,
     goae_number: '0340',
     treatment_date: '2026-06-01',
     multiplier: 2.3,
@@ -229,15 +226,15 @@ describe('invoicePositionCreateSchema', () => {
   };
 
   it('accepts a valid position', () => {
-    expect(invoicePositionCreateSchema.safeParse(base).success).toBe(true);
+    expect(invoicePositionInputSchema.safeParse(base).success).toBe(true);
   });
 
   it('rejects a non-positive multiplier', () => {
-    expect(invoicePositionCreateSchema.safeParse({ ...base, multiplier: 0 }).success).toBe(false);
+    expect(invoicePositionInputSchema.safeParse({ ...base, multiplier: 0 }).success).toBe(false);
   });
 
   it('accepts goae_category: Auslagenersatz (§10 GOÄ) with charged = Anzahl × Basis', () => {
-    const result = invoicePositionCreateSchema.safeParse({
+    const result = invoicePositionInputSchema.safeParse({
       ...base,
       goae_category: 'Auslagenersatz',
       base_amount: 20.11,
@@ -248,7 +245,7 @@ describe('invoicePositionCreateSchema', () => {
   });
 
   it('accepts an empty goae_number for Auslagenersatz — it has no Ziffer to bill under', () => {
-    const result = invoicePositionCreateSchema.safeParse({
+    const result = invoicePositionInputSchema.safeParse({
       ...base,
       goae_number: '',
       goae_category: 'Auslagenersatz',
@@ -259,7 +256,7 @@ describe('invoicePositionCreateSchema', () => {
   });
 
   it('accepts goae_category: Arznei-/Hilfsmittel with charged = Anzahl × Basis', () => {
-    const result = invoicePositionCreateSchema.safeParse({
+    const result = invoicePositionInputSchema.safeParse({
       ...base,
       goae_number: '',
       goae_category: 'Arznei-/Hilfsmittel',
@@ -272,7 +269,7 @@ describe('invoicePositionCreateSchema', () => {
   });
 
   it('rejects a non-fee-schedule position whose Gesamtbetrag ≠ Anzahl × Basis', () => {
-    const result = invoicePositionCreateSchema.safeParse({
+    const result = invoicePositionInputSchema.safeParse({
       ...base,
       goae_number: '',
       goae_category: 'Arznei-/Hilfsmittel',
@@ -285,12 +282,12 @@ describe('invoicePositionCreateSchema', () => {
 
   it('does not apply the Anzahl × Basis rule to GOÄ positions (Basis × Faktor × Anzahl)', () => {
     // base × multiplier: 20.11 × 2.3 = 46.25, unrelated to quantity × base — must stay valid.
-    expect(invoicePositionCreateSchema.safeParse(base).success).toBe(true);
+    expect(invoicePositionInputSchema.safeParse(base).success).toBe(true);
   });
 
   it('rejects an unknown goae_category', () => {
     expect(
-      invoicePositionCreateSchema.safeParse({ ...base, goae_category: 'sonstiges' }).success,
+      invoicePositionInputSchema.safeParse({ ...base, goae_category: 'sonstiges' }).success,
     ).toBe(false);
   });
 });
@@ -338,45 +335,5 @@ describe('invoicePositionSchema (persisted read)', () => {
       charged_amount: 10,
     });
     expect(result.success).toBe(true);
-  });
-});
-
-describe('submissionCreateSchema', () => {
-  it('accepts a submission with an ISO datetime', () => {
-    expect(
-      submissionCreateSchema.safeParse({
-        invoice_id: UUID,
-        submitted_at: '2026-06-02T09:00:00Z',
-        submitted_via: 'email',
-        expected_refund: 62.5,
-      }).success,
-    ).toBe(true);
-  });
-
-  it('rejects an unknown submission channel', () => {
-    expect(
-      submissionCreateSchema.safeParse({ invoice_id: UUID, submitted_via: 'fax' }).success,
-    ).toBe(false);
-  });
-});
-
-describe('brePeriodCreateSchema', () => {
-  it('accepts a valid period', () => {
-    expect(
-      brePeriodCreateSchema.safeParse({ insured_person_id: UUID, year: 2026, streak_years: 1 })
-        .success,
-    ).toBe(true);
-  });
-
-  it('rejects an implausible year', () => {
-    expect(brePeriodCreateSchema.safeParse({ insured_person_id: UUID, year: 1700 }).success).toBe(
-      false,
-    );
-  });
-
-  it('rejects a non-integer year', () => {
-    expect(brePeriodCreateSchema.safeParse({ insured_person_id: UUID, year: 2026.5 }).success).toBe(
-      false,
-    );
   });
 });

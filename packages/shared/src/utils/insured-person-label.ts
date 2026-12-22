@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// The one place that decides how a versicherte Person is named in the UI.
+// The one place that decides how a Person and a versicherte Person are named in the UI.
+
+import type { Person } from '../schemas/person.js';
+import { formatDate } from './date.js';
 
 /**
  * The fields a label may be derived from. Kept structural (rather than a
@@ -29,4 +32,16 @@ export function insuredPersonLabel(insuredPerson: InsuredPersonLabelSource): str
     insuredPerson.kvnr?.trim() ||
     'Versicherte Person'
   );
+}
+
+/**
+ * Display name of a natural person. `withBirthDate` appends the birth date, when
+ * one is stored, for pickers where two persons may share a name.
+ */
+export function personLabel(
+  person: Pick<Person, 'name' | 'birth_date'>,
+  { withBirthDate = false }: { withBirthDate?: boolean } = {},
+): string {
+  if (!withBirthDate || !person.birth_date) return person.name;
+  return `${person.name} (geb. ${formatDate(person.birth_date)})`;
 }

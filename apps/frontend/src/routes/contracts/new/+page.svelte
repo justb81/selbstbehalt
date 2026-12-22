@@ -10,9 +10,9 @@
   import { onMount } from 'svelte';
   import { api, ApiError } from '#lib/api/index.js';
   import {
+    personLabel,
     CONTRACT_TYPE_LABELS,
     contractTypeValues,
-    formatDate,
     todayIso,
     type ContractType,
     type Person,
@@ -23,17 +23,8 @@
   import { Card, CardContent } from '@selbstbehalt/ui/card';
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
   import { Textarea } from '@selbstbehalt/ui/textarea';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@selbstbehalt/ui/select';
+  import OptionSelect from '#lib/components/OptionSelect.svelte';
   import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-
-  const personLabel = (person: Person) =>
-    `${person.name}${person.birth_date ? ` (geb. ${formatDate(person.birth_date)})` : ''}`;
 
   let persons = $state<Person[]>([]);
   let loadingPersons = $state(true);
@@ -145,24 +136,16 @@
 
             <div class="space-y-1">
               <Label for="type">Vertragsart <span class="text-destructive">*</span></Label>
-              <Select
-                type="single"
+              <OptionSelect
+                id="type"
                 value={type}
-                onValueChange={(v: string) => (type = v as ContractType)}
+                onValueChange={(v) => (type = v as ContractType)}
                 items={contractTypeValues.map((t) => ({
                   value: t,
                   label: CONTRACT_TYPE_LABELS[t],
                 }))}
-              >
-                <SelectTrigger id="type" class="w-full">
-                  <SelectValue placeholder="Bitte wählen …" />
-                </SelectTrigger>
-                <SelectContent>
-                  {#each contractTypeValues as t (t)}
-                    <SelectItem value={t} label={CONTRACT_TYPE_LABELS[t]} />
-                  {/each}
-                </SelectContent>
-              </Select>
+                placeholder="Bitte wählen …"
+              />
             </div>
 
             <div class="space-y-1">
@@ -253,21 +236,16 @@
                       </Button>
                     </p>
                   {:else}
-                    <Select
-                      type="single"
+                    <OptionSelect
+                      id="person"
                       value={policyholderPersonId}
-                      onValueChange={(v: string) => (policyholderPersonId = v ?? '')}
-                      items={persons.map((p) => ({ value: p.id, label: personLabel(p) }))}
-                    >
-                      <SelectTrigger id="person" class="w-full">
-                        <SelectValue placeholder="Bitte wählen …" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {#each persons as person (person.id)}
-                          <SelectItem value={person.id} label={personLabel(person)} />
-                        {/each}
-                      </SelectContent>
-                    </Select>
+                      onValueChange={(v) => (policyholderPersonId = v)}
+                      items={persons.map((p) => ({
+                        value: p.id,
+                        label: personLabel(p, { withBirthDate: true }),
+                      }))}
+                      placeholder="Bitte wählen …"
+                    />
                   {/if}
                 </div>
               {/if}

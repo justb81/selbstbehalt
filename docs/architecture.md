@@ -1824,9 +1824,14 @@ sich der Leistungsbereich **pro Position manuell
 korrigieren** (`InvoiceReview` mit `showBenefitCategory`): z. B. eine beim Kieferorthopäden
 miterbrachte Zahnreinigung auf `zahnbehandlung`, während die übrigen Positionen
 `kieferorthopaedie` bleiben. Die gewählte `benefit_category` wird je Position persistiert
-(§5.5) und ist beim erneuten Bearbeiten angeheftet (nicht automatisch neu abgeleitet);
-`resolveBenefitCategory` bevorzugt daher stets einen gesetzten Wert. Berechnungsschritte
-je Kategorie-Gruppe:
+(§5.5) und ist beim erneuten Bearbeiten angeheftet (nicht automatisch neu abgeleitet).
+
+Welchen Leistungsbereich eine Position hat, beantwortet genau ein Helfer,
+`resolveInvoiceBenefitCategories` (`lib/utils/benefit-category.ts`): beim Speichern ebenso wie
+überall, wo gespeicherte Positionen gelesen werden (Erstattungs-Erfassung je Bereich,
+Erklärung auf der Rechnung, `priorClaims`). Ein gesetzter Wert hat Vorrang; fehlt er
+(Positionen aus Import oder API ohne `benefit_category`), folgt die Auslagen-Herleitung
+(unten) und zuletzt der `provider_type`-Default. Berechnungsschritte je Kategorie-Gruppe:
 
 1. **Wartezeit prüfen** — liegt `invoiceDate` vor `coverageStart + waiting_period_months`,
    ist der Betrag nicht erstattungsfähig (`appliedPct = 0`, `cappedBy = 'waiting_period'`).
@@ -1888,9 +1893,8 @@ ist deshalb im Review für **jede** Kategorie umstellbar.
 Materialkosten) und §9-GOZ-`Material-/Laborkosten` sind **kein** pauschaler Auslagenersatz —
 zahntechnische Leistungen erstatten PKV-Tarife quotal (Zahnersatz-/KFO-Quote, Staffeln, Limits).
 Sie durchlaufen daher die normale fünfstufige Pipeline. Da sie keine Ziffer und damit keinen
-Tabellen-Lookup haben, wird ihre `benefit_category` zur Berechnungszeit **deterministisch abgeleitet**
-(transient, nichts persistiert, keine Zusatzeingabe) — analog dazu, wie Ziffern-Positionen ihre
-Kategorie transient aus dem Lookup beziehen. Der reine Helfer `deriveAuslagenBenefitCategory(positions,
+Tabellen-Lookup haben, wird ihre `benefit_category` **deterministisch abgeleitet** (ohne
+Zusatzeingabe), solange die Position keine gespeicherte trägt. Der reine Helfer `deriveAuslagenBenefitCategory(positions,
 feeSchedule, providerType)`:
 
 1. **Betragsgewichtete Dominanz** der Honorar-Positionen derselben Gebührenordnung (§9-GOZ →
@@ -2246,7 +2250,7 @@ gekennzeichnet.
 
 - **Kein verstecktes `Date.now()`.** Domänen-Helfer nehmen einen injizierbaren
   Stichtag (`asOf`, `DateInput`) und rechnen über `toCalendarDate` bzw.
-  `currentLeistungsjahr`. Tests geben den Stichtag vor; ohne das wären
+  `leistungsjahrOf`. Tests geben den Stichtag vor; ohne das wären
   BRE-Staffel, Leistungsjahr und Zahlungsfristen nicht reproduzierbar prüfbar.
 - **Engine-Naht statt Mock-Bibliothek.** Die ONNX-Runtime hängt hinter einer
   injizierbaren Schnittstelle (Kapitel 5.3), sodass die Scan-Kette ohne WASM und
@@ -2399,7 +2403,7 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **Beitragsrückerstattung (BRE)** | Rückzahlung eines Teils der Jahresbeiträge, wenn im Leistungsjahr keine Erstattung in Anspruch genommen wurde. Meist als Staffel: je länger leistungsfrei, desto mehr Monatsbeiträge | `insured_persons.bre_structure`, `bre_periods`, `utils/bre.ts` |
 | **Leistungsfreiheit** | ein Jahr, in dem keine Erstattung beim Versicherer geltend gemacht wurde — Voraussetzung für die BRE | abgeleitet aus dem Submission-Track (6.2) |
 | **Aufbaujahr / Zahnstaffel** | Staffelstufen, die sich über mehrere Jahre aufbauen (BRE-Leiter bzw. der über Jahre steigende Zahnersatz-Erstattungssatz) | `bre_structure.tiers`, `included_benefits.annual_staffel` |
-| **Leistungsjahr** | das Jahr, dem eine Position wirtschaftlich zugerechnet wird: das Jahr des **`treatment_date`** der Position — nicht des Rechnungs- oder Einreichungsdatums | `invoice_positions.treatment_date`, `currentLeistungsjahr` |
+| **Leistungsjahr** | das Jahr, dem eine Position wirtschaftlich zugerechnet wird: das Jahr des **`treatment_date`** der Position — nicht des Rechnungs- oder Einreichungsdatums | `invoice_positions.treatment_date`, `leistungsjahrOf` |
 | **Günstigerprüfung (GP)** | die Entscheidung, ob ein Leistungsjahr einer versicherten Person beim Versicherer eingereicht oder selbst gezahlt wird | Kapitel 8.5, `utils/guenstiger-pruefung.ts` |
 | **Leistungsbereich** (`benefit_category`) | der **Tarifbereich** einer Position (`ambulant`, `zahnbehandlung`, `zahnersatz`, `kieferorthopaedie`, …). Bestimmt allein den Erstattungssatz — nicht zu verwechseln mit der Gebührenordnung der Position | `invoice_positions.benefit_category`, `utils/benefit-category.ts` |
 | **GOÄ / GOZ / GOT** | Gebührenordnung für Ärzte / für Zahnärzte / für Tierärzte — die Rechtsgrundlage der Abrechnung. Amtliche Werke, öffentlich | `data/{goae,goz,got}.json`, Kapitel 8.3 |

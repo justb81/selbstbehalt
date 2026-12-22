@@ -6,15 +6,8 @@
   per affected service year. Links to the full year verdict on the insured person's page.
   Replaces the standalone GCPCard on the invoice detail page.
 -->
-<script lang="ts">
-  import { resolve } from '$app/paths';
-  import { formatEur } from '@selbstbehalt/shared';
-  import { cn } from '@selbstbehalt/ui/utils';
-  import { Card, CardContent, CardHeader } from '@selbstbehalt/ui/card';
-  import { Badge } from '#lib/components/ui/badge/index.js';
-  import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
-
-  interface YearContribution {
+<script module lang="ts">
+  export interface YearContribution {
     /** Service year Y (from treatment_date). */
     year: number;
     /** This invoice's share of R_Y for year Y. */
@@ -29,6 +22,15 @@
      */
     alreadyBroken: boolean;
   }
+</script>
+
+<script lang="ts">
+  import { resolve } from '$app/paths';
+  import { formatEur } from '@selbstbehalt/shared';
+  import { cn } from '@selbstbehalt/ui/utils';
+  import { Card, CardContent, CardHeader } from '@selbstbehalt/ui/card';
+  import { Badge } from '#lib/components/ui/badge/index.js';
+  import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 
   let {
     contributions,
@@ -46,79 +48,71 @@
     Günstigerprüfung — Beitrag dieser Rechnung
   </h2>
 
-  {#if contributions.length === 0}
-    <div
-      class="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground"
+  {#each contributions as c (c.year)}
+    {@const overThreshold = c.totalR_Y > c.selbstbehalt}
+    {@const shareOfThreshold = c.selbstbehalt > 0 ? c.amount / c.selbstbehalt : 1}
+    <Card
+      class={cn(
+        'border',
+        overThreshold ? 'border-primary/40 bg-primary/5' : 'border-border bg-muted/20',
+      )}
     >
-      Keine Positionen mit Leistungsdatum — Günstigerprüfung nicht möglich.
-    </div>
-  {:else}
-    {#each contributions as c (c.year)}
-      {@const overThreshold = c.totalR_Y > c.selbstbehalt}
-      {@const shareOfThreshold = c.selbstbehalt > 0 ? c.amount / c.selbstbehalt : 1}
-      <Card
-        class={cn(
-          'border',
-          overThreshold ? 'border-primary/40 bg-primary/5' : 'border-border bg-muted/20',
-        )}
-      >
-        <CardHeader class="pb-2 pt-4">
-          <div class="flex items-center justify-between gap-3 flex-wrap">
-            <div class="flex items-center gap-2">
-              <span class="font-semibold text-sm">Leistungsjahr {c.year}</span>
-              {#if c.alreadyBroken}
-                <Badge
-                  variant="outline"
-                  class="border-amber-500/60 text-amber-700 dark:text-amber-400 text-xs"
-                >
-                  Staffel gebrochen
-                </Badge>
-              {/if}
-            </div>
-            <a
-              href={resolve('/insured/[id]', { id: insuredPersonId })}
-              class="flex items-center gap-1 text-xs text-primary hover:underline no-underline"
-            >
-              Vollständiges Verdikt ({insuredLabel})
-              <ArrowRightIcon class="size-3 shrink-0" />
-            </a>
-          </div>
-        </CardHeader>
-
-        <CardContent class="pb-4">
-          <dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
-            <dt class="text-muted-foreground">Beitrag dieser Rechnung</dt>
-            <dd class="text-right font-medium tabular-nums">{formatEur(c.amount)}</dd>
-
-            <dt class="text-muted-foreground">Gesamt-R_Y (alle Rechnungen)</dt>
-            <dd class="text-right font-medium tabular-nums">{formatEur(c.totalR_Y)}</dd>
-
-            <dt class="text-muted-foreground">Jahres-Selbstbehalt</dt>
-            <dd class="text-right font-medium tabular-nums">{formatEur(c.selbstbehalt)}</dd>
-          </dl>
-
-          <div class="mt-3 text-sm">
+      <CardHeader class="pb-2 pt-4">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div class="flex items-center gap-2">
+            <span class="font-semibold text-sm">Leistungsjahr {c.year}</span>
             {#if c.alreadyBroken}
-              <p class="text-amber-700 dark:text-amber-400">
-                Die bereits anerkannten Beträge übersteigen den Selbstbehalt — die BRE-Staffel für {c.year}
-                ist gebrochen. Einreichen ohne BRE-Abzug sinnvoll.
-              </p>
-            {:else if overThreshold}
-              <p class="text-primary">
-                Gesamt-Erstattungsbetrag {formatEur(c.totalR_Y)} übersteigt den Selbstbehalt von
-                {formatEur(c.selbstbehalt)} — erst hier bricht Einreichen die BRE-Staffel.
-              </p>
-            {:else}
-              <p class="text-muted-foreground">
-                Gesamt-Erstattungsbetrag {formatEur(c.totalR_Y)} liegt noch unter dem Selbstbehalt von
-                {formatEur(c.selbstbehalt)} — Einreichen ist folgenlos, die Staffel bleibt erhalten
-                {#if shareOfThreshold < 1}
-                  (diese Rechnung: {Math.round(shareOfThreshold * 100)} % des Selbstbehalts){/if}.
-              </p>
+              <Badge
+                variant="outline"
+                class="border-amber-500/60 text-amber-700 dark:text-amber-400 text-xs"
+              >
+                Staffel gebrochen
+              </Badge>
             {/if}
           </div>
-        </CardContent>
-      </Card>
-    {/each}
-  {/if}
+          <a
+            href={resolve('/insured/[id]', { id: insuredPersonId })}
+            class="flex items-center gap-1 text-xs text-primary hover:underline no-underline"
+          >
+            Vollständiges Verdikt ({insuredLabel})
+            <ArrowRightIcon class="size-3 shrink-0" />
+          </a>
+        </div>
+      </CardHeader>
+
+      <CardContent class="pb-4">
+        <dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+          <dt class="text-muted-foreground">Beitrag dieser Rechnung</dt>
+          <dd class="text-right font-medium tabular-nums">{formatEur(c.amount)}</dd>
+
+          <dt class="text-muted-foreground">Gesamt-R_Y (alle Rechnungen)</dt>
+          <dd class="text-right font-medium tabular-nums">{formatEur(c.totalR_Y)}</dd>
+
+          <dt class="text-muted-foreground">Jahres-Selbstbehalt</dt>
+          <dd class="text-right font-medium tabular-nums">{formatEur(c.selbstbehalt)}</dd>
+        </dl>
+
+        <div class="mt-3 text-sm">
+          {#if c.alreadyBroken}
+            <p class="text-amber-700 dark:text-amber-400">
+              Die bereits anerkannten Beträge übersteigen den Selbstbehalt — die BRE-Staffel für {c.year}
+              ist gebrochen. Einreichen ohne BRE-Abzug sinnvoll.
+            </p>
+          {:else if overThreshold}
+            <p class="text-primary">
+              Gesamt-Erstattungsbetrag {formatEur(c.totalR_Y)} übersteigt den Selbstbehalt von
+              {formatEur(c.selbstbehalt)} — erst hier bricht Einreichen die BRE-Staffel.
+            </p>
+          {:else}
+            <p class="text-muted-foreground">
+              Gesamt-Erstattungsbetrag {formatEur(c.totalR_Y)} liegt noch unter dem Selbstbehalt von
+              {formatEur(c.selbstbehalt)} — Einreichen ist folgenlos, die Staffel bleibt erhalten
+              {#if shareOfThreshold < 1}
+                (diese Rechnung: {Math.round(shareOfThreshold * 100)} % des Selbstbehalts){/if}.
+            </p>
+          {/if}
+        </div>
+      </CardContent>
+    </Card>
+  {/each}
 </div>

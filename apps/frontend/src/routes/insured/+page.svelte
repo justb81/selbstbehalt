@@ -80,7 +80,7 @@
   {#if loading}
     <LoadingState label="Versicherte werden geladen …" />
   {:else if error}
-    <ErrorState title="Fehler beim Laden" message={error} onRetry={load} />
+    <ErrorState message={error} onRetry={load} />
   {:else if groups.length === 0 && !groupWarning}
     <EmptyState message="Noch keine versicherten Personen vorhanden.">
       {#snippet action()}

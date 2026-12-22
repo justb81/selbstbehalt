@@ -4,34 +4,40 @@
   Fälligkeits-Badge für eine Rechnung (issue #288): markiert überfällige und bald
   fällige Zahlungen sowie Terminüberweisungen. Rendert nichts, solange nichts
   anzumerken ist (offen/bezahlt) oder die Hinweise deaktiviert sind — deshalb
-  gefahrlos in jede Statuszelle einsetzbar.
+  gefahrlos in jede Statuszelle einsetzbar. Vorlauf und Zahlungsfrist kommen aus
+  den Einstellungen; die gleichnamigen Props überschreiben sie.
 -->
 <script lang="ts">
   import { formatDate, type Invoice, type PaymentDueState } from '@selbstbehalt/shared';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { cn } from '@selbstbehalt/ui/utils';
+  import { badgeTintClass } from '#lib/utils/variant-classes.js';
+  import { resolvePaymentReminderLeadDays, settings } from '#lib/stores/settings.js';
   import { classifyInvoiceDue, type PaymentDueOptions } from '#lib/utils/payment-reminders.js';
 
   let {
     invoice,
-    leadDays,
-    termDays,
+    leadDays = undefined,
+    termDays = undefined,
     asOf = undefined,
   }: {
     invoice: Invoice;
     /** Reminder lead time in days, or `null` when Fälligkeits-Hinweise are off. */
-    leadDays: number | null;
+    leadDays?: number | null;
     /** Standard-Zahlungsfrist for invoices without a stored Zahlungsziel. */
-    termDays: number;
+    termDays?: number;
     /** Reference day; defaults to today. */
     asOf?: PaymentDueOptions['asOf'];
   } = $props();
 
-  const due = $derived(classifyInvoiceDue(invoice, { leadDays, termDays, asOf }));
-
-  /** Amber = needs attention soon, destructive = already missed. */
-  const ATTENTION =
-    'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300';
+  const due = $derived(
+    classifyInvoiceDue(invoice, {
+      // `null` is a value of its own (hints off), so only `undefined` falls back.
+      leadDays: leadDays === undefined ? resolvePaymentReminderLeadDays($settings) : leadDays,
+      termDays: termDays ?? $settings.defaultPaymentTermDays,
+      asOf,
+    }),
+  );
 
   const label = $derived.by(() => {
     const { state, days, dueDate } = due;
@@ -51,9 +57,10 @@
     }
   });
 
+  /** Amber = needs attention soon, destructive = already missed. */
   const CLASSES: Partial<Record<PaymentDueState, string>> = {
-    faellig_bald: ATTENTION,
-    terminiert_spaet: ATTENTION,
+    faellig_bald: badgeTintClass.amber,
+    terminiert_spaet: badgeTintClass.amber,
   };
 
   const variant = $derived(due.state === 'ueberfaellig' ? 'destructive' : 'outline');

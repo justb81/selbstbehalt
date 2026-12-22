@@ -17,6 +17,7 @@
     formatDate,
     formatEur,
     insuredPersonLabel,
+    leistungsjahrOf,
     type InsuredPerson,
     type Invoice,
     type InvoiceWithPositions,
@@ -28,7 +29,7 @@
   import { api, serverStatus } from '#lib/api/index.js';
   import { resolvePaymentReminderLeadDays, settings } from '#lib/stores/settings.js';
   import { settledTuple } from '#lib/utils/partial-load.js';
-  import { ampelPriority, currentLeistungsjahr } from '#lib/utils/selbstbehalt-radar.js';
+  import { ampelPriority } from '#lib/utils/selbstbehalt-radar.js';
   import {
     awaitsSettlement,
     buildTodayOverview,
@@ -129,7 +130,7 @@
       : tasks;
   });
 
-  const year = currentLeistungsjahr();
+  const year = leistungsjahrOf(new Date());
   // Most actionable person first (issue #261).
   const outlooks = $derived(
     (insuredPersons ?? [])
@@ -324,7 +325,7 @@
                 <CircleCheckIcon class="size-5 shrink-0 text-success" aria-hidden="true" />
                 {invoices.length === 0 ? 'Noch keine Rechnungen erfasst' : 'Alles erledigt'}
               </p>
-              <Button class="h-11 px-4 text-base" href={resolve('/invoices/scan')}>
+              <Button class="h-11 px-4 text-base" href={resolve('/invoices/new')}>
                 {invoices.length === 0 ? 'Erste Rechnung erfassen' : 'Rechnung erfassen'}
               </Button>
             </CardContent>

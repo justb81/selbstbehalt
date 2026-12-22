@@ -29,13 +29,7 @@
   } from '@selbstbehalt/ui/dialog';
   import { Input } from '@selbstbehalt/ui/input';
   import { Label } from '@selbstbehalt/ui/label';
-  import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-  } from '@selbstbehalt/ui/select';
+  import OptionSelect from '#lib/components/OptionSelect.svelte';
   import { Textarea } from '@selbstbehalt/ui/textarea';
 
   type Props = {
@@ -112,23 +106,14 @@
         </div>
         <div class="space-y-1">
           <Label for="contract-type">Vertragsart</Label>
-          <Select
-            type="single"
+          <OptionSelect
+            id="contract-type"
             value={type}
-            onValueChange={(v: string) => {
+            onValueChange={(v) => {
               if (v) type = v as ContractType;
             }}
             items={typeOptions}
-          >
-            <SelectTrigger id="contract-type" class="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {#each contractTypeValues as t (t)}
-                <SelectItem value={t} label={CONTRACT_TYPE_LABELS[t]} />
-              {/each}
-            </SelectContent>
-          </Select>
+          />
         </div>
         <div class="space-y-1">
           <Label for="contract-number">Vertragsnummer</Label>

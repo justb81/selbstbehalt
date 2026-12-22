@@ -8,6 +8,7 @@ import {
   getNextLevel,
   getProjectedBRE,
   projectedBREForStreak,
+  leistungsjahrOf,
 } from './bre.js';
 
 /** The three-tier ladder from docs/architecture.md §5.5 (1/2/3 years → 1/2/3 months, 100 %). */
@@ -217,5 +218,18 @@ describe('getNextLevel', () => {
       level: { claim_free_years: 1, bre_years: 1, pct_of_premium: 100 },
       yearsRemaining: 1,
     });
+  });
+});
+
+describe('leistungsjahrOf', () => {
+  it('returns the calendar year of the date', () => {
+    expect(leistungsjahrOf('2026-03-15')).toBe(2026);
+    expect(leistungsjahrOf('2024-12-31')).toBe(2024);
+    expect(leistungsjahrOf(new Date(2025, 11, 31, 23, 59))).toBe(2025);
+  });
+
+  it('parses YYYY-MM-DD as a calendar date (no UTC drift)', () => {
+    // 2025-01-01 must stay 2025 regardless of the runner timezone.
+    expect(leistungsjahrOf('2025-01-01')).toBe(2025);
   });
 });

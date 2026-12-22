@@ -2,12 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it, vi } from 'vitest';
 
-// The default `api` instance resolves its base URL via the settings store, which
-// reads SvelteKit's $app/env/public — stub it so the import graph loads.
-vi.mock('$app/env/public', () => ({ PUBLIC_API_URL: undefined }));
-
-import { createApi } from './index';
-import type { ApiRequester } from './client';
+import { createApiClient, type ApiRequester } from './client';
 import { createResources } from './resources';
 
 const UUID = '3f9a8c2e-1d4b-4c6a-9e2f-7b1c0d5e6a7f';
@@ -88,18 +83,13 @@ describe('createResources', () => {
     expect(calls[1]!.path).toBe(`/api/stats/bre/${UUID}`);
   });
 
-  it('maps the positions/reductions/validations roll-up endpoints (#239)', async () => {
+  it('maps the positions roll-up endpoint (#239)', async () => {
     const { request, calls } = stubRequester();
     const { stats } = createResources(request);
 
     await stats.positions(UUID);
-    await stats.reductions('tariff');
-    await stats.validations();
 
     expect(calls[0]!.path).toBe(`/api/stats/positions/${UUID}`);
-    expect(calls[1]!).toMatchObject({ path: '/api/stats/reductions' });
-    expect(calls[1]!.opts.query).toEqual({ group_by: 'tariff' });
-    expect(calls[2]!.path).toBe('/api/stats/validations');
   });
 
   it('maps insured-person methods to the nested and item endpoints', async () => {
@@ -154,7 +144,10 @@ describe('createResources', () => {
   });
 });
 
-describe('createApi (full client)', () => {
+describe('createResources over the real requester', () => {
+  const createApi = (options: Parameters<typeof createApiClient>[0]) =>
+    createResources(createApiClient(options).request);
+
   function jsonResponse(body: unknown): Response {
     return new Response(JSON.stringify(body), {
       status: 200,

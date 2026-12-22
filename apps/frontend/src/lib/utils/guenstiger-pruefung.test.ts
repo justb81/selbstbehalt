@@ -12,6 +12,7 @@ import {
   DEFAULT_PAYOUT_MONTH,
   type GCP_InvoiceData,
   type GCP_YearInput,
+  isStreakBroken,
 } from './guenstiger-pruefung.js';
 
 // ---------------------------------------------------------------------------
@@ -955,3 +956,11 @@ describe('calculateBRELadderNPV', () => {
 function roundCents(n: number): number {
   return Math.round(n * 100) / 100;
 }
+
+describe('isStreakBroken', () => {
+  it('is true only when the recognised amounts exceed the Selbstbehalt', () => {
+    expect(isStreakBroken(499.99, 500)).toBe(false);
+    expect(isStreakBroken(500, 500)).toBe(false);
+    expect(isStreakBroken(500.01, 500)).toBe(true);
+  });
+});

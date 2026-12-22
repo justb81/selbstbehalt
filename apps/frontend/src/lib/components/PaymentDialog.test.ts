@@ -8,7 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('#lib/api/index.js', () => ({ api: { invoices: { changePayment: vi.fn() } } }));
 
 import { api } from '#lib/api/index.js';
-import { OfflineQueuedError, type QueuedWrite } from '#lib/offline/index.js';
+import { OfflineQueuedError } from '#lib/offline/index.js';
+import type { QueuedWrite } from '#lib/offline/queue.js';
 import PaymentDialog from './PaymentDialog.svelte';
 
 const INVOICE = {

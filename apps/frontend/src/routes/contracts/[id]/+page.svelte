@@ -15,6 +15,7 @@
   import { onMount } from 'svelte';
   import { api, ApiError } from '#lib/api/index.js';
   import {
+    personLabel,
     CONTRACT_TYPE_LABELS,
     formatDate,
     formatEur,
@@ -24,7 +25,7 @@
     type Person,
   } from '@selbstbehalt/shared';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
-  import { destructiveOutlineClass } from '#lib/utils/button-variants.js';
+  import { destructiveOutlineClass } from '#lib/utils/variant-classes.js';
   import BRETracker from '#lib/components/BRETracker.svelte';
   import ContractEditDialog from '#lib/components/ContractEditDialog.svelte';
   import InsuredPersonForm from '#lib/components/InsuredPersonForm.svelte';
@@ -37,16 +38,7 @@
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Card, CardContent } from '@selbstbehalt/ui/card';
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
-  import {
-    AlertDialogRoot,
-    AlertDialogContent,
-    AlertDialogHeader,
-    AlertDialogFooter,
-    AlertDialogTitle,
-    AlertDialogDescription,
-    AlertDialogAction,
-    AlertDialogCancel,
-  } from '#lib/components/ui/alert-dialog/index.js';
+  import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 
   const contractId = $derived(page.params.id as string);
 
@@ -146,7 +138,8 @@
   }
 
   function personName(personId: string): string {
-    return persons.find((p) => p.id === personId)?.name ?? personId;
+    const person = persons.find((p) => p.id === personId);
+    return person ? personLabel(person) : personId;
   }
 </script>
 
@@ -162,7 +155,7 @@
   {#if loading}
     <LoadingState label="Vertragsdaten werden geladen …" />
   {:else if loadError}
-    <ErrorState title="Fehler" message={loadError} onRetry={load} />
+    <ErrorState message={loadError} onRetry={load} />
   {:else if contract}
     <!-- Contract header -->
     <div class="flex flex-wrap items-start justify-between gap-4">
@@ -221,53 +214,30 @@
       />
     {/if}
 
-    <AlertDialogRoot bind:open={confirmDelete}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Vertrag löschen?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Vertrag <strong>{contract.insurer_name}</strong> wirklich löschen? Alle versicherten Personen
-            und deren Rechnungen werden unwiderruflich entfernt.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Abbrechen</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            onclick={deleteContract}
-            disabled={deletingContract}
-          >
-            {deletingContract ? 'Wird gelöscht …' : 'Ja, löschen'}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialogRoot>
+    <ConfirmDialog
+      bind:open={confirmDelete}
+      title="Vertrag löschen?"
+      busy={deletingContract}
+      onConfirm={deleteContract}
+    >
+      {#snippet description()}
+        Vertrag <strong>{contract?.insurer_name}</strong> wirklich löschen? Alle versicherten Personen
+        und deren Rechnungen werden unwiderruflich entfernt.
+      {/snippet}
+    </ConfirmDialog>
 
-    <AlertDialogRoot
+    <ConfirmDialog
       open={insuredPendingRemoval !== null}
       onOpenChange={(open) => {
         if (!open) insuredPendingRemoval = null;
       }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Versicherte Person entfernen?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Versicherte Person wirklich entfernen? Alle zugehörigen Rechnungen gehen verloren.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Abbrechen</AlertDialogCancel>
-          <AlertDialogAction
-            variant="destructive"
-            disabled={removingInsuredId !== null}
-            onclick={() => insuredPendingRemoval && void removeInsured(insuredPendingRemoval.id)}
-          >
-            {removingInsuredId !== null ? 'Wird entfernt …' : 'Ja, entfernen'}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialogRoot>
+      title="Versicherte Person entfernen?"
+      description="Versicherte Person wirklich entfernen? Alle zugehörigen Rechnungen gehen verloren."
+      confirmLabel="Ja, entfernen"
+      busyLabel="Wird entfernt …"
+      busy={removingInsuredId !== null}
+      onConfirm={() => insuredPendingRemoval && removeInsured(insuredPendingRemoval.id)}
+    />
 
     <!-- Insured persons -->
     <div class="flex flex-wrap items-center justify-between gap-3">
