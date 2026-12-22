@@ -25,7 +25,7 @@ describe('BottomNav', () => {
   it('renders primary tab links and the scan FAB', () => {
     nav.pathname = '/';
     render(BottomNav);
-    expect(screen.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Heute' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Rechnungen' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Auswertung' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Rechnung erfassen/i })).toBeInTheDocument();
@@ -35,7 +35,7 @@ describe('BottomNav', () => {
   it('marks the home tab active only on the root path', () => {
     nav.pathname = '/';
     render(BottomNav);
-    expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Heute' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Rechnungen' })).not.toHaveAttribute('aria-current');
   });
 
@@ -53,6 +53,6 @@ describe('BottomNav', () => {
       'aria-current',
       'page',
     );
-    expect(screen.getByRole('link', { name: 'Dashboard' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('link', { name: 'Heute' })).not.toHaveAttribute('aria-current');
   });
 });

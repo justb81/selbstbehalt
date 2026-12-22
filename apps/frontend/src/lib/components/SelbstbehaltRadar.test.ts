@@ -130,28 +130,3 @@ describe('SelbstbehaltRadar — compact variant', () => {
     expect(screen.queryByText(/Einreichen ab/)).not.toBeInTheDocument();
   });
 });
-
-describe('SelbstbehaltRadar — bare variant', () => {
-  it('renders the compact body without a card or link wrapper', () => {
-    render(SelbstbehaltRadar, { props: { radar: radar(), label: 'Max Müller', bare: true } });
-    expect(screen.getByText('Max Müller')).toBeInTheDocument();
-    expect(screen.getByRole('progressbar')).toBeInTheDocument();
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
-  });
-
-  it('ignores href/compact when bare is set', () => {
-    render(SelbstbehaltRadar, {
-      props: { radar: radar(), bare: true, compact: true, href: '/insured/abc' },
-    });
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
-  });
-
-  it('shows a chevron affordance only when requested', () => {
-    const { unmount } = render(SelbstbehaltRadar, { props: { radar: radar(), bare: true } });
-    expect(document.querySelector('svg')).not.toBeInTheDocument();
-    unmount();
-
-    render(SelbstbehaltRadar, { props: { radar: radar(), bare: true, chevron: true } });
-    expect(document.querySelector('svg')).toBeInTheDocument();
-  });
-});

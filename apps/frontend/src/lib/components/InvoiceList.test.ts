@@ -190,7 +190,7 @@ describe('InvoiceList', () => {
     expect(screen.queryByLabelText('Klärung')).not.toBeInTheDocument();
   });
 
-  it('preselects the submission filter from initialSubmission when it matches (dashboard deep link)', () => {
+  it('preselects the submission filter from initialSubmission when it matches (deep link)', () => {
     render(InvoiceList, {
       props: { invoices: [INVOICE_ALICE, INVOICE_BOB], initialSubmission: 'nicht_eingereicht' },
     });

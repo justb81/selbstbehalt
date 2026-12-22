@@ -10,7 +10,7 @@
 // append-only status-event log — none of which a `page.route()` mock can.
 //
 // Alongside the created rows each scenario returns the facts the UI must show for
-// it (`dashboard`), so the data-driven specs assert against one hand-written
+// it (`today`), so the data-driven specs assert against one hand-written
 // expectation per scenario instead of recomputing them from the app's own code.
 
 import type { InsuredPersonCreate, InvoicePositionInput } from '@selbstbehalt/shared';
@@ -18,7 +18,7 @@ import type { InsuredPersonCreate, InvoicePositionInput } from '@selbstbehalt/sh
 import type { SeedApi } from './backend';
 
 /**
- * The Leistungsjahr the dashboard and the Selbstbehalt radar describe. Scenarios
+ * The Leistungsjahr the start page and the Selbstbehalt radar describe. Scenarios
  * are pinned to it (rather than to fixed dates) so they keep describing "this
  * year" as the calendar rolls over.
  */
@@ -34,27 +34,23 @@ function lastYear(monthDay: string): string {
   return `${CURRENT_YEAR - 1}-${monthDay}`;
 }
 
-/** The four Ampel labels of `SelbstbehaltRadar` (`#lib/utils/selbstbehalt-radar`). */
-export type AmpelLabel =
-  'Unter Selbstbehalt' | 'SB erreicht' | 'Einreichen lohnt' | 'Staffel gerissen';
+/** One line of the start page: which invoice, why it is there, and its button. */
+export interface TodayEntry {
+  provider: string;
+  reason: string | RegExp;
+  action: 'Prüfen' | 'Klären' | 'Ist bezahlt' | 'Einreichen' | 'Eintragen' | 'Ansehen';
+}
 
-/** What the dashboard must show for a seeded scenario. */
-export interface DashboardFacts {
-  /** "Verträge" tile. */
-  contracts: number;
-  /** "Offene Rechnungen" tile — neither paid nor submitted. */
-  openInvoices: number;
-  /** "Ausstehende Einreichungen" tile — submitted but not yet reimbursed. */
-  pendingSubmissions: number;
-  /** "Jahr <CURRENT_YEAR>" tile. */
-  yearInvoices: number;
-  /** One entry per versicherte Person, keyed by the person name shown on the card. */
-  personCards: { person: string; ampel: AmpelLabel }[];
-  /**
-   * Name on the card that must sort first (most actionable, issue #261). Only
-   * set where the Ampel priorities actually differ.
-   */
-  firstCard?: string;
+/** What the start page must show for a seeded scenario. */
+export interface TodayFacts {
+  /** The line below the heading. */
+  summary: string | RegExp;
+  /** Tasks, most urgent first; the first one is the highlighted card. */
+  tasks: TodayEntry[];
+  /** „Läuft gerade". */
+  waiting: TodayEntry[];
+  /** „Lohnt sich Einreichen?" per versicherte Person, most actionable first. */
+  outlooks: { person: string; text: string | RegExp }[];
 }
 
 /** A three-tier BRE ladder: one, two or three claim-free years pay one premium each. */
@@ -94,22 +90,6 @@ function goaePosition(over: {
     eligible_amount: over.charged_amount,
     is_valid: true,
     ...over,
-  };
-}
-
-/**
- * `leer` — nothing captured yet. The empty states of every page, and the baseline
- * every other scenario is measured against.
- */
-async function seedLeer(): Promise<{ dashboard: DashboardFacts }> {
-  return {
-    dashboard: {
-      contracts: 0,
-      openInvoices: 0,
-      pendingSubmissions: 0,
-      yearInvoices: 0,
-      personCards: [],
-    },
   };
 }
 
@@ -172,22 +152,22 @@ async function seedBaseline(api: SeedApi) {
   });
   await api.markReviewed(invoice.id, 'GOÄ-Prüfung abgeschlossen');
 
-  const dashboard: DashboardFacts = {
-    contracts: 1,
-    openInvoices: 1,
-    pendingSubmissions: 0,
-    yearInvoices: 1,
-    personCards: [{ person: 'Max Mustermann', ampel: 'Unter Selbstbehalt' }],
+  const today: TodayFacts = {
+    // The flagged position is a question to the practice first, so nothing is payable yet.
+    summary: '1 Aufgabe',
+    tasks: [{ provider: 'Praxis Dr. Nowak', reason: '1 Auffälligkeit', action: 'Klären' }],
+    waiting: [],
+    outlooks: [{ person: 'Max Mustermann', text: /^noch nicht, es fehlen/ }],
   };
 
-  return { person, contract, insured, invoice, dashboard };
+  return { person, contract, insured, invoice, today };
 }
 
 /**
  * `familie_zwei_vertraege` — three versicherte Personen across two Verträge, with
  * payment and submission in different combinations (offen / bezahlt+eingereicht /
  * bezahlt). One member is far over the Einreich-Schwelle and must therefore sort
- * to the top of the dashboard's person cards (issue #261).
+ * to the top of the start page's person list (issue #261).
  */
 async function seedFamilieZweiVertraege(api: SeedApi) {
   const erika = await api.createPerson({ name: 'Erika Mustermann', birth_date: '1985-03-12' });
@@ -302,17 +282,20 @@ async function seedFamilieZweiVertraege(api: SeedApi) {
   await api.markReviewed(invoiceJonas.id);
   await api.markPaid(invoiceJonas.id, thisYear('04-10'));
 
-  const dashboard: DashboardFacts = {
-    contracts: 2,
-    openInvoices: 1,
-    pendingSubmissions: 1,
-    yearInvoices: 3,
-    personCards: [
-      { person: 'Jonas Mustermann', ampel: 'Einreichen lohnt' },
-      { person: 'Erika Mustermann', ampel: 'Unter Selbstbehalt' },
-      { person: 'Lena Mustermann', ampel: 'Unter Selbstbehalt' },
+  const today: TodayFacts = {
+    summary: /^2 Aufgaben · 82,50\s€ zu bezahlen$/,
+    tasks: [
+      { provider: 'Praxis Dr. Müller', reason: /fällig/, action: 'Ist bezahlt' },
+      { provider: 'Klinik am Park', reason: 'Einreichen lohnt sich', action: 'Einreichen' },
     ],
-    firstCard: 'Jonas Mustermann',
+    waiting: [
+      { provider: 'Kinderarztpraxis Sonne', reason: 'Abrechnung offen', action: 'Eintragen' },
+    ],
+    outlooks: [
+      { person: 'Jonas Mustermann', text: /^ja$/ },
+      { person: 'Erika Mustermann', text: /^noch nicht, es fehlen/ },
+      { person: 'Lena Mustermann', text: 'Abrechnung offen' },
+    ],
   };
 
   return {
@@ -320,7 +303,7 @@ async function seedFamilieZweiVertraege(api: SeedApi) {
     contracts: { familienvertrag, partnervertrag },
     insured: { erika: insuredErika, lena: insuredLena, jonas: insuredJonas },
     invoices: { erika: invoiceErika, lena: invoiceLena, jonas: invoiceJonas },
-    dashboard,
+    today,
   };
 }
 
@@ -369,15 +352,14 @@ async function seedSbErreicht(api: SeedApi) {
   });
   await api.markReviewed(invoice.id);
 
-  const dashboard: DashboardFacts = {
-    contracts: 1,
-    openInvoices: 1,
-    pendingSubmissions: 0,
-    yearInvoices: 1,
-    personCards: [{ person: 'Sofia Reiter', ampel: 'SB erreicht' }],
+  const today: TodayFacts = {
+    summary: /^1 Aufgabe · 300,00\s€ zu bezahlen$/,
+    tasks: [{ provider: 'Praxis Dr. Hoffmann', reason: /fällig/, action: 'Ist bezahlt' }],
+    waiting: [],
+    outlooks: [{ person: 'Sofia Reiter', text: /^noch nicht, es fehlen/ }],
   };
 
-  return { person, contract, insured, invoice, dashboard };
+  return { person, contract, insured, invoice, today };
 }
 
 /**
@@ -440,12 +422,15 @@ async function seedUeberSchwelle(api: SeedApi) {
   await api.markReviewed(first.id);
   await api.markReviewed(second.id);
 
-  const dashboard: DashboardFacts = {
-    contracts: 1,
-    openInvoices: 2,
-    pendingSubmissions: 0,
-    yearInvoices: 2,
-    personCards: [{ person: 'Tobias Frank', ampel: 'Einreichen lohnt' }],
+  const today: TodayFacts = {
+    summary: /^2 Aufgaben · 5\.200,00\s€ zu bezahlen$/,
+    // Paying comes before submitting, even where submitting pays off.
+    tasks: [
+      { provider: 'Radiologie Zentrum', reason: /fällig/, action: 'Ist bezahlt' },
+      { provider: 'Klinik Nordlicht', reason: /fällig/, action: 'Ist bezahlt' },
+    ],
+    waiting: [],
+    outlooks: [{ person: 'Tobias Frank', text: /^ja$/ }],
   };
 
   return {
@@ -455,7 +440,7 @@ async function seedUeberSchwelle(api: SeedApi) {
     invoices: [first, second],
     /** Σ eligible for the current Leistungsjahr — the radar's `R_Y`. */
     R_Y: 5200,
-    dashboard,
+    today,
   };
 }
 
@@ -555,12 +540,11 @@ async function seedStaffelZweiLeistungsjahre(api: SeedApi) {
     thisYear('02-14'),
   );
 
-  const dashboard: DashboardFacts = {
-    contracts: 1,
-    openInvoices: 0,
-    pendingSubmissions: 0,
-    yearInvoices: 1,
-    personCards: [{ person: 'Miriam Kraus', ampel: 'Staffel gerissen' }],
+  const today: TodayFacts = {
+    summary: 'Gerade ist nichts zu tun.',
+    tasks: [],
+    waiting: [],
+    outlooks: [{ person: 'Miriam Kraus', text: 'ja, Selbstbehalt aufgebraucht' }],
   };
 
   return {
@@ -574,12 +558,11 @@ async function seedStaffelZweiLeistungsjahre(api: SeedApi) {
      */
     payoutAmount: 600,
     selfPaidAmount: 1400,
-    dashboard,
+    today,
   };
 }
 
 export const scenarios = {
-  leer: seedLeer,
   baseline: seedBaseline,
   familie_zwei_vertraege: seedFamilieZweiVertraege,
   sb_erreicht: seedSbErreicht,

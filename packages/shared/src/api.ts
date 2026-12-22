@@ -37,7 +37,7 @@ export type HealthBody = z.infer<typeof healthBodySchema>;
 
 /**
  * Response of `GET /api/stats/year/:year` (#13): the calendar-year roll-up that
- * feeds the dashboard and statistics page. `total_amount` / `eligible_amount` /
+ * feeds the statistics page. `total_amount` / `eligible_amount` /
  * `self_paid_amount` sum the year's invoices (by `invoice_date`), `refund_amount`
  * sums what was paid out that year after the Selbstbehalt (by `submissions.refund_date`)
  * — unlike a position's `refund_amount`, which is the anerkannte amount before it — and

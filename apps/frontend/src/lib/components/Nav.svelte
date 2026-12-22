@@ -10,7 +10,7 @@
 
   // Primary items shown directly in the top bar.
   const primaryItems = [
-    { href: '/', label: 'Dashboard' },
+    { href: '/', label: 'Heute' },
     { href: '/invoices', label: 'Rechnungen' },
     { href: '/stats', label: 'Auswertung' },
   ] as const;
