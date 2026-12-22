@@ -75,6 +75,12 @@ importers:
       '@hono/zod-validator':
         specifier: ^0.9.1
         version: 0.9.1(hono@4.13.23)(zod@4.6.7)
+      '@modelcontextprotocol/server':
+        specifier: ^2.5.0
+        version: 2.5.0
+      '@selbstbehalt/fee-rules':
+        specifier: workspace:*
+        version: link:../../packages/fee-rules
       '@selbstbehalt/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -91,6 +97,9 @@ importers:
         specifier: ^4.6.6
         version: 4.6.7
     devDependencies:
+      '@modelcontextprotocol/client':
+        specifier: ^2.5.0
+        version: 2.5.0
       '@types/better-sqlite3':
         specifier: ^9.6.0
         version: 9.6.0
@@ -262,11 +271,20 @@ importers:
         specifier: ^2.0.0
         version: 2.0.0(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))(workbox-build@7.4.1)(workbox-window@7.4.1)
 
+  packages/fee-rules:
+    dependencies:
+      '@selbstbehalt/shared':
+        specifier: workspace:*
+        version: link:../shared
+
   packages/medic-invoice-check:
     dependencies:
       '@lucide/svelte':
         specifier: ^1.91.0
         version: 1.91.0(svelte@5.61.0(@typescript-eslint/types@8.75.0))
+      '@selbstbehalt/fee-rules':
+        specifier: workspace:*
+        version: link:../fee-rules
       '@selbstbehalt/shared':
         specifier: workspace:*
         version: link:../shared
@@ -1429,6 +1447,18 @@ packages:
     resolution: {integrity: sha512-o/xI0YhNkMQrsvfRsYpIvIqYa62Z/1R5nXnsHISLUBJGKG47esEPv5wssKdEuqB06Lb0l47ivXxoY/qYamUAHQ==}
     peerDependencies:
       svelte: ^5
+
+  '@modelcontextprotocol/client@2.5.0':
+    resolution: {integrity: sha512-timRBD/kfCcYsLoo8IVonaNJmMx5HHBe74gpdCqShZwykkW9XyhUXbvO6M6Fq1KYrs3bOnJ8VKw36hji8lSscQ==}
+    engines: {node: '>=20'}
+
+  '@modelcontextprotocol/core@2.5.0':
+    resolution: {integrity: sha512-rnEcZtyZm/TLb0jmeeHpq4vRGFqUWjwx/6Jrlp3Bd41xAIDD6V27h8E+551bI6NjRIBybN74dUA5rWdKlKeD4A==}
+    engines: {node: '>=20'}
+
+  '@modelcontextprotocol/server@2.5.0':
+    resolution: {integrity: sha512-+dFfxiExDbgLF9rvHgEHbgXUwtl2aGjHNcnPZpnlakm8CSqGj6a47tOJhHAvyk2dwiwZurvtszEtmfrfn3iI5g==}
+    engines: {node: '>=20'}
 
   '@napi-rs/canvas-android-arm64@1.1.0':
     resolution: {integrity: sha512-mKrSmRyhWK4q699Q1xthbZIZi7JBvLtsRNnOZAeFaLPOFT1yo8y82aRC2nNZbXTGJXU7fVDONgGQPr0vo3kerw==}
@@ -2931,6 +2961,14 @@ packages:
     resolution: {integrity: sha512-lW6is4T1NFOYnmqGZIfvixqj7A7sSvScF+DN8EK6K58xI5MZ5UvYe0GjopxOXQtZvUn4eDdVuZ8XSoYWTMEKwA==}
     engines: {node: '>=20'}
 
+  eventsource-parser@3.1.1:
+    resolution: {integrity: sha512-EKN1vKAMcZ8MlYMpaNuxN6R9yakzH6uajHcHVTqWJzvu5pWw9DyhbP35HH8MVBQ+dZjAfDxk+A8NiR9KWaXiyQ==}
+    engines: {node: '>=18.0.0'}
+
+  eventsource@3.0.7:
+    resolution: {integrity: sha512-CRT1WTyuQoD771GW56XEZFQ/ZoSfWid1alKGDYMmkt2yl8UXrVR4pspqWNEcqKvVIzg6PAltWjxcSSPrboA4iA==}
+    engines: {node: '>=18.0.0'}
+
   expect-type@1.4.0:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
@@ -3329,6 +3367,9 @@ packages:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
 
+  jose@6.3.1:
+    resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
+
   js-tokens@10.0.2:
     resolution: {integrity: sha512-DXL98F5NsFBwDz7kcb4UUlrg9ePDgBCPjK4inUYi5gahxsTrKNW8Oh6F3WAuh7hntbP41EL/DkUYccRsDfLQLQ==}
 
@@ -3494,10 +3535,6 @@ packages:
 
   long@5.3.2:
     resolution: {integrity: sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA==}
-
-  lru-cache@11.5.4:
-    resolution: {integrity: sha512-B8nJCTi8JuSaDBg0tBdnImV6j5O2CXaqKfdj24ZTCFbyivN8KZ2Z+RL3aHjwJAfLutD9cNnObG4SIgW4gMufiw==}
-    engines: {node: 20 || >=22}
 
   lru-cache@11.6.0:
     resolution: {integrity: sha512-YkzBl7mf6lJnQyG73hQg/cP4ScPVne3glI5MWlBRdHawpugolNHSQE6hQQ98JhSLldiMpC0JC38DUgZsKqXrDQ==}
@@ -3683,6 +3720,10 @@ packages:
   picomatch@4.0.7:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
+
+  pkce-challenge@5.0.2:
+    resolution: {integrity: sha512-vCc54+qyIfKC5e2UN28AZKElwqjLINgiIV3RKI8pDu93TjaAJoB3QrgMzEBouy8yOKsXVXdAinO1QArJf9x5WA==}
+    engines: {node: '>=16.20.0'}
 
   platform@1.3.6:
     resolution: {integrity: sha512-fnWVljUchTro6RiCFvCXBbNhJc2NijN7oIQxbwsyL0buWJPG85v81ehlHI9fXrJsMNgTofEoWIQeClKpgxFLrg==}
@@ -4392,10 +4433,6 @@ packages:
   whatwg-mimetype@5.0.0:
     resolution: {integrity: sha512-sXcNcHOC51uPGF0P/D4NVtrkjSU2fNsm9iog4ZvZJsL3rjoDAzXZhkm2MWt1y+PUdggKAYVoMAIYcs78wJ51Cw==}
     engines: {node: '>=20'}
-
-  whatwg-url@17.3.0:
-    resolution: {integrity: sha512-KwOAJrpf+GTgBvcBQJcP38sMF0DsQKdwtG+TxM2pW44P6E5k0hDbWrDmyuJDIF0Uef0aQq0ZoJs+5oI+k8ddhg==}
-    engines: {node: ^22.14.0 || >=24.0.0}
 
   whatwg-url@17.3.2:
     resolution: {integrity: sha512-geKklwTwLAni5atRuPoIyfEM4UnKir8/tK6UuloFwdtsZzf/7AHzqlKg0CAuY+ofhevq26WEub66RWVn9TTAAg==}
@@ -5647,6 +5684,27 @@ snapshots:
     dependencies:
       svelte: 5.61.0(@typescript-eslint/types@8.75.0)
 
+  '@modelcontextprotocol/client@2.5.0':
+    dependencies:
+      '@modelcontextprotocol/core': 2.5.0
+      '@opentelemetry/api': 1.9.1
+      cross-spawn: 7.1.2
+      eventsource: 3.0.7
+      eventsource-parser: 3.1.1
+      jose: 6.3.1
+      pkce-challenge: 5.0.2
+      zod: 4.6.7
+
+  '@modelcontextprotocol/core@2.5.0':
+    dependencies:
+      zod: 4.6.7
+
+  '@modelcontextprotocol/server@2.5.0':
+    dependencies:
+      '@modelcontextprotocol/core': 2.5.0
+      '@opentelemetry/api': 1.9.1
+      zod: 4.6.7
+
   '@napi-rs/canvas-android-arm64@1.1.0':
     optional: true
 
@@ -5696,8 +5754,7 @@ snapshots:
 
   '@nodable/entities@3.1.0': {}
 
-  '@opentelemetry/api@1.9.1':
-    optional: true
+  '@opentelemetry/api@1.9.1': {}
 
   '@oxc-project/types@0.161.0': {}
 
@@ -6089,7 +6146,7 @@ snapshots:
 
   '@types/pg@8.6.1':
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       pg-protocol: 1.16.1
       pg-types: 2.2.0
     optional: true
@@ -6639,7 +6696,7 @@ snapshots:
   data-urls@8.0.0:
     dependencies:
       whatwg-mimetype: 5.0.0
-      whatwg-url: 17.3.0
+      whatwg-url: 17.3.2
     transitivePeerDependencies:
       - '@noble/hashes'
 
@@ -7008,6 +7065,12 @@ snapshots:
   esutils@2.0.3: {}
 
   eta@4.6.0: {}
+
+  eventsource-parser@3.1.1: {}
+
+  eventsource@3.0.7:
+    dependencies:
+      eventsource-parser: 3.1.1
 
   expect-type@1.4.0: {}
 
@@ -7389,6 +7452,8 @@ snapshots:
 
   jiti@2.7.0: {}
 
+  jose@6.3.1: {}
+
   js-tokens@10.0.2: {}
 
   js-tokens@4.0.0: {}
@@ -7557,8 +7622,6 @@ snapshots:
 
   long@5.3.2: {}
 
-  lru-cache@11.5.4: {}
-
   lru-cache@11.6.0: {}
 
   lru-cache@5.1.1:
@@ -7713,7 +7776,7 @@ snapshots:
 
   path-scurry@3.0.3:
     dependencies:
-      lru-cache: 11.5.4
+      lru-cache: 11.6.0
       minipass: 7.1.3
 
   pdfjs-dist@6.5.438:
@@ -7738,6 +7801,8 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  pkce-challenge@5.0.2: {}
 
   platform@1.3.6: {}
 
@@ -8466,14 +8531,6 @@ snapshots:
   webidl-conversions@8.0.1: {}
 
   whatwg-mimetype@5.0.0: {}
-
-  whatwg-url@17.3.0:
-    dependencies:
-      '@exodus/bytes': 1.16.0
-      tr46: 7.0.0
-      webidl-conversions: 8.0.1
-    transitivePeerDependencies:
-      - '@noble/hashes'
 
   whatwg-url@17.3.2:
     dependencies:

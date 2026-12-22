@@ -32,9 +32,9 @@ import {
   parseInvoice,
   parsePositionLine,
   type ValidationContext,
-} from '../utils/goae-parser';
-import type { ParsedInvoice } from '../utils/goae-parser';
-import type { FeeScheduleId, FeeScheduleTable } from '../data/fee-schedule';
+} from '@selbstbehalt/fee-rules';
+import type { ParsedInvoice } from '@selbstbehalt/fee-rules';
+import type { FeeScheduleId, FeeScheduleTable } from '@selbstbehalt/fee-rules';
 
 import type { OcrResult } from './types';
 

@@ -196,12 +196,13 @@ flowchart TB
 | **gesetze-im-internet.de** | Quelle der Gebührenordnungs-Texte | die amtlichen Quell-XML — **nur zur Build-Zeit**, nie zur Laufzeit (Kapitel 8.3) | herein, offline |
 | **Reverse Proxy** (nginx, Traefik, Caddy) | vorgelagerter Zugang: HTTPS und Basic Auth | der gesamte HTTP-Verkehr des Nutzers | davor (Kapitel 7.3) |
 | **VPN / Tailscale** (optional) | Fernzugriff von außerhalb des Heimnetzes | derselbe Verkehr, getunnelt | davor |
+| **MCP-Client** (KI-Agent, optional) | liest, ändert und prüft Daten über `/api/mcp` | strukturierte Daten einschließlich Diagnosen; der Agent gibt sie an den Anbieter seines Modells weiter | ein/aus, nur mit `MCP_ENABLED` (Kapitel 7.3) |
 | **GHCR / GitHub Pages** | Bezugsquelle der Container-Images bzw. Host der GOÄ-Wächter-Demo | Artefakte des Release-Prozesses | herein, zur Deploy-Zeit |
 
 Was **nicht** angebunden ist und aus welchem Grund: Versicherer-APIs oder -Portale
 (keine Übermittlung von Art.-9-Daten, keine öffentlichen Schnittstellen), E-Mail-
 oder Workflow-Automatisierung für Einreichungen (Issue #38, *not planned*), externe
-OCR- oder LLM-Dienste (Kapitel 2.2), Telemetrie und Analytics (keine).
+OCR- oder LLM-Dienste als Teil des Systems (Kapitel 2.2), Telemetrie und Analytics (keine).
 
 ### 3.2 Technischer Kontext
 
@@ -211,6 +212,7 @@ OCR- oder LLM-Dienste (Kapitel 2.2), Telemetrie und Analytics (keine).
 | Nutzer → PWA (Datei) | `<input type="file" multiple>`, PWA-Share-Target | Bilder, PDFs | werden nicht hochgeladen |
 | PWA → Backend | HTTPS, JSON-REST auf `/api/**` | ausschließlich strukturierte Metadaten — **kein Bild** | Single-Origin, daher kein CORS (Kapitel 7.3) |
 | Backend → Datenbank | Drizzle ORM auf SQLite (`better-sqlite3`) | die Datei unter `DATABASE_PATH` | Kapitel 5.5 |
+| MCP-Client → Backend | Streamable HTTP auf `/api/mcp` | strukturierte Daten | optional, eigener Schlüssel (Kapitel 5.4) |
 | Backup | `GET /api/export/db`, `POST /api/import/db` | die SQLite-Datei als Ganzes | Art.-20-Portabilität (Kapitel 6.5) |
 | Modelle und WASM | statische Dateien unter `/models/**` derselben Origin | PP-OCRv6-tiny (~6 MB), ONNX-Runtime-WASM (~38 MB) | zur Build-Zeit hereingeholt, per Service Worker gecacht (Kapitel 8.6) |
 | Gebührenordnungs-Daten | JSON-Lookup-Tabellen im Bundle | ~4.500 Ziffern GOÄ/GOZ/GOT | versioniert im Repo, kein Laufzeit-Abruf (Kapitel 8.3) |
@@ -229,7 +231,7 @@ Begründungen im Einzelnen stehen im Entscheidungs-Log (Kapitel 9).
 | Vertraulichkeit | **Verarbeitung dorthin, wo die Daten schon sind:** OCR und Regelprüfung laufen im Browser, das Backend sieht nur Metadaten. Damit gibt es keinen Datenfluss, der abgesichert werden müsste — er existiert nicht. |
 | Vertraulichkeit | **Kein Laufzeit-Dritter:** Modelle, WASM, Schriften und Diagramm-Bibliothek liegen im Bundle bzw. auf der eigenen Origin; die CSP verbietet den Rest. |
 | Offline-Verfügbarkeit | **PWA mit Service Worker:** Shell und Gebührentabellen „Cache First", API „Network First" mit einer Schreib-Queue, die bei Wiederverbindung abgespielt wird (Kapitel 8.6). |
-| Betreibbarkeit | **Backend als reine Persistenzschicht:** Hono + SQLite, keine Domänenlogik, kein Hintergrundjob, kein GPU. Die Fachlogik lebt im Client bzw. in `packages/shared`. |
+| Betreibbarkeit | **Backend als schlanke Persistenzschicht:** Hono + SQLite, Domänenlogik nur für die MCP-Regelprüfung, kein Hintergrundjob, kein GPU. Die Fachlogik lebt im Client bzw. in `packages/shared`. |
 | Fachliche Korrektheit | **Statische Tabellen statt Modell:** die Gebührenordnungen sind öffentlich und regelbasiert — reproduzierbar erzeugte JSON plus ein deterministischer Parser sind prüfbar, ein Sprachmodell wäre es nicht. |
 | Fachliche Korrektheit | **Eine Quelle je Größe:** Zod-Schemas und Domänen-Helfer in `packages/shared`; die Günstigerprüfung ist eine Engine, die alle Aufrufer benutzen, statt einer Formel, die jede Ansicht neu rechnet. |
 | Nachvollziehbarkeit | **Ereignisse statt Zustand:** der Rechnungsstatus wird aus einem append-only Ereignisprotokoll abgeleitet (Kapitel 5.5); die Seitenvorschau zeigt jede erkannte Zeile am Bild, sodass ein Fehlleser überprüfbar ist. |
@@ -284,7 +286,7 @@ flowchart TB
         parser --> app
     end
     proxy["Reverse Proxy<br/>nginx / Traefik / Caddy<br/>HTTPS + Basic Auth (Kapitel 7.3)"]
-    subgraph backend["Backend — Docker / Proxmox LXC<br/>~128 MB, kein GPU, kein LLM, keine Domänenlogik"]
+    subgraph backend["Backend — Docker / Proxmox LXC<br/>~128 MB, kein GPU, kein LLM"]
         direction LR
         hono["Hono REST-API<br/>Port 8080"]
         db[("SQLite (Drizzle ORM)<br/>eine Datei, Volume-Mount")]
@@ -294,14 +296,15 @@ flowchart TB
     proxy --> hono
 ```
 
-Die enthaltenen Bausteine sind die sechs pnpm-Workspaces:
+Die enthaltenen Bausteine sind die sieben pnpm-Workspaces:
 
 | Workspace | Paketname | Verantwortung | Kapitel |
 |---|---|---|---|
 | `apps/frontend/` | `@selbstbehalt/frontend` | SvelteKit-PWA: alle Seiten, API-Client, Erstattungs- und Günstigerprüfungs-Engine, Service Worker und Offline-Queue | 5.2 |
 | `apps/backend/` | `@selbstbehalt/backend` | Hono-REST-API, Drizzle-Schema und Migrationen, Auth-Middleware, Backup-Endpunkte | 5.4 |
 | `apps/goae-waechter/` | `@selbstbehalt/goae-waechter` | eigenständige, backendfreie Demo der Rechnungsprüfung (GitHub Pages) | 5.6 |
-| `packages/medic-invoice-check/` | `@selbstbehalt/medic-invoice-check` | On-Device-OCR, Gebührenordnungs-Parser und Regelprüfung, Scan-/Review-Oberfläche — von Frontend **und** Demo genutzt | 5.3 |
+| `packages/medic-invoice-check/` | `@selbstbehalt/medic-invoice-check` | On-Device-OCR, Scan-/Review-Oberfläche — von Frontend **und** Demo genutzt | 5.3 |
+| `packages/fee-rules/` | `@selbstbehalt/fee-rules` | Gebührentabellen, Rechnungsparser und Regelprüfung ohne DOM und UI — genutzt von der Scan-Engine und vom Backend (`check_invoice`) | 8.3 |
 | `packages/shared/` | `@selbstbehalt/shared` | Zod-Schemas und abgeleitete Typen aller Entitäten, gemeinsame Enums, Domänen-Helfer (BRE-Staffel, Leistungsbereich, Zahlungsziel, Statusableitung) | 5.5 |
 | `packages/ui/` | `@selbstbehalt/ui` | die von mehr als einem Paket genutzten shadcn-svelte-Primitiven (je Komponente ein Subpath-Export, z. B. `@selbstbehalt/ui/button`) und der `cn()`-Klassenhelfer — **eine** vendored Kopie statt dreier driftender | 8.7 |
 
@@ -448,8 +451,7 @@ was er liefert, sind erkannte Positionen und Beanstandungen.
 | `ocr/engine.ts`, `ocr/ocr-client.ts`, `workers/ocr.worker.ts` | injizierbare Engine-Naht, Worker-Protokoll, ONNX-Runtime-Anbindung (Kapitel 8.2) |
 | `ocr/scan-flow.ts`, `ocr/scan-ocr.ts` | Verkettung Aufnahme → Erkennung → Parsen → Ergebnis |
 | `ocr/preview.ts` | heruntergerechnete Seitenkopie für den Review (nie persistiert) |
-| `utils/goae-parser.ts` | Strukturparser und Regelprüfung (Kapitel 8.3) |
-| `data/{goae,goz,got}.json`, `data/fee-schedule.ts` | die versionierten Lookup-Tabellen und ihr Zugriff |
+| `@selbstbehalt/fee-rules` (eigenes Paket, `packages/fee-rules`) | Strukturparser, Regelprüfung und die versionierten Lookup-Tabellen (Kapitel 8.3); wird hier re-exportiert |
 | `components/OCRScanner.svelte`, `InvoiceReview.svelte`, `InvoicePagePreview.svelte` | Scan- und Review-Oberfläche |
 
 Die Engine-Naht ist der Grund, warum das Paket testbar ist: die eigentliche
@@ -460,9 +462,9 @@ Modell nie lädt.
 ### 5.4 Baustein `apps/backend` (Hono-REST-API)
 
 Absichtlich dünn: Validierung der Nutzlast gegen die geteilten Zod-Schemas,
-Persistenz, Statusableitung, Backup. **Keine** Domänenrechnung — Erstattung und
-Günstigerprüfung laufen im Client (Kapitel 8.4/8.5), damit das Backend klein bleibt
-und keine Gesundheitsdaten interpretieren muss.
+Persistenz, Statusableitung, Backup. Erstattung und Günstigerprüfung laufen im
+Client (Kapitel 8.4/8.5), damit das Backend klein bleibt. Die einzige Domänenlogik
+ist die Regelprüfung für MCP-Clients ([ADR-0020](./adr/0020-mcp-server-im-backend.md)).
 
 Aufbau: `src/app.ts` (Hono-App, Security-Header), `src/config.ts` (Konfiguration aus
 Umgebungsvariablen), `src/middleware/auth.ts` (optionaler `X-API-Key`),
@@ -545,6 +547,23 @@ lädt die Positionen dabei mit einer einzigen `inArray`-Abfrage nach. Die gescha
 Route bleibt für die Detailansicht *eines* Vertrags, wo sie ohnehin ein Request ist.
 Die Anzahl der Anfragen einer Seite hängt damit nicht an der Zahl der Verträge oder
 Rechnungen.
+
+#### MCP-Server (`/api/mcp`)
+
+Nur mit `MCP_ENABLED=true` vorhanden (Issue #212). Er spricht Streamable HTTP,
+zustandslos: keine Session, keine offen bleibenden Streams. Code unter
+`src/mcp/`:
+
+| Datei | Aufgabe |
+|---|---|
+| `route.ts` | Route, Schlüsselprüfung, Server-Instanz je Anfrage |
+| `tools.ts` | Werkzeuge: die REST-Endpunkte außer Backup-Export/-Import, die Stats gebündelt in `get_stats`; lesende und zerstörende sind als solche annotiert |
+| `check-invoice.ts` | `check_invoice`: Regelprüfung aus `packages/fee-rules`, dazu Beträge, Summe und Pflichtfelder; nimmt Positionen oder eine `invoice_id`, schreibt nichts |
+
+Jedes Datenwerkzeug ist ein Aufruf der REST-Route im selben Prozess — Validierung,
+Bearbeitungssperre und Statusableitung gibt es damit nur einmal.
+`check_invoice` nennt in `skipped_checks`, was es mangels Daten nicht prüfen
+konnte; Häufigkeitsgrenzen über mehrere Rechnungen prüft es nie.
 
 Authentifizierung und Zugangsschutz sind Betriebsthemen und stehen in Kapitel 7.3.
 
@@ -1385,6 +1404,13 @@ Da die App im Heimnetz betrieben wird, ist eine einfache Lösung ausreichend:
   (`application/octet-stream` bzw. `application/x-sqlite3`).
 - **HTTPS:** Pflicht – Let's Encrypt via Traefik oder selbstsigniertes Zertifikat im LAN
 
+- **MCP:** `/api/mcp` verlangt immer den eigenen `MCP_API_KEY` (oder
+  `MCP_API_KEY_FILE`, mindestens 32 Zeichen), als `Authorization: Bearer` oder
+  `X-API-Key`. Die Route liegt vor den CSRF- und API-Key-Middlewares, weil ein
+  Browser diesen Schlüssel nie von selbst mitsendet. Clients ohne eigene Header
+  brauchen den Pfad von der Basic Auth ausgenommen
+  ([`self-hosting.md`](./self-hosting.md#mcp-server)).
+
 Fertige Beispiele für nginx, Traefik und Caddy liegen unter `deploy/reverse-proxy/`;
 die ausgelieferten CSP- und Security-Header sowie die Betriebsvarianten sind in
 [`hardening.md`](./hardening.md) beschrieben.
@@ -1593,9 +1619,9 @@ domänenkritischen Algorithmen (die erste ist die Günstigerprüfung, Kapitel 8.
 #### Strukturparser
 
 Arztrechnungen nach §12 GOÄ folgen einem gesetzlich definierten Schema. Der
-Parser (`packages/medic-invoice-check/src/lib/utils/goae-parser.ts`) ist reiner, deterministischer
+Parser (`packages/fee-rules/src/goae-parser.ts`) ist reiner, deterministischer
 Code (kein LLM) und die **Konsumentenseite** des `fee-schedule/v1`-Formats
-(siehe `docs/data-format.md`, `packages/medic-invoice-check/src/lib/data/fee-schedule.ts`). Er
+(siehe `docs/data-format.md`, `packages/fee-rules/src/data/fee-schedule.ts`). Er
 arbeitet in vier Schritten:
 
 1. **Feld- und Positionsextraktion** per Regex aus dem (OCR-)Text: Datum
@@ -2161,8 +2187,8 @@ gekennzeichnet.
 - **Eine Quelle je Rechnung.** Wer eine Erstattung oder ein Verdikt braucht, ruft
   die Engine (Kapitel 8.4/8.5) — keine Ansicht rechnet die Regel nach. Doppelte
   Rechnungen driften auseinander, und zwar immer.
-- **Abdeckungsschranke.** `src/lib/utils/**` muss ≥ 90 % halten (Statements,
-  Branches, Funktionen, Zeilen); zu jedem neuen Helfer gehört eine `*.test.ts`
+- **Abdeckungsschranke.** `src/lib/utils/**` und `packages/fee-rules` müssen
+  ≥ 90 % halten (Statements, Branches, Funktionen, Zeilen); zu jedem neuen Helfer gehört eine `*.test.ts`
   daneben.
 
 ***
@@ -2194,6 +2220,7 @@ sie getragen hat.
 | [0017](./adr/0017-ui-primitiven-einmal-in-packages-ui.md) | **shadcn-Primitiven einmal in `packages/ui`**, nicht je Konsument kopiert | shadcn vendort Quellcode statt einer Abhängigkeit; mit drei Konsumenten lagen elf Komponenten dreifach vor und drifteten sichtbar | jede von mehr als einem Paket genutzte Primitive liegt in `@selbstbehalt/ui`, per shadcn-CLI dort gepflegt; nur Frontend-eigene bleiben in der App | 8.7 (Issues #438, #446, PR #449) |
 | [0018](./adr/0018-demo-deploy-aus-release-please-mit-build-zeit-basispfad.md) | **Die Demo deployt aus dem release-please-Lauf**, artefaktbasiert, mit Basispfad zur Build-Zeit | ein `release:`-Trigger läuft im Tag-Kontext und wird von der Pages-Umgebungsregel abgewiesen; ein `gh-pages`-Branch wüchse um die Modell-Binaries; ein hartkodierter Basispfad bricht beim Domainwechsel | Demo-Stand = Release-Stand; `BASE_PATH` fließt in Kit, Manifest, Service Worker und OCR-Asset-URLs | 7.4 (Epic #166) |
 | [0019](./adr/0019-filterzustand-in-der-url.md) | **Filterzustand lebt in der URL**, ersetzend statt anhängend | ein Filter im Komponenten-State ist nicht verlinkbar und überlebt keinen Reload; ein zweiter Store daneben wäre eine zweite Quelle | Auswahl als `$derived` über `page.url`, geschrieben per `replaceState` (kein History-Eintrag); der Default steht nicht in der URL, ungültige Werte fallen zurück ohne Rewrite; die Parameternamen sind ein öffentlicher Vertrag | 5.2, 8.7 (Issue #461) |
+| [0020](./adr/0020-mcp-server-im-backend.md) | **Der MCP-Server ist eine Route des Backends** und darf Rechnungen prüfen | ein Agent hat keinen Browser; ein zweiter Prozess oder ein zweiter Datenzugriff wäre teurer als eine Route | standardmäßig aus, eigener Schlüssel; die Regelprüfung liegt in `packages/fee-rules` | 5.4, 7.3 |
 
 Dieses Kapitel ist die Kurzfassung. Die Ausarbeitung je Entscheidung — Kontext,
 betrachtete Alternativen, Konsequenzen, Status — steht als Architecture Decision

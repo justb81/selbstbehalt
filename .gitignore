@@ -67,3 +67,6 @@ deploy/reverse-proxy/nginx/certbot-webroot/
 # Caddy keeps its certificates and ACME account key in a named volume, so only
 # the Basic Auth hashes need ignoring here.
 deploy/reverse-proxy/caddy/basicauth.conf
+
+# Docker secrets (e.g. the MCP key)
+secrets/

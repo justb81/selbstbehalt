@@ -42,12 +42,13 @@ pnpm typecheck      # type-check every workspace package
 
 Copy [`.env.example`](.env.example) to `.env` and adjust it for your setup.
 
-This is a [pnpm workspace](https://pnpm.io/workspaces) monorepo with six
+This is a [pnpm workspace](https://pnpm.io/workspaces) monorepo with seven
 packages — [`apps/frontend/`](apps/frontend/) (SvelteKit PWA),
 [`apps/backend/`](apps/backend/) (Hono REST API + SQLite),
 [`apps/goae-waechter/`](apps/goae-waechter/) (the standalone GOÄ-Wächter demo),
 [`packages/medic-invoice-check/`](packages/medic-invoice-check/) (on-device OCR +
-GOÄ/GOZ/GOT check engine), [`packages/ui/`](packages/ui/) (the shared
+GOÄ/GOZ/GOT check engine), [`packages/fee-rules/`](packages/fee-rules/) (fee tables
+and rule validation), [`packages/ui/`](packages/ui/) (the shared
 shadcn-svelte primitives) and [`packages/shared/`](packages/shared/) (Zod schemas,
 types, domain helpers). See [`README.md`](README.md) and
 [`docs/architecture.md`](docs/architecture.md) for the architecture.
@@ -145,7 +146,7 @@ This project follows Privacy by Design (see §2.2 and §8.1 of
 
 ## Fee-schedule data (GOÄ/GOZ/GOT)
 
-The GOÄ/GOZ/GOT lookup tables under `packages/medic-invoice-check/src/lib/data/` are **not
+The GOÄ/GOZ/GOT lookup tables under `packages/fee-rules/src/data/` are **not
 hand-maintained**. They are generated reproducibly from the official source XML
 under [`data/input/`](data/input/) by the maintainer, and the tables are
 maintained **exclusively by the maintainer** ([@justb81](https://github.com/justb81)).

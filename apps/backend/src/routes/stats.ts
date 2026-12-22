@@ -50,7 +50,7 @@ import { loadInvoiceAmounts, TREATMENT_YEAR } from '../lib/invoice-amounts.js';
 /**
  * Categorises a `flag_reason` string into a {@link ValidationFlagCategory} by
  * matching the fixed German phrase templates the GOÄ parser emits
- * (`packages/medic-invoice-check/.../utils/goae-parser.ts`). `flag_reason` is
+ * (`packages/fee-rules/src/goae-parser.ts`). `flag_reason` is
  * never user-edited, so substring matching on these constant templates is
  * stable — see #239 / #238 for why this lives here rather than as a persisted
  * column.

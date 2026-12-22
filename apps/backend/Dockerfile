@@ -29,6 +29,7 @@ WORKDIR /repo
 # Manifests first so the dependency-install layer caches across source changes.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages/shared/package.json packages/shared/package.json
+COPY packages/fee-rules/package.json packages/fee-rules/package.json
 COPY apps/backend/package.json apps/backend/package.json
 COPY apps/frontend/package.json apps/frontend/package.json
 # Install only the backend's subtree (backend + the shared package it needs).
@@ -44,9 +45,11 @@ RUN --mount=type=cache,id=pnpm-store-backend,target=/pnpm/store \
 # Sources for the backend and its shared dependency.
 COPY tsconfig.base.json ./
 COPY packages/shared packages/shared
+COPY packages/fee-rules packages/fee-rules
 COPY apps/backend apps/backend
 
 RUN pnpm --filter @selbstbehalt/shared build \
+  && pnpm --filter @selbstbehalt/fee-rules build \
   && pnpm --filter @selbstbehalt/backend build
 
 # Self-contained production bundle in /app (dist + prod node_modules, with the

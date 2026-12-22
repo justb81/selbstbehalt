@@ -59,7 +59,7 @@
     type PagePreview,
     type ScanPreview,
   } from '../ocr/preview';
-  import { SUPPORTED_INVOICE_SCHEDULES, loadFeeTable } from '../data/fee-tables';
+  import { SUPPORTED_INVOICE_SCHEDULES, loadFeeTable } from '@selbstbehalt/fee-rules';
   import {
     isScanImagePage,
     type OcrProgress,

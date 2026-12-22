@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Generates the static fee-schedule lookup tables (packages/medic-invoice-check/src/lib/data/
+// Generates the static fee-schedule lookup tables (packages/fee-rules/src/data/
 // {goae,goz,got}.json) from the official gesetze-im-internet.de XML exports
 // under data/input/. Reproducible build-side tooling: it runs on devDependencies
 // only, which are never shipped (see scripts/check-licenses.mjs). The output
 // format is defined in
-// docs/data-format.md / packages/medic-invoice-check/src/lib/data/fee-schedule.ts and enforced by
+// docs/data-format.md / packages/fee-rules/src/data/fee-schedule.ts and enforced by
 // scripts/validate-fee-schedules.mjs.
 //
 // Maintainer workflow (see docs/data-format.md §7): update the source XML under
@@ -28,7 +28,7 @@ import {
 } from './lib/fee-constraints.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT_DIR = join(ROOT, 'packages', 'medic-invoice-check', 'src', 'lib', 'data');
+const OUT_DIR = join(ROOT, 'packages', 'fee-rules', 'src', 'data');
 
 const GOAE_LIMITS = {
   default: { regelhoechstsatz: 2.3, hoechstsatz: 3.5 },

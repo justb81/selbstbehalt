@@ -35,3 +35,4 @@ sondern durch ein neues ADR **abgelöst** (Status beider anpassen).
 | [0017](./0017-ui-primitiven-einmal-in-packages-ui.md) | shadcn-Primitiven einmal in `packages/ui`, nicht je Konsument kopiert | akzeptiert |
 | [0018](./0018-demo-deploy-aus-release-please-mit-build-zeit-basispfad.md) | Die Demo deployt aus dem release-please-Lauf, artefaktbasiert, mit Basispfad zur Build-Zeit | akzeptiert |
 | [0019](./0019-filterzustand-in-der-url.md) | Filterzustand lebt in der URL, ersetzend statt anhängend | akzeptiert |
+| [0020](./0020-mcp-server-im-backend.md) | Der MCP-Server ist eine Route des Backends und darf Rechnungen prüfen | akzeptiert |

@@ -1,0 +1,35 @@
+{
+  "name": "@selbstbehalt/fee-rules",
+  "version": "1.16.9",
+  "private": true,
+  "description": "GOÄ/GOZ/GOT fee-schedule tables, invoice text parser and rule validation. Pure TypeScript without DOM or UI dependencies, shared by the client-side check engine and the backend's MCP check tool.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "tsc -p tsconfig.build.json",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@selbstbehalt/shared": "workspace:*"
+  }
+}

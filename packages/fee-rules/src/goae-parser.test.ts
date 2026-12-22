@@ -10,10 +10,10 @@ import type {
   FeeScheduleId,
   FeeScheduleTable,
   MultiplierLimit,
-} from '../data/fee-schedule';
-import realGoae from '../data/goae.json';
-import realGot from '../data/got.json';
-import realGoz from '../data/goz.json';
+} from './data/fee-schedule.js';
+import realGoae from './data/goae.json' with { type: 'json' };
+import realGot from './data/got.json' with { type: 'json' };
+import realGoz from './data/goz.json' with { type: 'json' };
 import {
   buildIndex,
   detectProviderType,
@@ -32,7 +32,7 @@ import {
   validatePositions,
   type ParsedPosition,
   type RawPosition,
-} from './goae-parser';
+} from './goae-parser.js';
 
 const goaeTable = realGoae as unknown as FeeScheduleTable;
 const gotTable = realGot as unknown as FeeScheduleTable;

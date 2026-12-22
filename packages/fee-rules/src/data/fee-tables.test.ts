@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 
-import { FEE_SCHEDULE_IDS, SUPPORTED_INVOICE_SCHEDULES, loadFeeTable } from './fee-tables';
+import { FEE_SCHEDULE_IDS, SUPPORTED_INVOICE_SCHEDULES, loadFeeTable } from './fee-tables.js';
 
 describe('fee-tables', () => {
   it('exposes the three bundled schedules in display order', () => {

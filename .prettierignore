@@ -10,9 +10,9 @@ playwright-report/
 test-results/
 # Generated fee-schedule lookup tables (formatted by scripts/build-fee-schedules.mjs;
 # the reproducibility check in CI is the real gate, not Prettier).
-apps/frontend/src/lib/data/goae.json
-apps/frontend/src/lib/data/goz.json
-apps/frontend/src/lib/data/got.json
+packages/fee-rules/src/data/goae.json
+packages/fee-rules/src/data/goz.json
+packages/fee-rules/src/data/got.json
 
 # Dependencies & lockfile
 node_modules/

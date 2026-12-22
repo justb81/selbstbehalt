@@ -59,7 +59,7 @@ import type {
   FeeEntry,
   FeeScheduleId,
   FeeScheduleTable,
-} from '../data/fee-schedule';
+} from './data/fee-schedule.js';
 
 /** Floating-point tolerance for factor / amount comparisons. */
 const EPS = 1e-6;

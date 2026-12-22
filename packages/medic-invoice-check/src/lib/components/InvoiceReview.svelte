@@ -52,7 +52,7 @@
     toReviewPositions,
     type ScanResult,
   } from '../ocr';
-  import { SUPPORTED_INVOICE_SCHEDULES, loadFeeTable } from '../data/fee-tables';
+  import { SUPPORTED_INVOICE_SCHEDULES, loadFeeTable } from '@selbstbehalt/fee-rules';
   import {
     buildIndex,
     isAuslagenersatzDescription,
@@ -62,8 +62,8 @@
     validatePositions,
     type ParsedPosition,
     type RawPosition,
-  } from '../utils/goae-parser';
-  import type { FeeEntry, FeeScheduleId } from '../data/fee-schedule';
+  } from '@selbstbehalt/fee-rules';
+  import type { FeeEntry, FeeScheduleId } from '@selbstbehalt/fee-rules';
   import type { ReviewPositionRow } from './invoice-review-types';
   import InvoicePagePreview from './InvoicePagePreview.svelte';
   import { isImagePagePreview, type ScanPreview } from '../ocr/preview';

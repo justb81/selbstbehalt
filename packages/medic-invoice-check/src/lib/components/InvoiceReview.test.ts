@@ -32,13 +32,10 @@ vi.mock('../ocr/scan-ocr', () => {
   };
 });
 
-vi.mock('../data/fee-tables', () => ({
+vi.mock('@selbstbehalt/fee-rules', () => ({
   loadFeeTable: vi.fn(async () => ({ entries: [] })),
   FEE_SCHEDULE_IDS: ['GOÄ', 'GOZ', 'GOT'],
   SUPPORTED_INVOICE_SCHEDULES: ['GOÄ', 'GOZ'],
-}));
-
-vi.mock('../utils/goae-parser', () => ({
   buildIndex: vi.fn(() => new Map()),
   detectProviderType: vi.fn(() => 'arzt'),
   isAuslagenersatzDescription: vi.fn(() => false),
@@ -57,9 +54,9 @@ import {
   detectProviderType,
   lookupPosition,
   parseInvoice,
+  loadFeeTable,
   validatePositions,
-} from '../utils/goae-parser';
-import { loadFeeTable } from '../data/fee-tables';
+} from '@selbstbehalt/fee-rules';
 import { toReviewPositions } from '../ocr';
 import type { ReviewPosition } from '../ocr';
 

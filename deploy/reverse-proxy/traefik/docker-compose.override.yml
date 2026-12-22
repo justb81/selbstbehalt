@@ -63,3 +63,11 @@ services:
       - traefik.http.services.selbstbehalt.loadbalancer.server.port=3000
       - traefik.http.routers.selbstbehalt.middlewares=selbstbehalt-auth
       - traefik.http.middlewares.selbstbehalt-auth.basicauth.usersfile=/etc/traefik/htpasswd
+      # MCP clients that cannot do Basic Auth (e.g. Perplexity) need a router
+      # without the middleware; the backend then protects the path with
+      # MCP_API_KEY alone. See docs/self-hosting.md#mcp-server.
+      # - traefik.http.routers.selbstbehalt-mcp.rule=Host(`${DOMAIN}`) && Path(`/api/mcp`)
+      # - traefik.http.routers.selbstbehalt-mcp.entrypoints=websecure
+      # - traefik.http.routers.selbstbehalt-mcp.tls=true
+      # - traefik.http.routers.selbstbehalt-mcp.tls.certresolver=letsencrypt
+      # - traefik.http.routers.selbstbehalt-mcp.service=selbstbehalt
