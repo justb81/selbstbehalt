@@ -22,14 +22,11 @@ export const submissionInputSchema = z
   })
   .strict();
 
-/** Full create payload, including the `invoice_id` FK the server persists. */
-export const submissionCreateSchema = submissionInputSchema.extend({ invoice_id: uuid });
-
-export const submissionSchema = submissionCreateSchema.extend({ id: uuid });
+/** A persisted submission: the input fields plus the `invoice_id` FK and `id`. */
+export const submissionSchema = submissionInputSchema.extend({ invoice_id: uuid, id: uuid });
 
 export const submissionUpdateSchema = submissionInputSchema.partial();
 
 export type SubmissionInput = z.infer<typeof submissionInputSchema>;
-export type SubmissionCreate = z.infer<typeof submissionCreateSchema>;
 export type Submission = z.infer<typeof submissionSchema>;
 export type SubmissionUpdate = z.infer<typeof submissionUpdateSchema>;
