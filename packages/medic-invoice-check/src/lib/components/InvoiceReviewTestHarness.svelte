@@ -13,7 +13,7 @@
   import type { ProviderType } from '@selbstbehalt/shared';
   import InvoiceReview from './InvoiceReview.svelte';
   import type { ReviewPositionRow } from './invoice-review-types';
-  import type { ScanResult } from '../ocr';
+  import type { ScanResult } from '../ocr/scan-flow';
 
   let {
     mode,

@@ -31,6 +31,8 @@
 // a caller-provided worker itself, so we own its lifecycle.
 import PdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker';
 
+import { GERMAN_DATE_PLAIN_SRC } from '@selbstbehalt/fee-rules';
+
 import type { OcrResult, ScanPage } from './types';
 
 /**
@@ -191,46 +193,6 @@ async function renderPage(
   return context.getImageData(0, 0, width, height);
 }
 
-/**
- * Renders every page of a PDF to an {@link ImageData} array (one entry per page,
- * in document order). Loads the document once and renders all pages sequentially.
- */
-export async function renderAllPdfPages(
-  file: Blob,
-  options: RenderPdfOptions = {},
-  deps: RenderPdfDeps = {},
-): Promise<ImageData[]> {
-  const createCanvas = deps.createCanvas ?? defaultCreateCanvas;
-  const scale = options.scale ?? 2;
-  return withPdfDocument(file, deps, async (doc) => {
-    const images: ImageData[] = [];
-    for (let i = 1; i <= doc.numPages; i++) {
-      images.push(await renderPage(await doc.getPage(i), scale, createCanvas));
-    }
-    return images;
-  });
-}
-
-/**
- * Renders one page of a PDF (1-based) to {@link ImageData}. Throws a `RangeError`
- * when the page is out of range.
- */
-export async function renderPdfPage(
-  file: Blob,
-  pageNumber = 1,
-  options: RenderPdfOptions = {},
-  deps: RenderPdfDeps = {},
-): Promise<ImageData> {
-  const createCanvas = deps.createCanvas ?? defaultCreateCanvas;
-  const scale = options.scale ?? 2;
-  return withPdfDocument(file, deps, async (doc) => {
-    if (pageNumber < 1 || pageNumber > doc.numPages) {
-      throw new RangeError(`PDF-Seite ${pageNumber} existiert nicht (${doc.numPages} Seiten).`);
-    }
-    return renderPage(await doc.getPage(pageNumber), scale, createCanvas);
-  });
-}
-
 // ---------------------------------------------------------------------------
 // Text-layer extraction (issue #278)
 // ---------------------------------------------------------------------------
@@ -318,7 +280,7 @@ const ZIFFER_TOKEN_RE = /\b\d{1,5}[a-zA-Z]?\b/;
 /** A Euro amount marker. */
 const CURRENCY_TOKEN_RE = /€|\bEUR\b/;
 /** A German date, e.g. "07.05.2024". */
-const DATE_TOKEN_RE = /\b\d{1,2}\.\d{1,2}\.\d{2,4}\b/;
+const DATE_TOKEN_RE = new RegExp(String.raw`\b${GERMAN_DATE_PLAIN_SRC}\b`);
 
 /**
  * Quality/usability heuristic (issue #278) deciding text-layer vs. OCR for one
@@ -338,26 +300,6 @@ export function isUsableTextLayer(lines: OcrResult[]): boolean {
   if (badChars / text.length > 1 - MIN_PRINTABLE_RATIO) return false;
 
   return ZIFFER_TOKEN_RE.test(text) && (CURRENCY_TOKEN_RE.test(text) || DATE_TOKEN_RE.test(text));
-}
-
-/**
- * Reads one PDF page's text layer (no rasterisation, no OCR) — `getTextContent()`
- * plus {@link reconstructPdfTextLines}. Throws a `RangeError` when the page is
- * out of range, same as {@link renderPdfPage}.
- */
-export async function extractPdfPageLines(
-  file: Blob,
-  pageNumber = 1,
-  deps: RenderPdfDeps = {},
-): Promise<OcrResult[]> {
-  return withPdfDocument(file, deps, async (doc) => {
-    if (pageNumber < 1 || pageNumber > doc.numPages) {
-      throw new RangeError(`PDF-Seite ${pageNumber} existiert nicht (${doc.numPages} Seiten).`);
-    }
-    const page = await doc.getPage(pageNumber);
-    const content = await page.getTextContent();
-    return reconstructPdfTextLines(content.items);
-  });
 }
 
 /**

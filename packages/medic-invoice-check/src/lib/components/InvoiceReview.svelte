@@ -39,7 +39,7 @@
     DEFAULT_PAYMENT_TERM_DAYS,
     formatEur,
     isNonScheduleCategory,
-    joinFlagReasons,
+    nonScheduleGoaeCategoryValues,
     PROVIDER_TYPE_LABELS,
     providerTypeValues,
     roundCents,
@@ -49,24 +49,30 @@
   } from '@selbstbehalt/shared';
   import {
     DEFAULT_CONFIDENCE_THRESHOLD,
-    disposeScanOcr,
+    flagReasonOf,
+    inheritTreatmentDates,
+    parsedPositionToRow,
     toReviewPositions,
     type ScanResult,
-  } from '../ocr';
-  import { SUPPORTED_INVOICE_SCHEDULES, loadFeeTable } from '@selbstbehalt/fee-rules';
+  } from '../ocr/scan-flow';
+  import { disposeScanOcr } from '../ocr/scan-ocr';
   import {
-    buildIndex,
-    isAuslagenersatzDescription,
-    lookupPosition,
-    normalizeZiffer,
-    parseInvoice,
-    validatePositions,
-    type ParsedPosition,
-    type RawPosition,
+    SUPPORTED_INVOICE_SCHEDULES,
     amountMatchesFee,
     calculateAmount,
+    categoryToSchedule,
+    isAuslagenersatzDescription,
+    loadFeeIndex,
+    loadFeeTable,
+    lookupFeeEntry,
+    lookupPosition,
+    parseInvoice,
+    validatePositions,
+    type FeeEntry,
+    type FeeScheduleId,
+    type ParsedPosition,
+    type RawPosition,
   } from '@selbstbehalt/fee-rules';
-  import type { FeeEntry, FeeScheduleId } from '@selbstbehalt/fee-rules';
   import type { ReviewPositionRow } from './invoice-review-types';
   import InvoicePagePreview from './InvoicePagePreview.svelte';
   import { isImagePagePreview, type ScanPreview } from '../ocr/preview';
@@ -175,9 +181,7 @@
    */
   const SELECTABLE_GOAE_CATEGORIES: GoaeCategory[] = [
     ...SUPPORTED_INVOICE_SCHEDULES,
-    'Auslagenersatz',
-    'Arznei-/Hilfsmittel',
-    'Material-/Laborkosten',
+    ...nonScheduleGoaeCategoryValues,
   ];
 
   /**
@@ -214,32 +218,23 @@
         benefit_category: null,
       },
     ];
-    open = [...open, true];
   }
 
   function removePosition(i: number) {
     positions = positions.filter((_, idx) => idx !== i);
-    open = open.filter((_, idx) => idx !== i);
     recalcTotal();
   }
 
   // ---------------------------------------------------------------------------
   // Minimize/maximize per position (issue #207): a position card can be
-  // collapsed to its title bar (number + amount). Purely local UI state, kept
-  // index-aligned with `positions` — never part of `ReviewPositionRow`/the
-  // saved data. After a fresh OCR scan or re-parse, positions found "clear"
-  // (`is_valid === true`) start collapsed; auffällige/unvalidated ones stay
-  // open so they draw attention.
+  // collapsed to its title bar (number + amount). The state sits on the row as
+  // transient UI state (`collapsed`), never part of the saved data. After a fresh
+  // OCR scan or re-parse, positions found "clear" (`is_valid === true`) start
+  // collapsed; auffällige/unvalidated ones stay open so they draw attention.
   // ---------------------------------------------------------------------------
 
-  let open = $state<boolean[]>(positions.map(() => true));
-
-  function collapseAll() {
-    open = positions.map(() => false);
-  }
-
-  function expandAll() {
-    open = positions.map(() => true);
+  function setAllCollapsed(collapsed: boolean) {
+    for (const pos of positions) pos.collapsed = collapsed;
   }
 
   // ---------------------------------------------------------------------------
@@ -323,6 +318,12 @@
     else if (positions.length > 0) totalAmount = positionSum;
   }
 
+  /** Takes over freshly read rows together with the total the invoice prints. */
+  function adoptRows(rows: ReviewPositionRow[], printedTotal: number | null) {
+    positions = rows.map((row) => ({ ...row, collapsed: row.is_valid === true }));
+    applyReadTotal(printedTotal);
+  }
+
   function adoptPositionSum() {
     totalStated = false;
     recalcTotal();
@@ -342,23 +343,7 @@
     if (result.parsed.invoiceNumber) invoiceNumber = result.parsed.invoiceNumber;
     if (result.parsed.providerName) providerName = result.parsed.providerName;
     providerType = result.providerType;
-    positions = toReviewPositions(result).map((p) => ({
-      goae_number: p.goaeNumber,
-      goae_category: p.goaeCategory,
-      quantity: p.quantity,
-      treatment_date: p.treatmentDate ?? '',
-      description: p.description ?? '',
-      multiplier: p.multiplier,
-      base_amount: p.baseAmount,
-      charged_amount: p.chargedAmount,
-      is_valid: p.isValid,
-      flag_reason: p.flagReason,
-      confidence: p.confidence,
-      line_index: p.lineIndex,
-      benefit_category: null,
-    }));
-    open = positions.map((p) => p.is_valid !== true);
-    applyReadTotal(result.parsed.printedTotal);
+    adoptRows(toReviewPositions(result), result.parsed.printedTotal);
   }
 
   // Teardown the OCR worker when the component unmounts (no-op in edit mode since
@@ -371,12 +356,6 @@
 
   let revalidating = $state(false);
   let revalidateError = $state<string | null>(null);
-
-  function categoryToSchedule(cat: GoaeCategory | null): FeeScheduleId {
-    if (cat === 'GOZ') return 'GOZ';
-    if (cat === 'GOT') return 'GOT';
-    return 'GOÄ';
-  }
 
   // ---------------------------------------------------------------------------
   // Live recalculation (Faktor/Anzahl/Basis → Betrag → Rechnungsbetrag, unless
@@ -421,10 +400,7 @@
   async function recalcBaseAmount(i: number) {
     const pos = positions[i];
     if (!pos || isNonScheduleCategory(pos.goae_category) || !pos.goae_number.trim()) return;
-    const schedule = categoryToSchedule(pos.goae_category);
-    const table = await loadFeeTable(schedule);
-    const index = buildIndex(table);
-    const entry = index.get(normalizeZiffer(pos.goae_number));
+    const entry = await lookupFeeEntry(pos.goae_category, pos.goae_number);
     if (entry?.baseAmount == null) return;
     pos.base_amount = entry.baseAmount;
     recalcChargedAmount(i);
@@ -453,9 +429,7 @@
       pos.benefit_category = null;
       return;
     }
-    const schedule = categoryToSchedule(pos.goae_category);
-    const table = await loadFeeTable(schedule);
-    const entry = buildIndex(table).get(normalizeZiffer(pos.goae_number));
+    const entry = await lookupFeeEntry(pos.goae_category, pos.goae_number);
     pos.benefit_category =
       entry?.benefitCategory ?? defaultBenefitCategoryForProvider(providerType);
   }
@@ -470,11 +444,23 @@
           .filter((p) => !isNonScheduleCategory(p.goae_category))
           .map((p) => categoryToSchedule(p.goae_category)),
       );
-      const tableEntries = await Promise.all(
-        [...schedules].map(async (s) => [s, await loadFeeTable(s)] as const),
+      const feeTables = new Map(
+        await Promise.all(
+          [...schedules].map(
+            async (s) =>
+              [s, { table: await loadFeeTable(s), index: await loadFeeIndex(s) }] as const,
+          ),
+        ),
       );
-      const tables = new Map(tableEntries);
-      const indexes = new Map([...tables.entries()].map(([s, t]) => [s, buildIndex(t)]));
+
+      // Rows without a Ziffer/Steigerungsfaktor to validate against a fee table:
+      // a non-fee-schedule category, chosen by the user or, for §10
+      // Auslagenersatz, auto-detected from the description (upgrade-only, a
+      // manual choice is never reverted).
+      const nonSchedule = positions.map(
+        (pos) =>
+          isNonScheduleCategory(pos.goae_category) || isAuslagenersatzDescription(pos.description),
+      );
 
       // The looked-up ParsedPosition (indexed by row) for the whole-invoice
       // constraint check that follows — non-fee-schedule rows (Auslagenersatz,
@@ -483,19 +469,9 @@
       const parsedByIndex: ParsedPosition[] = [];
 
       positions.forEach((pos, i) => {
-        // Non-fee-schedule categories (Auslagenersatz, Arznei-/Hilfsmittel) have no
-        // Ziffer/Steigerungsfaktor to validate against a fee table — either chosen by
-        // the user or, for §10 Auslagenersatz, auto-detected from the description
-        // (upgrade-only, a manual choice is never reverted).
-        if (
-          isNonScheduleCategory(pos.goae_category) ||
-          isAuslagenersatzDescription(pos.description)
-        ) {
-          return;
-        }
+        if (nonSchedule[i]) return;
         const schedule = categoryToSchedule(pos.goae_category);
-        const table = tables.get(schedule)!;
-        const index = indexes.get(schedule)!;
+        const { table, index } = feeTables.get(schedule)!;
         const raw: RawPosition = {
           ziffer: pos.goae_number,
           quantity: pos.quantity,
@@ -512,13 +488,10 @@
       // into each affected ParsedPosition's isValid/flags by validatePositions —
       // the same channel the §5 per-position checks below use, so a violation
       // persists via is_valid/flag_reason without a separate storage path.
-      const { positions: validated } = validatePositions(parsedByIndex, tables, indexes);
+      const { positions: validated } = validatePositions(parsedByIndex, feeTables);
 
       positions = positions.map((pos, i) => {
-        if (
-          isNonScheduleCategory(pos.goae_category) ||
-          isAuslagenersatzDescription(pos.description)
-        ) {
+        if (nonSchedule[i]) {
           return {
             ...pos,
             // Keep an explicit non-fee-schedule category; description-detected §10
@@ -543,7 +516,7 @@
           // Always take base_amount from the table when the Ziffer is known.
           base_amount: result.baseAmount ?? pos.base_amount,
           is_valid: result.isValid,
-          flag_reason: joinFlagReasons(result.flags.map((f) => f.reason)),
+          flag_reason: flagReasonOf(result),
           // Seed the Leistungsbereich from the fee table, falling back to the
           // whole-invoice default from the provider type — unless the user pinned it
           // via the picker (benefit_category_overridden), in which case it is kept.
@@ -555,16 +528,7 @@
         };
       });
 
-      // Propagate treatment_date forward: positions without their own date
-      // inherit from the nearest preceding position that has one.
-      let lastDate = '';
-      positions = positions.map((pos) => {
-        if (pos.treatment_date) {
-          lastDate = pos.treatment_date;
-          return pos;
-        }
-        return lastDate ? { ...pos, treatment_date: lastDate } : pos;
-      });
+      positions = inheritTreatmentDates(positions);
     } catch (e) {
       revalidateError = e instanceof Error ? e.message : 'Neuprüfung fehlgeschlagen.';
     } finally {
@@ -635,26 +599,10 @@
     try {
       const tables = await Promise.all(SUPPORTED_INVOICE_SCHEDULES.map(loadFeeTable));
       const parsed = parseInvoice(rawOcr, tables, {});
-      positions = parsed.positions.map((p) => ({
-        goae_number: p.ziffer,
-        goae_category:
-          p.nonScheduleCategory ??
-          (isAuslagenersatzDescription(p.description)
-            ? 'Auslagenersatz'
-            : (p.feeSchedule as GoaeCategory)),
-        quantity: p.quantity,
-        treatment_date: p.treatmentDate ?? '',
-        description: p.description ?? '',
-        multiplier: p.multiplier,
-        base_amount: p.baseAmount ?? 0,
-        charged_amount: p.chargedAmount,
-        is_valid: p.isValid,
-        flag_reason: joinFlagReasons(p.flags.map((f) => f.reason)),
-        confidence: 1,
-        benefit_category: null,
-      }));
-      open = positions.map((p) => p.is_valid !== true);
-      applyReadTotal(parsed.printedTotal);
+      adoptRows(
+        parsed.positions.map((p) => parsedPositionToRow(p, { confidence: 1, lineIndex: null })),
+        parsed.printedTotal,
+      );
     } catch (e) {
       reparseError = e instanceof Error ? e.message : 'Neu einlesen fehlgeschlagen.';
     } finally {
@@ -680,10 +628,8 @@
     infoDialogOpen = true;
     infoEntry = null;
     try {
+      const entry = (await lookupFeeEntry(pos.goae_category, pos.goae_number)) ?? null;
       const schedule = categoryToSchedule(pos.goae_category);
-      const table = await loadFeeTable(schedule);
-      const index = buildIndex(table);
-      const entry = index.get(normalizeZiffer(pos.goae_number)) ?? null;
       infoEntry = { ziffer: pos.goae_number, schedule, entry };
     } finally {
       infoLoading = false;
@@ -886,11 +832,11 @@
           <span class="text-xs text-muted-foreground">Wird geprüft …</span>
         {/if}
         {#if positions.length > 0}
-          <Button type="button" variant="outline" onclick={collapseAll} {disabled}>
+          <Button type="button" variant="outline" onclick={() => setAllCollapsed(true)} {disabled}>
             <ChevronsDownUpIcon class="mr-1.5 size-3.5" />
             Alle einklappen
           </Button>
-          <Button type="button" variant="outline" onclick={expandAll} {disabled}>
+          <Button type="button" variant="outline" onclick={() => setAllCollapsed(false)} {disabled}>
             <ChevronsUpDownIcon class="mr-1.5 size-3.5" />
             Alle ausklappen
           </Button>
@@ -916,7 +862,7 @@
     {#if positions.length > 0}
       <div class="flex flex-col gap-3">
         {#each positions as pos, i (i)}
-          <Collapsible bind:open={open[i]}>
+          <Collapsible bind:open={() => !pos.collapsed, (open) => (pos.collapsed = !open)}>
             <!-- Pointing at or focusing a row highlights the OCR line it was
             parsed from in the page preview. `onfocusin` as well as hover so the
             link works for keyboard users: tabbing into any field of the row —
@@ -948,11 +894,11 @@
                     type="button"
                     variant="ghost"
                     size="icon"
-                    onclick={() => (open[i] = !open[i])}
-                    aria-label="Position {i + 1} {open[i] ? 'minimieren' : 'einblenden'}"
+                    onclick={() => (pos.collapsed = !pos.collapsed)}
+                    aria-label="Position {i + 1} {pos.collapsed ? 'einblenden' : 'minimieren'}"
                     class="text-muted-foreground hover:text-foreground"
                   >
-                    {#if open[i]}
+                    {#if !pos.collapsed}
                       <ChevronsDownUpIcon class="size-3.5" />
                     {:else}
                       <ChevronsUpDownIcon class="size-3.5" />

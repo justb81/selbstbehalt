@@ -6,7 +6,6 @@ import {
   buildScanPreview,
   createPagePreview,
   createTextPagePreview,
-  findPreviewLineIndex,
   isImagePagePreview,
   pageIndexForLine,
   quadBounds,
@@ -326,25 +325,21 @@ describe('buildScanPreview', () => {
   });
 });
 
-describe('findPreviewLineIndex', () => {
-  it('maps a scan line index onto the preview line list', () => {
+describe('PreviewLine.sourceLineIndex', () => {
+  it('keeps the scan line index when earlier lines have no preview', () => {
     const pages = [createPagePreview(frame(100, 100), { documentPage: 2 })];
     const lines = [line('skipped', []), line('a', [[1, 1]]), line('b', [[2, 2]])];
     const preview = buildScanPreview(pages, lines, [{ start: 1, end: 3 }], 2);
-
-    // Line 0 has no preview, so the preview list is offset by one.
-    expect(findPreviewLineIndex(preview, 1)).toBe(0);
-    expect(findPreviewLineIndex(preview, 2)).toBe(1);
-    expect(findPreviewLineIndex(preview, 0)).toBe(-1);
+    expect(preview.lines.map((l) => l.sourceLineIndex)).toEqual([1, 2]);
   });
 
-  it('resolves a line that lives on a text-layer page', () => {
+  it('covers the lines of a text-layer page', () => {
     const preview = buildScanPreview(
       [createTextPagePreview(1)],
       [line('a', []), line('b', [])],
       [{ start: 0, end: 2 }],
       1,
     );
-    expect(findPreviewLineIndex(preview, 1)).toBe(1);
+    expect(preview.lines.map((l) => l.sourceLineIndex)).toEqual([0, 1]);
   });
 });

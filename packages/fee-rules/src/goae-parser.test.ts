@@ -484,7 +484,7 @@ describe('parsePositionLine / extractPositions', () => {
       '5   Untersuchung   2,3   10,72',
       'Summe: 21,44',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions.map((p) => p.ziffer)).toEqual(['1', '5']);
   });
 
@@ -537,7 +537,7 @@ describe('parsePositionLine / extractPositions', () => {
       '16-26, 0065 Optisch-elektronische Abformung (je Kieferhälfte, Diagnose- 2,3000 4 41,40',
       '36-46 und Labormodelle)',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions).toHaveLength(1);
     expect(positions[0]).toMatchObject({
       ziffer: '0065',
@@ -618,7 +618,7 @@ describe('parsePositionLine / extractPositions', () => {
       '10.72',
       'Ä6 Vollständige Untersuchung eines spez. Organsystems 2,3000 1 13.41',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions).toHaveLength(2);
     expect(positions[0]).toMatchObject({
       ziffer: '1',
@@ -644,7 +644,7 @@ describe('parsePositionLine / extractPositions', () => {
   it('joins a continuation line with € suffix onto the preceding line', () => {
     // OCR wraps "17,43 €" onto its own line; BARE_NUMBER_RE must match €.
     const text = ['75 Befundbericht 2,30', '17,43 €'].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions).toHaveLength(1);
     expect(positions[0]).toMatchObject({ ziffer: '75', multiplier: 2.3, chargedAmount: 17.43 });
   });
@@ -652,7 +652,7 @@ describe('parsePositionLine / extractPositions', () => {
   it('joins a multi-number continuation line (factor + amount) onto the preceding line', () => {
     // OCR wraps both the factor and amount onto a single continuation line.
     const text = ['5298 Zuschlag bei digitaler Radiographie', '1,00 1,46 €'].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions).toHaveLength(1);
     expect(positions[0]).toMatchObject({ ziffer: '5298', multiplier: 1.0, chargedAmount: 1.46 });
   });
@@ -675,7 +675,7 @@ describe('parsePositionLine / extractPositions', () => {
       '3,00 34,97 €',
       '420 Ultraschalluntersuchung von bis zu drei 2,30 10,72 €',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions.map((p) => p.ziffer)).toEqual(['', '800', '831', '75', '5298', '410', '420']);
     expect(positions[0]).toMatchObject({ multiplier: 2.3, chargedAmount: 10.72 });
     expect(positions[1]).toMatchObject({ multiplier: 2.3, chargedAmount: 26.14 });
@@ -701,7 +701,7 @@ describe('parsePositionLine / extractPositions', () => {
       'Beckenteil, Kreuzb.,Hüftgel. 2 Ebenen',
       '5298 Zuschlag bei digitaler Radiographie 1,00 5,25 €',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions.map((p) => p.ziffer)).toEqual(['5030', '5298']);
     expect(positions[0]).toMatchObject({
       multiplier: 1.8,
@@ -718,7 +718,7 @@ describe('parsePositionLine / extractPositions', () => {
       '5298 Zuschlag bei digitaler Radiographie',
       '1,00 1,46 €',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions.map((p) => p.ziffer)).toEqual(['5031', '5298']);
     expect(positions[0]?.ocrDescription).toBe(
       'Kniegel, Hand/Fuß, Schulter, Schlüsselb Ob.-, Unt.arm, Ellenb., Ober-/Untersch, Beckenteil, Kreuzb.,Hüftgel. ergänz.Eb',
@@ -735,7 +735,7 @@ describe('parsePositionLine / extractPositions', () => {
       'Vergleich',
       '420 Ultraschalluntersuchung von bis zu drei 2,30 10,72 €',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions.map((p) => p.ziffer)).toEqual(['410', '420']);
     expect(positions[0]).toMatchObject({
       multiplier: 3.0,
@@ -752,7 +752,7 @@ describe('parsePositionLine / extractPositions', () => {
       'Bitte wenden!',
       'IBAN: DE45 3006 0601 0001 6832 68',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions).toHaveLength(1);
     expect(positions[0]).toMatchObject({
       ziffer: '420',
@@ -776,7 +776,7 @@ describe('parsePositionLine / extractPositions', () => {
       'PVS BW',
       '999 Simulierte Position auf Seite 2 2,30 5,00 €',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions.map((p) => p.ziffer)).toEqual(['420', '999']);
     expect(positions[0]?.ocrDescription).toBe('Ultraschalluntersuchung von bis zu drei');
   });
@@ -794,7 +794,7 @@ describe('parsePositionLine / extractPositions', () => {
       'Beratung, auch mittels Fernsprecher 2,30 10,72 €',
       '800 Eingeh. neurologische Untersuchung 2,30 26,14 €',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions.map((p) => p.ziffer)).toEqual(['', '800']);
     expect(positions[0]?.treatmentDate).toBe('2026-03-06');
     expect(positions[1]?.treatmentDate).toBe('2026-03-06');
@@ -807,7 +807,7 @@ describe('parsePositionLine / extractPositions', () => {
       '07.03.2026',
       '831 Vegetative Funktionsdiagnostik 2,30 10,72 €',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions[0]?.treatmentDate).toBe('2026-03-06');
     expect(positions[1]?.treatmentDate).toBe('2026-03-07');
   });
@@ -819,7 +819,7 @@ describe('parsePositionLine / extractPositions', () => {
       '06.03.2026',
       '5298 Zuschlag bei digitaler Radiographie 1,00 5,25 €',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions.map((p) => p.ziffer)).toEqual(['5030', '5298']);
     expect(positions[0]?.ocrDescription).toBe('Ob.-, Unt.arm, Ellenb., Ober-/Untersch,');
     expect(positions[1]?.treatmentDate).toBe('2026-03-06');
@@ -830,7 +830,7 @@ describe('parsePositionLine / extractPositions', () => {
       '06.03.2026',
       '07.05.26 800 Eingeh. neurologische Untersuchung 2,30 26,14 €',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions[0]?.treatmentDate).toBe('2026-05-07');
   });
 
@@ -844,7 +844,7 @@ describe('parsePositionLine / extractPositions', () => {
       '4020 Lokalbehandlung von Mundschleimhauterkrankungen 2,3000 1 5,82',
       'Zwischensumme Honorar: 184,17',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions.map((p) => p.ziffer)).toEqual(['6050', '6050', '6080', '1', '5', '4020']);
     expect(positions[0]).toMatchObject({ multiplier: 3.5, quantity: 1, chargedAmount: 59.05 });
     expect(positions[3]).toMatchObject({
@@ -917,7 +917,7 @@ describe('Material-/Laborkosten & Eigenlabor-/Materialbeleg (issue #251)', () =>
       '6080 Einstellung der Kiefer 2,3000 1 38,81',
       'Auslagen nach §9 GOZ gemäß Praxislaborbeleg: 1.001,91',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions).toHaveLength(2);
     expect(positions[1]).toMatchObject({
       ziffer: '',
@@ -936,7 +936,7 @@ describe('Material-/Laborkosten & Eigenlabor-/Materialbeleg (issue #251)', () =>
       'Auslagen nach §9 GOZ gemäß Praxislaborbeleg Nr. 2026-042: 1.001,91',
       '6100 Eingliederung eines Klebebrackets 2,3000 1 12,64',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     expect(positions.map((p) => p.nonScheduleCategory ?? p.ziffer)).toEqual([
       '6080',
       'Material-/Laborkosten',
@@ -953,14 +953,18 @@ describe('Material-/Laborkosten & Eigenlabor-/Materialbeleg (issue #251)', () =>
       'Auslagen nach §9 GOZ gemäß Praxislaborbeleg: 1.001,91',
     ].join('\n');
     expect(
-      extractPositions(duplicated).filter((p) => p.nonScheduleCategory === 'Material-/Laborkosten'),
+      extractPositions(duplicated.split('\n')).filter(
+        (p) => p.nonScheduleCategory === 'Material-/Laborkosten',
+      ),
     ).toHaveLength(1);
 
     const distinct = [
       'Auslagen nach §9 GOZ (Eigenlabor) 104,50',
       'Auslagen nach §9 GOZ (Fremdlabor) 250,00',
     ].join('\n');
-    expect(extractPositions(distinct).map((p) => p.chargedAmount)).toEqual([104.5, 250]);
+    expect(extractPositions(distinct.split('\n')).map((p) => p.chargedAmount)).toEqual([
+      104.5, 250,
+    ]);
   });
 
   it('extracts no positions from an attached Eigenlabor-/Materialbeleg', () => {
@@ -974,7 +978,7 @@ describe('Material-/Laborkosten & Eigenlabor-/Materialbeleg (issue #251)', () =>
       '0304 10 Zahn radieren (alle Halteklammern; je Zahn) 5,28 52,80',
       '7343 2 Doppelplatten-Führungssporn 54,20 108,40',
     ].join('\n');
-    const positions = extractPositions(text);
+    const positions = extractPositions(text.split('\n'));
     // 1 honorar position + 1 Material-/Laborkosten summary — no BEB/BEL pseudo-positions.
     expect(positions).toHaveLength(2);
     expect(positions.map((p) => p.nonScheduleCategory ?? p.ziffer)).toEqual([
@@ -1568,8 +1572,7 @@ describe('validatePositions', () => {
     const positions = [pos('1', table), pos('30', table)];
     const { positions: merged, violations } = validatePositions(
       positions,
-      new Map([['GOÄ', table]]),
-      new Map([['GOÄ', buildIndex(table)]]),
+      new Map([['GOÄ', { table, index: buildIndex(table) }]]),
     );
 
     expect(violations).toHaveLength(1);
@@ -1582,8 +1585,7 @@ describe('validatePositions', () => {
     const positions = [pos('1', table)];
     const { positions: merged, violations } = validatePositions(
       positions,
-      new Map([['GOÄ', table]]),
-      new Map([['GOÄ', buildIndex(table)]]),
+      new Map([['GOÄ', { table, index: buildIndex(table) }]]),
     );
 
     expect(violations).toHaveLength(0);
@@ -1596,12 +1598,8 @@ describe('validatePositions', () => {
     const { violations } = validatePositions(
       positions,
       new Map([
-        ['GOÄ', table],
-        ['GOZ', gozTable],
-      ]),
-      new Map([
-        ['GOÄ', buildIndex(table)],
-        ['GOZ', buildIndex(gozTable)],
+        ['GOÄ', { table, index: buildIndex(table) }],
+        ['GOZ', { table: gozTable, index: buildIndex(gozTable) }],
       ]),
     );
 

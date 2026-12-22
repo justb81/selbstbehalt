@@ -33,7 +33,7 @@ WebGPU and WASM, so that's what we fetch.
 | `/models/ocr/dict.txt` | tiny character **dictionary**             | ~27 KB  |
 
 These paths are the defaults in `packages/medic-invoice-check/src/lib/ocr/types.ts`
-(`DEFAULT_MODEL_URLS`); change them there and here together if you host a
+(`resolveOcrAssets`); change them there and here together if you host a
 different model.
 
 ## Fetching them

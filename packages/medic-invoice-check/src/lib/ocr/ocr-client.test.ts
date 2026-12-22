@@ -33,9 +33,9 @@ function imageData(): ImageData {
   return { data: new Uint8ClampedArray(4), width: 1, height: 1 } as unknown as ImageData;
 }
 
-function makeClient(onProgress?: (p: OcrProgress) => void) {
+function makeClient() {
   const worker = new FakeWorker();
-  const client = new OcrClient({ createWorker: () => worker, onProgress });
+  const client = new OcrClient({ createWorker: () => worker });
   return { worker, client };
 }
 
@@ -67,17 +67,15 @@ describe('OcrClient', () => {
     expect(await promise).toEqual([{ text: 'a', bbox: { points: [] }, confidence: 1 }]);
   });
 
-  it('forwards progress to both the per-call and global handlers', async () => {
-    const global = vi.fn();
+  it('forwards progress to the handler of its request', async () => {
     const perCall = vi.fn();
-    const { worker, client } = makeClient(global);
+    const { worker, client } = makeClient();
     const promise = client.recognize(imageData(), perCall);
     const progress: OcrProgress = { phase: 'recognize', ratio: 0.5 };
     worker.emit({ type: 'progress', id: 1, progress });
     worker.emit({ type: 'result', id: 1, results: [] });
     await promise;
     expect(perCall).toHaveBeenCalledWith(progress);
-    expect(global).toHaveBeenCalledWith(progress);
   });
 
   it('rejects with an OcrClientError carrying the worker error code', async () => {
@@ -135,36 +133,5 @@ describe('OcrClient', () => {
     worker.emit({ type: 'ready', id: 999, backend: 'wasm' });
     worker.emit({ type: 'ready', id: 1, backend: 'webgpu' });
     expect(await promise).toBe('webgpu');
-  });
-});
-
-describe('OcrClient.detect', () => {
-  it('transfers the pixel buffer and resolves with the boxes', async () => {
-    const worker = new FakeWorker();
-    const client = new OcrClient({ createWorker: () => worker });
-    const image = imageData();
-    const promise = client.detect(image);
-
-    const sent = worker.posted.at(-1)!;
-    expect(sent.message).toMatchObject({ type: 'detect', id: expect.any(Number) });
-    // Same zero-copy hand-off as `recognize`.
-    expect(sent.transfer).toEqual([image.data.buffer]);
-
-    const boxes = [{ points: [[0, 0]] as Array<[number, number]> }];
-    worker.emit({ type: 'detected', id: (sent.message as { id: number }).id, boxes });
-    await expect(promise).resolves.toEqual(boxes);
-  });
-
-  it('rejects with the stable code when detection is unsupported', async () => {
-    const worker = new FakeWorker();
-    const client = new OcrClient({ createWorker: () => worker });
-    const promise = client.detect(imageData());
-    const id = (worker.posted.at(-1)!.message as { id: number }).id;
-    worker.emit({
-      type: 'error',
-      id,
-      error: { code: 'detect_unsupported', message: 'nope' },
-    });
-    await expect(promise).rejects.toMatchObject({ code: 'detect_unsupported' });
   });
 });

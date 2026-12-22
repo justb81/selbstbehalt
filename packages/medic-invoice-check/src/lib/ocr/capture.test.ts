@@ -301,20 +301,6 @@ describe('grabPreviewFrame', () => {
 });
 
 describe('fileToImageData', () => {
-  it('renders PDFs by MIME type using the injected renderer', async () => {
-    const file = new File([new Uint8Array([1])], 'invoice.pdf', { type: 'application/pdf' });
-    const renderPdfPage = vi.fn().mockResolvedValue(sentinel);
-    await expect(fileToImageData(file, { pdfPage: 3 }, { renderPdfPage })).resolves.toBe(sentinel);
-    expect(renderPdfPage).toHaveBeenCalledWith(file, 3);
-  });
-
-  it('treats a .pdf extension as PDF even without a MIME type', async () => {
-    const file = new File([new Uint8Array([1])], 'scan.PDF', { type: '' });
-    const renderPdfPage = vi.fn().mockResolvedValue(sentinel);
-    await fileToImageData(file, {}, { renderPdfPage });
-    expect(renderPdfPage).toHaveBeenCalledWith(file, 1);
-  });
-
   it('rejects non-image, non-pdf files', async () => {
     const file = new File([new Uint8Array([1])], 'notes.txt', { type: 'text/plain' });
     await expect(fileToImageData(file)).rejects.toMatchObject({ code: 'unsupported_file' });
@@ -325,7 +311,7 @@ describe('fileToImageData', () => {
     const close = vi.fn();
     const decode = vi.fn().mockResolvedValue({ width: 3, height: 2, close });
     const toImageData = vi.fn().mockReturnValue(sentinel);
-    await expect(fileToImageData(file, {}, { decode, toImageData })).resolves.toBe(sentinel);
+    await expect(fileToImageData(file, { decode, toImageData })).resolves.toBe(sentinel);
     expect(toImageData).toHaveBeenCalledWith(
       expect.objectContaining({ width: 3, height: 2 }),
       3,
@@ -337,7 +323,7 @@ describe('fileToImageData', () => {
   it('maps a decode failure to decode_failed', async () => {
     const file = new File([new Uint8Array([1])], 'x.png', { type: 'image/png' });
     const decode = vi.fn().mockRejectedValue(new Error('corrupt'));
-    await expect(fileToImageData(file, {}, { decode })).rejects.toMatchObject({
+    await expect(fileToImageData(file, { decode })).rejects.toMatchObject({
       code: 'decode_failed',
     });
   });
@@ -350,6 +336,13 @@ describe('fileToImageData', () => {
 });
 
 describe('fileToAllPages', () => {
+  it('treats a .pdf extension as PDF even without a MIME type', async () => {
+    const extractOrRenderAllPdfPages = vi.fn().mockResolvedValue([]);
+    const file = new File([new Uint8Array([1])], 'scan.PDF', { type: '' });
+    await fileToAllPages(file, { extractOrRenderAllPdfPages });
+    expect(extractOrRenderAllPdfPages).toHaveBeenCalledWith(file);
+  });
+
   it('delegates a PDF to extractOrRenderAllPdfPages and returns all pages', async () => {
     const page1 = { kind: 'text', lines: [] } as const;
     const page2 = { kind: 'image', image: sentinel } as const;

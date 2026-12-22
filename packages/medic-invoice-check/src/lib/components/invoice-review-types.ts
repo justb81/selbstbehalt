@@ -55,4 +55,9 @@ export type ReviewPositionRow = {
    * (UI-State) — nicht Teil der gespeicherten Daten.
    */
   benefit_category_overridden?: boolean;
+  /**
+   * True while the position card is minimised to its title bar. Rein transient
+   * (UI-State) — nicht Teil der gespeicherten Daten.
+   */
+  collapsed?: boolean;
 };

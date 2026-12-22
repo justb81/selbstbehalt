@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_ENGINE_CONFIG, DEFAULT_MODEL_URLS, resolveOcrAssets } from './types';
+import { DEFAULT_ENGINE_CONFIG, resolveOcrAssets } from './types';
 
 describe('resolveOcrAssets', () => {
   it('resolves root-served, same-origin URLs by default', () => {
@@ -28,8 +28,7 @@ describe('resolveOcrAssets', () => {
     expect(resolveOcrAssets('/selbstbehalt/')).toEqual(resolveOcrAssets('/selbstbehalt'));
   });
 
-  it('backs the exported root-served defaults', () => {
-    expect(DEFAULT_MODEL_URLS).toEqual(resolveOcrAssets().modelUrls);
+  it('backs the root-served default engine config', () => {
     expect(DEFAULT_ENGINE_CONFIG).toEqual({ language: 'de', ...resolveOcrAssets() });
   });
 });

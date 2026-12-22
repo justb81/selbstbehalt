@@ -4,14 +4,14 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../ocr', () => ({
+vi.mock('../ocr/scan-flow', async (importOriginal) => ({
+  // The row mapping is pure and runs for real.
+  ...(await importOriginal<typeof import('../ocr/scan-flow')>()),
   DEFAULT_CONFIDENCE_THRESHOLD: 0.7,
-  disposeScanOcr: vi.fn(),
   toReviewPositions: vi.fn(() => []),
 }));
 
-// OCRScanner imports the recognition pipeline from this module directly (not
-// via the '../ocr' barrel above), so a scan can be driven end-to-end in tests.
+// The recognition pipeline is stubbed, so a scan can be driven end-to-end.
 vi.mock('../ocr/scan-ocr', () => {
   // A sharp, well-exposed 4×4 checkerboard. The capture-quality gate (#279) is
   // deliberately left unmocked here so these scans exercise the real path, and
@@ -29,6 +29,7 @@ vi.mock('../ocr/scan-ocr', () => {
       },
     ]),
     recognizeInvoiceImage: vi.fn(async () => []),
+    disposeScanOcr: vi.fn(),
   };
 });
 
@@ -38,11 +39,11 @@ vi.mock('@selbstbehalt/fee-rules', async (importOriginal) => ({
   loadFeeTable: vi.fn(async () => ({ entries: [] })),
   FEE_SCHEDULE_IDS: ['GOÄ', 'GOZ', 'GOT'],
   SUPPORTED_INVOICE_SCHEDULES: ['GOÄ', 'GOZ'],
-  buildIndex: vi.fn(() => new Map()),
+  loadFeeIndex: vi.fn(async () => new Map()),
+  lookupFeeEntry: vi.fn(async () => undefined),
   detectProviderType: vi.fn(() => 'arzt'),
   isAuslagenersatzDescription: vi.fn(() => false),
   lookupPosition: vi.fn(() => ({ isValid: true, flags: [], feeSchedule: 'GOÄ' })),
-  normalizeZiffer: vi.fn((z: string) => z),
   parseInvoice: vi.fn(() => ({ positions: [], violations: [], printedTotal: null })),
   // Default: pass positions through unchanged, as if no whole-invoice violation
   // applied — matches the real function's no-violation fast path.
@@ -52,15 +53,13 @@ vi.mock('@selbstbehalt/fee-rules', async (importOriginal) => ({
 import InvoiceReviewTestHarness from './InvoiceReviewTestHarness.svelte';
 import type { ReviewPositionRow } from './invoice-review-types';
 import {
-  buildIndex,
   detectProviderType,
   lookupPosition,
   parseInvoice,
-  loadFeeTable,
+  lookupFeeEntry,
   validatePositions,
 } from '@selbstbehalt/fee-rules';
-import { toReviewPositions } from '../ocr';
-import type { ReviewPosition } from '../ocr';
+import { toReviewPositions } from '../ocr/scan-flow';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -147,34 +146,36 @@ describe('InvoiceReview — create mode', () => {
     vi.mocked(detectProviderType).mockReturnValueOnce('kieferorthopaede');
     vi.mocked(toReviewPositions).mockReturnValueOnce([
       {
-        goaeNumber: '6070',
-        goaeCategory: 'GOZ',
+        goae_number: '6070',
+        goae_category: 'GOZ',
         quantity: 1,
-        treatmentDate: '2026-04-13',
+        treatment_date: '2026-04-13',
         description: 'Einstellung der Kiefer, mittlerer Umfang',
         multiplier: 3.5,
-        baseAmount: 14.62,
-        chargedAmount: 51.18,
-        isValid: true,
-        flagReason: null,
+        base_amount: 14.62,
+        charged_amount: 51.18,
+        is_valid: true,
+        flag_reason: null,
         confidence: 1,
-        lineIndex: null,
+        line_index: null,
+        benefit_category: null,
       },
       {
-        goaeNumber: 'Ä1',
-        goaeCategory: 'GOÄ',
+        goae_number: 'Ä1',
+        goae_category: 'GOÄ',
         quantity: 1,
-        treatmentDate: '2026-04-13',
+        treatment_date: '2026-04-13',
         description: 'Beratung, auch telefonisch',
         multiplier: 2.3,
-        baseAmount: 4.66,
-        chargedAmount: 10.72,
-        isValid: true,
-        flagReason: null,
+        base_amount: 4.66,
+        charged_amount: 10.72,
+        is_valid: true,
+        flag_reason: null,
         confidence: 1,
-        lineIndex: null,
+        line_index: null,
+        benefit_category: null,
       },
-    ] satisfies ReviewPosition[]);
+    ] satisfies ReviewPositionRow[]);
 
     render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
     const file = new File(['x'], 'rechnung.png', { type: 'image/png' });
@@ -760,19 +761,16 @@ describe('InvoiceReview — edit mode', () => {
     await waitFor(() => expect(parseInvoice).toHaveBeenCalledOnce());
   });
 
-  it('calls buildIndex when the fee info icon is clicked on a position', async () => {
+  it('looks up the fee entry when the fee info icon is clicked on a position', async () => {
     const user = userEvent.setup();
     render(InvoiceReviewTestHarness, {
       props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
     });
-    // Let the initial mount's own auto-revalidation (which also calls buildIndex)
-    // settle first, so the assertion below is caused by the click.
     await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-    vi.mocked(buildIndex).mockClear();
 
     await user.click(screen.getByTitle('Gebührenverzeichnis-Eintrag anzeigen'));
 
-    await waitFor(() => expect(buildIndex).toHaveBeenCalled());
+    await waitFor(() => expect(lookupFeeEntry).toHaveBeenCalledWith('GOÄ', '1'));
   });
 
   it('recalculates Betrag when Faktor changes, and Rechnungsbetrag with it', async () => {
@@ -873,9 +871,8 @@ describe('InvoiceReview — edit mode', () => {
     expect(screen.queryByRole('button', { name: /13,41.€ übernehmen/ })).not.toBeInTheDocument();
   });
 
-  it('looks up the fee table when Ziffer changes, to recalculate Basis', async () => {
+  it('looks up the fee entry when Ziffer changes, to recalculate Basis', async () => {
     const user = userEvent.setup();
-    vi.mocked(loadFeeTable).mockClear();
     render(InvoiceReviewTestHarness, {
       props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
     });
@@ -885,7 +882,7 @@ describe('InvoiceReview — edit mode', () => {
     await user.type(zifferInput, '5');
     await user.tab();
 
-    await waitFor(() => expect(loadFeeTable).toHaveBeenCalledWith('GOÄ'));
+    await waitFor(() => expect(lookupFeeEntry).toHaveBeenCalledWith('GOÄ', '5'));
   });
 
   it('hides Ziffer/Faktor but keeps Basis and a read-only Gesamtbetrag for Auslagenersatz', async () => {
@@ -1053,7 +1050,7 @@ describe('InvoiceReview — Leistungsbereich picker (benefit_category)', () => {
         name: 'Leistungsbereich für Position 1 automatisch bestimmen',
       }),
     );
-    // buildIndex is mocked empty → no fee entry → provider default (arzt → ambulant).
+    // lookupFeeEntry is mocked empty → no fee entry → provider default (arzt → ambulant).
     await waitFor(() => expect(trigger).toHaveTextContent('Ambulant'));
     // Reset removes the pin, so the reset affordance disappears.
     expect(

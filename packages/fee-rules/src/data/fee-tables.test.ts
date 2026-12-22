@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 
-import { FEE_SCHEDULE_IDS, SUPPORTED_INVOICE_SCHEDULES, loadFeeTable } from './fee-tables.js';
+import {
+  FEE_SCHEDULE_IDS,
+  SUPPORTED_INVOICE_SCHEDULES,
+  categoryToSchedule,
+  loadFeeIndex,
+  loadFeeTable,
+  lookupFeeEntry,
+} from './fee-tables.js';
 
 describe('fee-tables', () => {
   it('exposes the three bundled schedules in display order', () => {
@@ -25,6 +32,23 @@ describe('fee-tables', () => {
   it('returns the same cached instance on repeated loads', async () => {
     const [a, b] = await Promise.all([loadFeeTable('GOÄ'), loadFeeTable('GOÄ')]);
     expect(a).toBe(b);
+  });
+
+  it('builds the Ziffer index once per schedule', async () => {
+    const first = await loadFeeIndex('GOÄ');
+    expect(await loadFeeIndex('GOÄ')).toBe(first);
+    expect(first.get('1')).toBe((await loadFeeTable('GOÄ')).entries['1']);
+  });
+
+  it('looks a category and Ziffer up in the matching schedule', async () => {
+    expect(categoryToSchedule('GOZ')).toBe('GOZ');
+    expect(categoryToSchedule('GOT')).toBe('GOT');
+    expect(categoryToSchedule('Auslagenersatz')).toBe('GOÄ');
+    expect(categoryToSchedule(null)).toBe('GOÄ');
+    expect((await lookupFeeEntry('GOZ', '0120'))?.ziffer).toBe(
+      (await loadFeeTable('GOZ')).entries['120']?.ziffer,
+    );
+    expect(await lookupFeeEntry('GOÄ', '99999')).toBeUndefined();
   });
 });
 

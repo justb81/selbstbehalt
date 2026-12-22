@@ -69,13 +69,7 @@ export interface OcrProgress {
 
 /** Stable error codes so callers can branch without string matching. */
 export type OcrErrorCode =
-  | 'init_failed'
-  | 'recognize_failed'
-  | 'detect_failed'
-  | 'detect_unsupported'
-  | 'dispose_failed'
-  | 'not_initialized'
-  | 'unknown_message';
+  'init_failed' | 'recognize_failed' | 'dispose_failed' | 'not_initialized' | 'unknown_message';
 
 /** Serialisable error carried over the worker boundary. */
 export interface OcrErrorPayload {
@@ -132,14 +126,11 @@ export function resolveOcrAssets(base = ''): Pick<OcrEngineConfig, 'modelUrls' |
   };
 }
 
-/** Default, root-served on-device model locations ({@link resolveOcrAssets} at `''`). */
-export const DEFAULT_MODEL_URLS: OcrModelUrls = resolveOcrAssets().modelUrls;
-
 /** Engine construction options shared by the worker and the engine factory. */
 export interface OcrEngineConfig {
   /** Recognition language; the app targets German (Latin-script) invoices. */
   language: 'de';
-  /** Local URLs of the PP-OCRv6 models + dictionary (defaults to {@link DEFAULT_MODEL_URLS}). */
+  /** Local URLs of the PP-OCRv6 models + dictionary (defaults to {@link resolveOcrAssets} at the root). */
   modelUrls: OcrModelUrls;
   /**
    * Local, same-origin directory (trailing slash) the ONNX Runtime WASM assets
@@ -175,24 +166,13 @@ export interface OcrRecognizeRequest {
   image: ImageData;
 }
 
-/**
- * Locate text regions without reading them (detection model only).
- * `image.data.buffer` should be transferred, as with `recognize`.
- */
-export interface OcrDetectRequest {
-  type: 'detect';
-  id: number;
-  image: ImageData;
-}
-
 /** Tear the engine down and free model memory; the worker stays alive. */
 export interface OcrDisposeRequest {
   type: 'dispose';
   id: number;
 }
 
-export type OcrWorkerRequest =
-  OcrInitRequest | OcrRecognizeRequest | OcrDetectRequest | OcrDisposeRequest;
+export type OcrWorkerRequest = OcrInitRequest | OcrRecognizeRequest | OcrDisposeRequest;
 
 // ---------------------------------------------------------------------------
 // Worker message protocol (worker → main thread)
@@ -210,13 +190,6 @@ export interface OcrResultResponse {
   type: 'result';
   id: number;
   results: OcrResult[];
-}
-
-/** Detection finished for request `id`. */
-export interface OcrDetectedResponse {
-  type: 'detected';
-  id: number;
-  boxes: OcrBoundingBox[];
 }
 
 /** Engine disposed for request `id`. */
@@ -242,7 +215,6 @@ export interface OcrErrorResponse {
 export type OcrWorkerResponse =
   | OcrReadyResponse
   | OcrResultResponse
-  | OcrDetectedResponse
   | OcrDisposedResponse
   | OcrProgressResponse
   | OcrErrorResponse;
@@ -261,16 +233,6 @@ export interface OcrEngine {
   init(onProgress?: (progress: OcrProgress) => void): Promise<void>;
   /** Recognise a single preprocessed frame into text lines. */
   recognize(image: ImageData, onProgress?: (progress: OcrProgress) => void): Promise<OcrResult[]>;
-  /**
-   * Locate text regions **without reading them** — the detection model only.
-   * Optional, because not every engine (or binding version) offers it.
-   *
-   * Cheaper than {@link recognize}, but not cheap: it is still one model
-   * inference, far too slow for the live camera loop. Its use is finding the
-   * printed area of a frame so recognition can run on a crop rather than on a
-   * page surrounded by desk (see `./crop`).
-   */
-  detect?(image: ImageData): Promise<OcrBoundingBox[]>;
   /** Release the model and any GPU/WASM resources. */
   dispose(): Promise<void> | void;
 }

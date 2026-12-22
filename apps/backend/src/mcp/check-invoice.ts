@@ -7,13 +7,13 @@
 // persisted, and no reimbursement is calculated.
 
 import {
-  buildIndex,
   isAuslagenersatzDescription,
+  loadFeeIndex,
   loadFeeTable,
   lookupPosition,
   validatePositions,
   type FeeScheduleId,
-  type FeeScheduleTable,
+  type IndexedFeeTable,
   type ParsedPosition,
 } from '@selbstbehalt/fee-rules';
 import {
@@ -104,13 +104,13 @@ export async function checkInvoice(input: CheckInvoiceInput, request: ApiRequest
     return p.goae_category === 'GOZ' || p.goae_category === 'GOT' ? p.goae_category : 'GOÄ';
   };
 
-  const tables = new Map<FeeScheduleId, FeeScheduleTable>();
-  const indexes = new Map<FeeScheduleId, ReturnType<typeof buildIndex>>();
+  const schedules = new Map<FeeScheduleId, IndexedFeeTable>();
   for (const schedule of new Set(positions.map(scheduleOf))) {
     if (!schedule) continue;
-    const table = await loadFeeTable(schedule);
-    tables.set(schedule, table);
-    indexes.set(schedule, buildIndex(table));
+    schedules.set(schedule, {
+      table: await loadFeeTable(schedule),
+      index: await loadFeeIndex(schedule),
+    });
   }
 
   const warnings: string[] = [];
@@ -125,6 +125,7 @@ export async function checkInvoice(input: CheckInvoiceInput, request: ApiRequest
       }
       return;
     }
+    const { table, index } = schedules.get(schedule)!;
     const position = lookupPosition(
       {
         ziffer: p.goae_number,
@@ -135,8 +136,8 @@ export async function checkInvoice(input: CheckInvoiceInput, request: ApiRequest
         treatmentDate: p.treatment_date ?? null,
         detectedSchedule: null,
       },
-      tables.get(schedule)!,
-      indexes.get(schedule)!,
+      table,
+      index,
     );
     if (p.duration_minutes) position.durationMinutes = p.duration_minutes;
     parsed[i] = position;
@@ -146,8 +147,7 @@ export async function checkInvoice(input: CheckInvoiceInput, request: ApiRequest
   const age = await patientAge(request, data.insured_person_id, dates[0]);
   const validated = validatePositions(
     parsed,
-    tables,
-    indexes,
+    schedules,
     age === undefined ? {} : { patientAgeYears: age },
   );
 

@@ -117,6 +117,12 @@ export interface RawPosition {
    * positions, not from a table. `null`/absent for ordinary positions.
    */
   nonScheduleCategory?: GoaeCategory | null;
+  /**
+   * Index of the text line the position starts on, set by
+   * {@link extractPositions}. Lets a caller trace a position back to its OCR
+   * line (confidence, page highlight) without re-running the parser.
+   */
+  sourceLineIndex?: number;
 }
 
 /** Why a single position was flagged during lookup / §5 validation. */
@@ -195,6 +201,8 @@ export interface ParsedPosition {
    * for ordinary fee-schedule positions. See {@link RawPosition.nonScheduleCategory}.
    */
   nonScheduleCategory?: GoaeCategory | null;
+  /** See {@link RawPosition.sourceLineIndex}. */
+  sourceLineIndex?: number;
 }
 
 /** The type of cross-invoice rule a {@link ConstraintViolation} reports. */
@@ -342,20 +350,28 @@ function scopeLabel(scope: string): string {
 // Field extraction
 // ---------------------------------------------------------------------------
 
-const DATE_RE = /(\d{1,2})\.(\d{1,2})\.(\d{2,4})/;
-const LABELLED_DATE_RE =
-  /(?:Rechnungsdatum|Rechnungs-?datum|Datum|vom)\D{0,12}(\d{1,2}\.\d{1,2}\.\d{2,4})/i;
+/** A German date (`DD.MM.YY[YY]`); groups: day · month · year. */
+const GERMAN_DATE_SRC = String.raw`(\d{1,2})\.(\d{1,2})\.(\d{2,4})`;
+/** {@link GERMAN_DATE_SRC} without its groups, for embedding in a larger match. */
+export const GERMAN_DATE_PLAIN_SRC = GERMAN_DATE_SRC.replace(/[()]/g, '');
+
+const DATE_RE = new RegExp(GERMAN_DATE_SRC);
+const LABELLED_DATE_RE = new RegExp(
+  String.raw`(?:Rechnungsdatum|Rechnungs-?datum|Datum|vom)\D{0,12}(${GERMAN_DATE_PLAIN_SRC})`,
+  'i',
+);
 const INVOICE_NO_RE =
   /(?:Rechnungs-?\s?(?:nummer|nr)|Rechnung\s+Nr|Beleg-?nr|Re-?Nr)\.?\s*(?::\s*)?([A-Za-z0-9][A-Za-z0-9\-/.]*)/gi;
 const PROVIDER_RE =
   /\b(?:Dr\.?\s?med\.?|Dr\.|Prof\.|Praxis(?:gemeinschaft)?|Gemeinschaftspraxis|MVZ|Zahnarzt|Zahnärztin|Tierarzt|Tierärztin|Tierklinik|Klinik|Klinikum)\b/i;
 
-function toIso(day: string, month: string, year: string): string {
+/** ISO `YYYY-MM-DD` from a {@link GERMAN_DATE_SRC} match, or null without one. */
+function dateFromMatch(match: RegExpMatchArray | null): string | null {
+  const [, day, month, year] = match ?? [];
+  if (!day || !month || !year) return null;
   let y = Number(year);
   if (y < 100) y += 2000;
-  const d = day.padStart(2, '0');
-  const m = month.padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return `${y}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
 }
 
 /**
@@ -401,10 +417,7 @@ export function extractInvoiceFields(text: string): {
     (labelledDate ? DATE_RE.exec(labelledDate) : null) ??
     DATE_RE.exec(fallbackScope) ??
     DATE_RE.exec(text);
-  const invoiceDate =
-    dateMatch && dateMatch[1] && dateMatch[2] && dateMatch[3]
-      ? toIso(dateMatch[1], dateMatch[2], dateMatch[3])
-      : null;
+  const invoiceDate = dateFromMatch(dateMatch);
 
   const invoiceNumber = extractInvoiceNumber(text);
 
@@ -426,8 +439,10 @@ export function extractInvoiceFields(text: string): {
  * spans the gap so a label at the end of one line still reaches the date on the
  * next (OCR breaks these lines freely) while never skipping over another number.
  */
-const DUE_DATE_RE =
-  /(?:Zahlungsziel|Zahlungstermin|Fälligkeit(?:sdatum)?|fällig\s+(?:am|bis)|zahlbar\s+bis(?:\s+zum)?|Zahlung\s+bis(?:\s+zum)?|zu\s+zahlen\s+bis(?:\s+zum)?|(?:Überweisung|überweisen)[^\d\n]{0,20}?bis(?:\s+zum)?)[^\d\n]{0,20}(\d{1,2}\.\d{1,2}\.\d{2,4})/i;
+const DUE_DATE_RE = new RegExp(
+  String.raw`(?:Zahlungsziel|Zahlungstermin|Fälligkeit(?:sdatum)?|fällig\s+(?:am|bis)|zahlbar\s+bis(?:\s+zum)?|Zahlung\s+bis(?:\s+zum)?|zu\s+zahlen\s+bis(?:\s+zum)?|(?:Überweisung|überweisen)[^\d\n]{0,20}?bis(?:\s+zum)?)[^\d\n]{0,20}(${GERMAN_DATE_PLAIN_SRC})`,
+  'i',
+);
 
 /**
  * A stated payment **term** in days, e.g. "Fällig zahlbar 14 Tage ab
@@ -439,7 +454,7 @@ const DUE_TERM_RE =
   /(?:Zahlungsziel|Zahlungsfrist|Zahlungsbedingungen|zahlbar|fällig|Zahlung|überweisen)[^\d\n]{0,30}(\d{1,3})\s*(?:Kalender)?tage?n?\b/i;
 
 /** Any German date, used to harvest candidates from the non-position text. */
-const ANY_DATE_RE = /(\d{1,2})\.(\d{1,2})\.(\d{2,4})/g;
+const ANY_DATE_RE = new RegExp(GERMAN_DATE_SRC, 'g');
 
 /**
  * The invoice text reduced to the lines outside the position block — issue #288
@@ -497,10 +512,8 @@ export function extractPaymentDueDate(text: string, invoiceDate: string | null):
   const scope = lines.join('\n');
 
   const labelled = DUE_DATE_RE.exec(scope);
-  const labelledDate = labelled?.[1] ? DATE_RE.exec(labelled[1]) : null;
-  if (labelledDate?.[1] && labelledDate[2] && labelledDate[3]) {
-    return toIso(labelledDate[1], labelledDate[2], labelledDate[3]);
-  }
+  const dueDate = labelled?.[1] ? dateFromMatch(DATE_RE.exec(labelled[1])) : null;
+  if (dueDate) return dueDate;
 
   if (!invoiceDate) return null;
 
@@ -514,8 +527,8 @@ export function extractPaymentDueDate(text: string, invoiceDate: string | null):
   let earliest: string | null = null;
   for (const line of lines) {
     for (const match of line.matchAll(ANY_DATE_RE)) {
-      if (!match[1] || !match[2] || !match[3]) continue;
-      const iso = toIso(match[1], match[2], match[3]);
+      const iso = dateFromMatch(match);
+      if (!iso) continue;
       const offset = daysUntilDue(iso, invoiceDate);
       if (offset <= 0 || offset > MAX_PLAUSIBLE_TERM_DAYS) continue;
       if (earliest === null || iso < earliest) earliest = iso;
@@ -584,7 +597,9 @@ const PRINTED_TOTAL_RES = [
  * partial sums come before the invoice total.
  */
 export function extractPrintedTotal(text: string): number | null {
-  const lines = joinContinuationLines(linesBeforeBeleg(text)).map((l) => l.trim());
+  const lines = joinContinuationLines(numberLines(linesBeforeBeleg(text.split(/\r?\n/)))).map((l) =>
+    l.text.trim(),
+  );
   for (const re of PRINTED_TOTAL_RES) {
     let total: number | null = null;
     for (const line of lines) {
@@ -606,7 +621,7 @@ export function extractPrintedTotal(text: string): number | null {
  * Optional treatment date that some invoices print at the start of each line,
  * e.g. "07.05.24 Ä1 Beratung …". Groups: day · month · year.
  */
-const DATE_PREFIX_RE = /^\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})\s+/;
+const DATE_PREFIX_RE = new RegExp(String.raw`^\s*${GERMAN_DATE_SRC}\s+`);
 
 /**
  * A line that consists solely of a date — some invoices (Sammelrechnungen)
@@ -614,7 +629,7 @@ const DATE_PREFIX_RE = /^\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})\s+/;
  * positions it applies to, rather than as a per-line prefix. Groups: day ·
  * month · year.
  */
-const BARE_DATE_RE = /^\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})\s*$/;
+const BARE_DATE_RE = new RegExp(String.raw`^\s*${GERMAN_DATE_SRC}\s*$`);
 
 /**
  * One FDI tooth-region token (§10 Abs. 2 Nr. 5 GOZ Zahnangaben) that can
@@ -680,6 +695,15 @@ function isPlausibleFdiTooth(ziffer: string): boolean {
  */
 export type ZifferKnownCheck = (ziffer: string, schedule: FeeScheduleId | null) => boolean;
 
+/** Schedule a line's prefix letter stands for (`Ä`, or its OCR variant `A`; `Z`). */
+function scheduleForPrefix(letter: string | undefined): FeeScheduleId | null {
+  if (letter === 'Ä' || letter === 'A') return 'GOÄ';
+  return letter === 'Z' ? 'GOZ' : null;
+}
+
+/** A standalone currency symbol, which OCR often splits off the amount. */
+const CURRENCY_TOKEN_RE = /^[€$]$|^EUR$/i;
+
 interface NumericToken {
   value: number;
   /** Token carried an explicit quantity marker ("x" / "×"). */
@@ -713,11 +737,19 @@ function trailingNumericRunStart(tokens: string[]): number {
   for (let i = tokens.length - 1; i >= 0; i--) {
     const token = tokens[i];
     if (token === undefined) break;
-    if (/^[€$]$|^EUR$/i.test(token)) continue;
+    if (CURRENCY_TOKEN_RE.test(token)) continue;
     if (!parseNumericToken(token)) break;
     idx = i;
   }
   return idx;
+}
+
+/** The parsed tokens of the trailing numeric run, without currency symbols. */
+function trailingNumericTokens(tokens: string[]): NumericToken[] {
+  return tokens
+    .slice(trailingNumericRunStart(tokens))
+    .filter((token) => !CURRENCY_TOKEN_RE.test(token))
+    .map((token) => parseNumericToken(token)!);
 }
 
 /**
@@ -728,11 +760,7 @@ function trailingNumericRunStart(tokens: string[]): number {
  * "IBAN: DE45 3006 0601 0001 6832 68" or "IK-Nummer: 2208 100 11").
  */
 function hasDecimalAmountPair(tokens: string[]): boolean {
-  const core = tokens
-    .slice(trailingNumericRunStart(tokens))
-    .filter((token) => !/^[€$]$|^EUR$/i.test(token))
-    .map((token) => parseNumericToken(token)!)
-    .filter((token) => !token.isQuantityMarker);
+  const core = trailingNumericTokens(tokens).filter((token) => !token.isQuantityMarker);
   const amountTok = core[core.length - 1];
   const factorTok = core[core.length - 2];
   return !!amountTok && !!factorTok && !amountTok.integer && !factorTok.integer;
@@ -754,8 +782,7 @@ export function parsePositionLine(
 ): RawPosition | null {
   // Extract and strip a leading treatment date (e.g. "07.05.24 ").
   const dateM = DATE_PREFIX_RE.exec(line);
-  const treatmentDate =
-    dateM && dateM[1] && dateM[2] && dateM[3] ? toIso(dateM[1], dateM[2], dateM[3]) : null;
+  const treatmentDate = dateFromMatch(dateM);
   const stripped = dateM ? line.slice(dateM[0].length) : line;
 
   const zm = ZIFFER_RE.exec(stripped);
@@ -764,9 +791,7 @@ export function parsePositionLine(
   let ziffer = zm?.[3];
   let matchLength = zm ? zm[0].length : 0;
 
-  let detectedSchedule: FeeScheduleId | null = null;
-  if (prefixLetter === 'Ä' || prefixLetter === 'A') detectedSchedule = 'GOÄ';
-  else if (prefixLetter === 'Z') detectedSchedule = 'GOZ';
+  let detectedSchedule = scheduleForPrefix(prefixLetter);
 
   if (zm && ziffer && isKnownZiffer && isPlausibleFdiTooth(ziffer)) {
     const rest = stripped.slice(matchLength);
@@ -784,10 +809,7 @@ export function parsePositionLine(
       const nextDigits = nextZiffer.replace(/[a-zA-Z]$/, '');
       const looksLikeScheduleCode =
         nextDigits.length >= 3 && !/^[.,]\d/.test(rest.slice(nm[0].length));
-      const nextPrefixLetter = nm[1]?.trim();
-      let nextSchedule = detectedSchedule;
-      if (nextPrefixLetter === 'Ä' || nextPrefixLetter === 'A') nextSchedule = 'GOÄ';
-      else if (nextPrefixLetter === 'Z') nextSchedule = 'GOZ';
+      const nextSchedule = scheduleForPrefix(nm[1]?.trim()) ?? detectedSchedule;
       if (looksLikeScheduleCode && isKnownZiffer(nextZiffer, nextSchedule)) {
         toothLabel = [toothLabel, ziffer].filter(Boolean).join(' ');
         ziffer = nextZiffer;
@@ -806,10 +828,7 @@ export function parsePositionLine(
   // Gather the maximal trailing run of numeric tokens (stops at the first word,
   // so description text before the numbers is captured).
   const trailingStartIdx = trailingNumericRunStart(tokens);
-  const trailing: NumericToken[] = tokens
-    .slice(trailingStartIdx)
-    .filter((token) => !/^[€$]$|^EUR$/i.test(token))
-    .map((token) => parseNumericToken(token)!);
+  const trailing = trailingNumericTokens(tokens);
 
   // Descriptive words before the trailing numeric run — what the printer put
   // between the Ziffer and the amounts (Leistungslegende on the invoice line).
@@ -873,6 +892,20 @@ export function parsePositionLine(
 const BARE_NUMBER_RE = /^\s*\d[\d.,]*(?:\s+\d[\d.,]*)*\s*(?:(?:[€$]|EUR)\s*)?$/i;
 
 /**
+ * A line as seen by the parser: possibly joined from several text lines, whose
+ * indices it keeps — the head line (the one the join started on) first.
+ */
+interface SourceLine {
+  text: string;
+  sources: number[];
+}
+
+/** Wraps raw text lines as {@link SourceLine}s. */
+function numberLines(lines: string[]): SourceLine[] {
+  return lines.map((text, i) => ({ text, sources: [i] }));
+}
+
+/**
  * Joins lines where OCR has wrapped the amount onto its own line: e.g.
  * ```
  * Ä1 Beratung, auch mittels Fernsprecher 2,3000 1
@@ -880,17 +913,19 @@ const BARE_NUMBER_RE = /^\s*\d[\d.,]*(?:\s+\d[\d.,]*)*\s*(?:(?:[€$]|EUR)\s*)?$
  * ```
  * becomes a single line before `parsePositionLine` sees it.
  */
-function joinContinuationLines(lines: string[]): string[] {
-  const result: string[] = [];
+function joinContinuationLines(lines: SourceLine[]): SourceLine[] {
+  const result: SourceLine[] = [];
   for (const line of lines) {
     // A bare date (e.g. a Sammelrechnung's Leistungsdatum on its own line)
     // is also just digits and dots, so it would otherwise match
     // BARE_NUMBER_RE and get fused onto the preceding line as if it were a
     // wrapped amount — excluded so it survives as its own line.
-    if (BARE_NUMBER_RE.test(line) && !BARE_DATE_RE.test(line) && result.length > 0) {
-      result[result.length - 1] += ' ' + line.trim();
+    const previous = result[result.length - 1];
+    if (previous && BARE_NUMBER_RE.test(line.text) && !BARE_DATE_RE.test(line.text)) {
+      previous.text += ' ' + line.text.trim();
+      previous.sources.push(...line.sources);
     } else {
-      result.push(line);
+      result.push({ text: line.text, sources: [...line.sources] });
     }
   }
   return result;
@@ -934,25 +969,28 @@ const MAX_PENDING_CONTINUATION_LINES = 3;
  * ({@link BARE_DATE_RE}) is always its own boundary — a Sammelrechnung's
  * per-block date header must never be bridged into an unrelated merge.
  */
-function joinDescriptionContinuations(lines: string[]): string[] {
-  const result: string[] = [];
-  let pending: string[] = [];
+function joinDescriptionContinuations(lines: SourceLine[]): SourceLine[] {
+  const result: SourceLine[] = [];
+  let pending: SourceLine[] = [];
 
-  for (const raw of lines) {
-    const line = raw.trim();
-    const isDateBoundary = BARE_DATE_RE.test(line);
-    if (isDateBoundary || standsAlone(line) || result.length === 0) {
+  for (const { text, sources } of lines) {
+    const line = { text: text.trim(), sources };
+    const isDateBoundary = BARE_DATE_RE.test(line.text);
+    if (isDateBoundary || standsAlone(line.text) || result.length === 0) {
       if (
         !isDateBoundary &&
         pending.length > 0 &&
         pending.length <= MAX_PENDING_CONTINUATION_LINES
       ) {
-        const prevIdx = result.length - 1;
-        const prevTokens = result[prevIdx]!.split(/\s+/).filter(Boolean);
+        const prev = result[result.length - 1]!;
+        const prevTokens = prev.text.split(/\s+/).filter(Boolean);
         const idx = trailingNumericRunStart(prevTokens);
-        result[prevIdx] = [...prevTokens.slice(0, idx), ...pending, ...prevTokens.slice(idx)].join(
-          ' ',
-        );
+        prev.text = [
+          ...prevTokens.slice(0, idx),
+          ...pending.map((l) => l.text),
+          ...prevTokens.slice(idx),
+        ].join(' ');
+        prev.sources.push(...pending.flatMap((l) => l.sources));
       }
       pending = [];
       result.push(line);
@@ -1052,8 +1090,7 @@ export function matchMaterialLaborSummary(
  * position. Acceptable for single-invoice scans; revisit (switch-back detection or
  * a "n Zeilen verworfen" parser hint) if multi-document scans land.
  */
-function linesBeforeBeleg(text: string): string[] {
-  const lines = text.split(/\r?\n/);
+function linesBeforeBeleg(lines: string[]): string[] {
   const cutAt = lines.findIndex(
     (l) => isBelegSectionMarker(l) && matchMaterialLaborSummary(l) === null,
   );
@@ -1061,11 +1098,15 @@ function linesBeforeBeleg(text: string): string[] {
 }
 
 /**
- * Extracts every position line from invoice text. A standalone date line
+ * Extracts every position line from the lines of an invoice. A standalone date line
  * (see {@link BARE_DATE_RE} — a Sammelrechnung's Leistungsdatum printed once
  * before the block of positions it covers) is itself never a position, but
  * is applied forward as `treatmentDate` to every following position that
  * doesn't carry its own inline date, until a later date line supersedes it.
+ *
+ * Each position carries the index into `lines` it came from
+ * ({@link RawPosition.sourceLineIndex}). For a position joined from several lines
+ * that is the first of them which reads as a position by itself, else the first.
  *
  * `isKnownZiffer`, when given, is threaded into {@link parsePositionLine} to
  * drive its Tabellen-Lookahead for bare FDI tooth numbers (issue #250).
@@ -1077,12 +1118,21 @@ function linesBeforeBeleg(text: string): string[] {
  * ({@link isBelegSectionMarker}) truncates extraction — cutting it before the
  * join step keeps the marker from being absorbed as a description continuation.
  */
-export function extractPositions(text: string, isKnownZiffer?: ZifferKnownCheck): RawPosition[] {
+export function extractPositions(lines: string[], isKnownZiffer?: ZifferKnownCheck): RawPosition[] {
   const positions: RawPosition[] = [];
 
-  const lines = joinDescriptionContinuations(joinContinuationLines(linesBeforeBeleg(text)));
+  const sourceLineIndex = (sources: number[]): number =>
+    (sources.length > 1
+      ? sources.find(
+          (i) => matchMaterialLaborSummary(lines[i]!) ?? parsePositionLine(lines[i]!) !== null,
+        )
+      : undefined) ?? sources[0]!;
+
+  const joined = joinDescriptionContinuations(
+    joinContinuationLines(numberLines(linesBeforeBeleg(lines))),
+  );
   let currentDate: string | null = null;
-  for (const line of lines) {
+  for (const { text: line, sources } of joined) {
     const trimmed = line.trim();
 
     // §9-GOZ practice-lab expenses → one Material-/Laborkosten Sammelposition
@@ -1109,18 +1159,25 @@ export function extractPositions(text: string, isKnownZiffer?: ZifferKnownCheck)
           treatmentDate: currentDate,
           detectedSchedule: null,
           nonScheduleCategory: 'Material-/Laborkosten',
+          sourceLineIndex: sourceLineIndex(sources),
         });
       }
       continue;
     }
 
-    const bareDate = BARE_DATE_RE.exec(trimmed);
+    const bareDate = dateFromMatch(BARE_DATE_RE.exec(trimmed));
     if (bareDate) {
-      currentDate = toIso(bareDate[1]!, bareDate[2]!, bareDate[3]!);
+      currentDate = bareDate;
       continue;
     }
     const p = parsePositionLine(line, isKnownZiffer);
-    if (p) positions.push(p.treatmentDate === null ? { ...p, treatmentDate: currentDate } : p);
+    if (p) {
+      positions.push({
+        ...p,
+        treatmentDate: p.treatmentDate ?? currentDate,
+        sourceLineIndex: sourceLineIndex(sources),
+      });
+    }
   }
   return positions;
 }
@@ -1160,6 +1217,31 @@ export function lookupPosition(
 ): ParsedPosition {
   const normalizedZiffer = normalizeZiffer(raw.ziffer);
   const flags: PositionFlag[] = [];
+  const base = {
+    ziffer: raw.ziffer,
+    normalizedZiffer,
+    description: raw.ocrDescription ?? undefined,
+    quantity: raw.quantity,
+    multiplier: raw.multiplier,
+    chargedAmount: raw.chargedAmount,
+    flags,
+    raw: raw.raw,
+    treatmentDate: raw.treatmentDate ?? null,
+    feeSchedule: table.feeSchedule,
+    sourceLineIndex: raw.sourceLineIndex,
+  };
+  /** Table-derived fields of a position without a table entry. */
+  const noEntry = {
+    baseAmount: null,
+    category: null,
+    benefitCategory: null,
+    maxMultiplier: null,
+    known: false,
+  };
+  const flagged = (code: PositionFlagCode, reason: string): ParsedPosition => {
+    flags.push({ code, reason });
+    return { ...base, ...noEntry, isValid: false };
+  };
 
   if (raw.nonScheduleCategory) {
     // A non-fee-schedule Sammelposition (currently only the §9-GOZ practice-lab
@@ -1168,22 +1250,12 @@ export function lookupPosition(
     // benefit_category is derived later (frontend) from the invoice's honorar
     // positions, not from a table lookup, so it is valid without a lookup.
     return {
+      ...base,
+      ...noEntry,
       ziffer: '',
       normalizedZiffer: '',
-      description: raw.ocrDescription ?? undefined,
-      quantity: raw.quantity,
-      multiplier: raw.multiplier,
-      chargedAmount: raw.chargedAmount,
       baseAmount: roundCents(raw.chargedAmount / (raw.quantity || 1)),
-      category: null,
-      benefitCategory: null,
-      maxMultiplier: null,
-      known: false,
       isValid: true,
-      flags,
-      raw: raw.raw,
-      treatmentDate: raw.treatmentDate ?? null,
-      feeSchedule: table.feeSchedule,
       nonScheduleCategory: raw.nonScheduleCategory,
     };
   }
@@ -1193,55 +1265,19 @@ export function lookupPosition(
     // Faktor + Betrag pair but OCR never carried a leading GOÄ number, so
     // there's nothing to look up — flag for manual completion instead of
     // guessing.
-    flags.push({
-      code: 'ziffer_not_detected',
-      reason: 'Keine GOÄ-Ziffer erkannt (OCR) – bitte Position manuell prüfen und Ziffer ergänzen.',
-    });
-    return {
-      ziffer: raw.ziffer,
-      normalizedZiffer,
-      description: raw.ocrDescription ?? undefined,
-      quantity: raw.quantity,
-      multiplier: raw.multiplier,
-      chargedAmount: raw.chargedAmount,
-      baseAmount: null,
-      category: null,
-      benefitCategory: null,
-      maxMultiplier: null,
-      known: false,
-      isValid: false,
-      flags,
-      raw: raw.raw,
-      treatmentDate: raw.treatmentDate ?? null,
-      feeSchedule: table.feeSchedule,
-    };
+    return flagged(
+      'ziffer_not_detected',
+      'Keine GOÄ-Ziffer erkannt (OCR) – bitte Position manuell prüfen und Ziffer ergänzen.',
+    );
   }
 
   const entry = index.get(normalizedZiffer);
 
   if (!entry) {
-    flags.push({
-      code: 'unknown_ziffer',
-      reason: `Ziffer ${raw.ziffer} ist in der ${table.feeSchedule}-Tabelle nicht bekannt.`,
-    });
-    return {
-      ziffer: raw.ziffer,
-      normalizedZiffer,
-      description: raw.ocrDescription ?? undefined,
-      quantity: raw.quantity,
-      multiplier: raw.multiplier,
-      chargedAmount: raw.chargedAmount,
-      baseAmount: null,
-      category: null,
-      benefitCategory: null,
-      maxMultiplier: null,
-      known: false,
-      isValid: false,
-      flags,
-      raw: raw.raw,
-      treatmentDate: raw.treatmentDate ?? null,
-      feeSchedule: table.feeSchedule,
-    };
+    return flagged(
+      'unknown_ziffer',
+      `Ziffer ${raw.ziffer} ist in der ${table.feeSchedule}-Tabelle nicht bekannt.`,
+    );
   }
 
   const fixed = entry.constraints?.find(
@@ -1278,24 +1314,16 @@ export function lookupPosition(
   }
 
   return {
-    ziffer: raw.ziffer,
-    normalizedZiffer,
+    ...base,
     // Prefer the text extracted directly from the OCR line; fall back to the
     // fee schedule's Leistungslegende when no description appeared on the line.
     description: raw.ocrDescription || entry.description,
-    quantity: raw.quantity,
-    multiplier: raw.multiplier,
-    chargedAmount: raw.chargedAmount,
     baseAmount: entry.baseAmount,
     category: entry.category,
     benefitCategory: entry.benefitCategory,
     maxMultiplier: entry.maxMultiplier,
     known: true,
     isValid: flags.length === 0,
-    flags,
-    raw: raw.raw,
-    treatmentDate: raw.treatmentDate ?? null,
-    feeSchedule: table.feeSchedule,
   };
 }
 
@@ -1418,70 +1446,65 @@ export function validateInvoice(
     const entry = index.get(ziffer);
     if (!entry?.constraints) continue;
     for (const c of entry.constraints) {
+      const report = (
+        type: ConstraintViolationType,
+        message: string,
+        positionIndices: number[],
+        extraZiffern: string[] = [],
+      ): void => {
+        violations.push({
+          type,
+          message,
+          sourceText: c.sourceText,
+          ziffern: [ziffer, ...extraZiffern],
+          positionIndices: [...positionIndices],
+        });
+      };
+
       switch (c.type) {
         case 'requires': {
           if (!c.anyOf.some((x) => present.has(normalizeZiffer(x)))) {
-            violations.push({
-              type: 'requires',
-              message: `Die Ziffer ${ziffer} ist ein Zuschlag und nur zusammen mit einer der Basisleistungen ${c.anyOf.join(', ')} berechnungsfähig.`,
-              sourceText: c.sourceText,
-              ziffern: [ziffer, ...c.anyOf],
-              positionIndices: [...idxs],
-            });
+            report(
+              'requires',
+              `Die Ziffer ${ziffer} ist ein Zuschlag und nur zusammen mit einer der Basisleistungen ${c.anyOf.join(', ')} berechnungsfähig.`,
+              idxs,
+              c.anyOf,
+            );
           }
           break;
         }
         case 'componentOf': {
           const hit = c.ziffern.map(normalizeZiffer).filter((x) => present.has(x));
           if (hit.length > 0) {
-            const positionIndices = [
-              ...idxs,
-              ...hit.flatMap((h) => indicesByZiffer.get(h) ?? []),
-            ].sort((x, y) => x - y);
-            violations.push({
-              type: 'componentOf',
-              message: `Die Ziffer ${ziffer} ist Bestandteil der Leistung nach ${hit.join(', ')} und nicht separat berechnungsfähig.`,
-              sourceText: c.sourceText,
-              ziffern: [ziffer, ...hit],
-              positionIndices,
-            });
+            report(
+              'componentOf',
+              `Die Ziffer ${ziffer} ist Bestandteil der Leistung nach ${hit.join(', ')} und nicht separat berechnungsfähig.`,
+              [...idxs, ...hit.flatMap((h) => indicesByZiffer.get(h) ?? [])].sort((x, y) => x - y),
+              hit,
+            );
           }
           break;
         }
         case 'maxFrequency': {
-          if (c.scope === 'session' || c.scope === 'day') {
-            // Group positions by treatmentDate so a code that legitimately
-            // appears once per session on a Sammelrechnung is not flagged
-            // for the sum across all sessions on the invoice.
-            const byDate = new Map<string, number[]>();
-            for (const i of idxs) {
-              const key = positions[i]?.treatmentDate ?? '(unbekannt)';
-              const group = byDate.get(key) ?? [];
-              group.push(i);
-              byDate.set(key, group);
-            }
-            for (const [, groupIdxs] of byDate) {
-              const count = groupIdxs.reduce((sum, i) => sum + (positions[i]?.quantity || 1), 0);
-              if (count > c.count) {
-                violations.push({
-                  type: 'maxFrequency',
-                  message: `Die Ziffer ${ziffer} ist höchstens ${c.count}× ${scopeLabel(c.scope)} berechnungsfähig, abgerechnet ${count}×.`,
-                  sourceText: c.sourceText,
-                  ziffern: [ziffer],
-                  positionIndices: [...groupIdxs],
-                });
-              }
-            }
-          } else {
-            const count = idxs.reduce((sum, i) => sum + (positions[i]?.quantity || 1), 0);
+          // Per session/day the positions are grouped by treatmentDate, so a
+          // code that legitimately appears once per session on a
+          // Sammelrechnung is not flagged for the sum across all sessions.
+          const byDate = c.scope === 'session' || c.scope === 'day';
+          const groups = new Map<string, number[]>();
+          for (const i of idxs) {
+            const key = byDate ? (positions[i]?.treatmentDate ?? '(unbekannt)') : '*';
+            const group = groups.get(key) ?? [];
+            group.push(i);
+            groups.set(key, group);
+          }
+          for (const groupIdxs of groups.values()) {
+            const count = groupIdxs.reduce((sum, i) => sum + (positions[i]?.quantity || 1), 0);
             if (count > c.count) {
-              violations.push({
-                type: 'maxFrequency',
-                message: `Die Ziffer ${ziffer} ist höchstens ${c.count}× ${scopeLabel(c.scope)} berechnungsfähig, abgerechnet ${count}×.`,
-                sourceText: c.sourceText,
-                ziffern: [ziffer],
-                positionIndices: [...idxs],
-              });
+              report(
+                'maxFrequency',
+                `Die Ziffer ${ziffer} ist höchstens ${c.count}× ${scopeLabel(c.scope)} berechnungsfähig, abgerechnet ${count}×.`,
+                groupIdxs,
+              );
             }
           }
           break;
@@ -1490,13 +1513,11 @@ export function validateInvoice(
           for (const i of idxs) {
             const d = positions[i]?.durationMinutes;
             if (d != null && d < c.minutes) {
-              violations.push({
-                type: 'minDuration',
-                message: `Die Ziffer ${ziffer} setzt eine Mindestdauer von ${c.minutes} Minuten voraus (angegeben: ${d}).`,
-                sourceText: c.sourceText,
-                ziffern: [ziffer],
-                positionIndices: [i],
-              });
+              report(
+                'minDuration',
+                `Die Ziffer ${ziffer} setzt eine Mindestdauer von ${c.minutes} Minuten voraus (angegeben: ${d}).`,
+                [i],
+              );
             }
           }
           break;
@@ -1505,22 +1526,18 @@ export function validateInvoice(
           const age = context.patientAgeYears;
           if (age == null) break;
           if (c.maxAgeYears != null && age > c.maxAgeYears) {
-            violations.push({
-              type: 'ageLimit',
-              message: `Die Ziffer ${ziffer} ist nur bis zum vollendeten ${c.maxAgeYears}. Lebensjahr berechnungsfähig (Patientenalter: ${age}).`,
-              sourceText: c.sourceText,
-              ziffern: [ziffer],
-              positionIndices: [...idxs],
-            });
+            report(
+              'ageLimit',
+              `Die Ziffer ${ziffer} ist nur bis zum vollendeten ${c.maxAgeYears}. Lebensjahr berechnungsfähig (Patientenalter: ${age}).`,
+              idxs,
+            );
           }
           if (c.minAgeYears != null && age < c.minAgeYears) {
-            violations.push({
-              type: 'ageLimit',
-              message: `Die Ziffer ${ziffer} ist erst ab einem Alter von ${c.minAgeYears} Jahren berechnungsfähig (Patientenalter: ${age}).`,
-              sourceText: c.sourceText,
-              ziffern: [ziffer],
-              positionIndices: [...idxs],
-            });
+            report(
+              'ageLimit',
+              `Die Ziffer ${ziffer} ist erst ab einem Alter von ${c.minAgeYears} Jahren berechnungsfähig (Patientenalter: ${age}).`,
+              idxs,
+            );
           }
           break;
         }
@@ -1586,6 +1603,12 @@ function applyConstraintViolations(
   });
 }
 
+/** A fee table together with its {@link buildIndex} lookup. */
+export interface IndexedFeeTable {
+  table: FeeScheduleTable;
+  index: Map<string, FeeEntry>;
+}
+
 /**
  * Runs whole-invoice constraint validation across (possibly mixed-schedule)
  * positions, grouping by {@link ParsedPosition.feeSchedule} since e.g. GOÄ
@@ -1594,14 +1617,11 @@ function applyConstraintViolations(
  */
 export function validatePositions(
   positions: ParsedPosition[],
-  tables: Map<FeeScheduleId, FeeScheduleTable>,
-  indexes: Map<FeeScheduleId, Map<string, FeeEntry>>,
+  schedules: Map<FeeScheduleId, IndexedFeeTable>,
   context: ValidationContext = {},
 ): { positions: ParsedPosition[]; violations: ConstraintViolation[] } {
   const violations: ConstraintViolation[] = [];
-  for (const [scheduleId, table] of tables) {
-    const index = indexes.get(scheduleId);
-    if (!index) continue;
+  for (const [scheduleId, { table, index }] of schedules) {
     const schedIdxs: number[] = [];
     const schedPos: ParsedPosition[] = [];
     positions.forEach((p, i) => {
@@ -1641,10 +1661,7 @@ export function parseInvoice(
   const tableArray = Array.isArray(tables) ? tables : [tables];
   const primaryTable = tableArray[0]!;
 
-  const tableBySchedule = new Map<
-    FeeScheduleId,
-    { table: FeeScheduleTable; index: Map<string, FeeEntry> }
-  >();
+  const tableBySchedule = new Map<FeeScheduleId, IndexedFeeTable>();
   for (const t of tableArray) {
     tableBySchedule.set(t.feeSchedule, { table: t, index: buildIndex(t) });
   }
@@ -1660,7 +1677,7 @@ export function parseInvoice(
   };
 
   const fields = extractInvoiceFields(text);
-  const rawPositions = extractPositions(text, isKnownZiffer);
+  const rawPositions = extractPositions(text.split(/\r?\n/), isKnownZiffer);
 
   const rawPositionsLookedUp = rawPositions.map((raw) => {
     const scheduleId = raw.detectedSchedule ?? primaryTable.feeSchedule;
@@ -1670,12 +1687,9 @@ export function parseInvoice(
 
   // Run constraint validation per schedule (GOÄ rules don't span GOZ positions)
   // and merge violations into each affected position's isValid/flags.
-  const scheduleTables = new Map([...tableBySchedule].map(([id, v]) => [id, v.table]));
-  const scheduleIndexes = new Map([...tableBySchedule].map(([id, v]) => [id, v.index]));
   const { positions, violations } = validatePositions(
     rawPositionsLookedUp,
-    scheduleTables,
-    scheduleIndexes,
+    tableBySchedule,
     context,
   );
 
