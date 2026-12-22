@@ -5,11 +5,13 @@
   InvoiceForm.test.ts. InvoiceForm is a thin wrapper; its own behaviour (person
   selection, Notizen, reimbursement, save-payload assembly) is what those tests
   exercise. This stub stands in for the review component so the wrapper can be
-  tested in isolation: it declares the same bind:-prop contract and renders the
-  two Rechnungskopf fields the wrapper's tests type into. The full review
+  tested in isolation: it declares the same bind:-prop contract, renders the
+  Rechnungskopf fields the wrapper's tests type into, and „Scannen" hands over the
+  typed text as a scan result. The full review
   behaviour is covered by InvoiceReview.test.ts in the package itself.
 -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { ProviderType } from '@selbstbehalt/shared';
   import type { ReviewPositionRow, ScanResult } from '@selbstbehalt/medic-invoice-check';
 
@@ -24,6 +26,7 @@
     totalAmount = $bindable(0),
     positions = $bindable<ReviewPositionRow[]>([]),
     scanResult = $bindable<ScanResult | null>(null),
+    beforeHeader = undefined,
   }: {
     invoiceDate?: string;
     paymentDueDate?: string;
@@ -33,10 +36,19 @@
     totalAmount?: number;
     positions?: ReviewPositionRow[];
     scanResult?: ScanResult | null;
+    beforeHeader?: Snippet;
   } = $props();
+
+  let ocrText = $state('');
 </script>
 
 <div data-testid="invoice-review-stub" data-provider-type={providerType}>
+  <label>
+    Scan-Text
+    <textarea bind:value={ocrText}></textarea>
+  </label>
+  <button type="button" onclick={() => (scanResult = { ocrText } as ScanResult)}>Scannen</button>
+  {@render beforeHeader?.()}
   <label>
     Leistungserbringer
     <input type="text" bind:value={providerName} />

@@ -354,11 +354,38 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
   });
 
+  // On a locked invoice the pencil opens the two texts that stay editable.
+  test('invoice detail — changing name and notes of a paid invoice', async ({ page }) => {
+    await mockBackend(page, {
+      populated: true,
+      invoiceStatus: { review: 'geprüft', payment: 'bezahlt', paid_on: '2026-03-20' },
+    });
+    await page.goto(`/invoices/${INVOICE_ID}`);
+    const pencil = page.getByRole('button', { name: 'Name und Notizen ändern' });
+    await pencil.click();
+    const dialog = page.getByRole('dialog', { name: 'Rechnung ändern' });
+    await expect(dialog.getByLabel('Name')).toHaveValue(INVOICE.provider_name);
+    await expectNoViolations(page);
+    await expectFocusWithin(dialog);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(pencil).toBeFocused();
+  });
+
   // The page preview and the parsed position rows only exist after a scan, so
   // the unscanned form above cannot cover them. A <canvas> in particular is an
-  // unlabelled graphic to axe unless it is named.
-  test('invoice new form after a scan, including the page preview', async ({ page }) => {
-    await mockBackend(page, { populated: true });
+  // unlabelled graphic to axe unless it is named. The same goes for the question
+  // about a person who stands only in the address.
+  test('invoice new form after a scan, with the page preview and the question who it is for', async ({
+    page,
+  }) => {
+    const other = insured({
+      id: '20000000-0000-4000-8000-000000000004',
+      person_id: '20000000-0000-4000-8000-000000000001',
+      person_name: 'Alice Anders',
+    });
+    await mockBackend(page, { populated: true, insured: [INSURED, other] });
     await page.goto('/invoices/new');
     await expect(page.getByRole('heading', { level: 1, name: 'Rechnung erfassen' })).toBeVisible();
 
@@ -377,6 +404,7 @@ test.describe('axe: core flows', () => {
         ).__selbstbehaltStubScan(text),
       [
         'Praxis Dr. med. Mustermann',
+        'Alice Anders',
         'Rechnungsdatum: 15.03.2026',
         '250 Blutentnahme 2,3 5,36',
       ].join('\n'),
@@ -392,6 +420,11 @@ test.describe('axe: core flows', () => {
 
     await expect(page.getByText('Gescannte Vorlage')).toBeVisible();
     await expect(page.getByRole('img', { name: /Vorschau der gescannten Rechnung/ })).toBeVisible();
+    await expect(page.getByText('Ist die Rechnung für Alice Anders?')).toBeVisible();
+    await expectNoViolations(page);
+
+    await page.getByRole('button', { name: 'Andere Person' }).click();
+    await expect(page.getByLabel('Versicherte Person')).toBeFocused();
     await expectNoViolations(page);
   });
 
@@ -654,9 +687,8 @@ test.describe('keyboard operability', () => {
       'field-total',
       'field-notes',
     ];
-    // Filtered, not compared wholesale: the OCR scanner's own controls sit
-    // between the person picker and the Rechnungskopf and are not this
-    // assertion's subject.
+    // Filtered, not compared wholesale: the controls of the positions sit between
+    // the Rechnungskopf and the notes and are not this assertion's subject.
     expect(seen.filter((id) => formFields.includes(id))).toEqual(formFields);
   });
 });

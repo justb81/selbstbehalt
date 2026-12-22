@@ -423,6 +423,9 @@ auf, was „Heute" und die Liste angekündigt haben.
 
 Schritte, die möglich, aber nicht als nächstes dran sind, tragen einen kleinen Knopf in ihrer
 Zeile. Zurücknehmen und Löschen liegen im ⋯-Menü; was Eingetragenes vernichtet, fragt vorher.
+Der Stift ist immer da: Solange die Rechnung offen ist, führt er zum Bearbeiten; danach ändert er
+nur noch Name und Notizen und nennt den Schritt, der für alles andere zurückzunehmen ist
+(Kapitel 6.2, `lib/utils/invoice-lock.ts`).
 Lohnt sich das Einreichen für das Jahr und liegen weitere geprüfte Rechnungen desselben
 Leistungsjahrs noch zu Hause, listet die eingereichte Rechnung sie zum Nachreichen auf.
 
@@ -465,6 +468,8 @@ nicht.
 | `BRETracker` | `lib/components/BRETracker.svelte` | BRE-Staffel-Fortschrittsanzeige; `compact` + optionaler `href` für verlinkte Kompaktkarten (Versicherte, Vertragsdetail) |
 | `TodayRow` | `lib/components/TodayRow.svelte` | Zeile der Startseite: welche Rechnung, warum sie dort steht, genau eine Aktion |
 | `InvoiceList` | `lib/components/InvoiceList.svelte` | Rechnungsliste in Abschnitten, eine Zeile = ein Link; den Filter besitzt, wer sie einbettet |
+| `InvoicePersonField` | `lib/components/InvoicePersonField.svelte` | Für wen die Rechnung ist: Auswahl mit der auf der Rechnung erkannten Person, oder die Nachfrage, wenn der Name nur in der Anschrift steht (Kapitel 6.1) |
+| `InvoiceTextDialog` | `lib/components/InvoiceTextDialog.svelte` | Name und Notizen einer bezahlten oder eingereichten Rechnung ändern, mit dem Grund der Sperre |
 | `PaymentDialog` | `lib/components/PaymentDialog.svelte` | „Wann bezahlt?" auf Startseite und Rechnung: Zahlungsdatum erfassen (auch in der Zukunft für eine Terminüberweisung), optional direkt weiter zum Einreichen |
 | `InvoiceBadge` | `lib/components/InvoiceBadge.svelte` | Zustand eines Status-Tracks als Badge, im Verlauf der Rechnung |
 
@@ -581,7 +586,8 @@ GET    /api/invoices                  → Alle Rechnungen (mit Filter-Query-Para
                                          Rechnung (Issue #463)
 POST   /api/invoices                  → Neue Rechnung speichern
 GET    /api/invoices/:id              → Rechnungsdetail inkl. Positionen + abgeleitetem Status
-PUT    /api/invoices/:id              → Rechnung aktualisieren (gesperrt sobald bezahlt oder eingereicht)
+PUT    /api/invoices/:id              → Rechnung aktualisieren (sobald bezahlt oder eingereicht nur noch
+                                         provider_name und notes)
 DELETE /api/invoices/:id              → Rechnung löschen
 
 POST   /api/invoices/:id/review       → Prüf-Track schalten (neu ↔ geprüft)
@@ -977,7 +983,7 @@ submission:     nicht_eingereicht → eingereicht → erstattet
   Einreichung noch Bearbeitung ([ADR-0021](./adr/0021-klaerung-als-vierter-status-track.md)).
 - **`payment`** — `offen`/`bezahlt`. Das **Zahlungsdatum** ist der `changed_at`-Zeitstempel des
   `bezahlt`-Events (kein eigenes Feld). **Ab `bezahlt` oder sobald eingereicht ist die Rechnung
-  gesperrt** (nicht mehr editierbar).
+  gesperrt** (Kapitel 6.2).
 - **`submission`** — `nicht_eingereicht`/`eingereicht`/`erstattet`. **„Selbst zahlen"** ist kein
   eigener Status, sondern `payment = bezahlt` bei `submission = nicht_eingereicht`. Bei `erstattet`
   wird der **anerkannte Betrag je Position** gespeichert (`positions.refund_amount`) — vor Abzug des
@@ -1195,8 +1201,25 @@ sequenceDiagram
    WebGPU/WASM) im Web Worker → Array von `{ text, bbox, confidence }`.
 6. **GOÄ-Strukturparser:** Regex-Extraktion der Rechnungsfelder,
    Ziffern-Lookup, Regelprüfung (Kapitel 8.3).
-7. **Review-Screen** mit Seitenvorschau (s. u.); bei Bestätigung `POST` an die
+7. **Person erkennen** (nur in der Hauptanwendung, s. u.).
+8. **Review-Screen** mit Seitenvorschau (s. u.); bei Bestätigung `POST` an die
    API — ausschließlich strukturierte Metadaten.
+
+**Für wen ist die Rechnung? (`lib/utils/person-recognition.ts`).** Die Person entscheidet, auf
+welchen Selbstbehalt und welche BRE eine Rechnung zählt, und in der Anschrift steht oft nicht sie,
+sondern ein Elternteil. Deshalb ist nie stillschweigend jemand vorausgewählt:
+
+| Auf der Rechnung | Das Formular |
+|---|---|
+| Geburtsdatum, oder Name hinter „Patient", „Behandelte Person", „Behandlung von" | wählt die Person vor: „Auf der Rechnung erkannt" |
+| Name nur an anderer Stelle, meist in der Anschrift | fragt nach, bevor sich speichern lässt |
+| niemand oder mehrere, oder eine Person mit mehreren Verträgen | lässt die Auswahl offen und sagt, warum |
+
+Verglichen wird im Browser mit Namen und Geburtsdaten der angelegten Personen. Ein Geburtsdatum
+zählt mehr als ein Name und gilt nur, wo es als solches erkennbar ist, denn ein Neugeborenes wird
+an seinem Geburtstag behandelt. Weitere Vornamen dürfen fehlen, Vor- **oder** Nachname darf ein
+falsches Zeichen haben. Gibt es nur eine versicherte Person, ist sie immer vorausgewählt; eine
+eigene Auswahl und die Person einer gespeicherten Rechnung überschreibt der Scan nie.
 
 **Seitenvorschau im Review (`ocr/preview.ts`, `InvoicePagePreview`).** Der
 Review-Screen zeigt die gescannte Seite und zeichnet jede erkannte Textzeile als
@@ -1385,11 +1408,12 @@ Alternativen: ADR-0007 und, für die Klärung, ADR-0021.
    anerkannten Betrag je Position (aus dem einen Betrag der Abrechnung verteilt
    oder einzeln erfasst) und schaltet `submission = erstattet`. „Abgelehnt" ist
    `erstattet` mit `refund_amount = 0`.
-6. **Sperre** — sobald bezahlt **oder** eingereicht ist, ist die Rechnung nicht mehr
-   editierbar. Korrigieren geht über den jeweiligen Track: `PUT .../submission` und
-   erneutes `PUT .../refund` ändern Werte ohne Track-Wechsel,
-   `POST .../submission/revert` nimmt den Submission-Track einen Schritt zurück und
-   verwirft dessen Zusatzdaten (Issue #230).
+6. **Sperre** — sobald bezahlt **oder** eingereicht ist, lassen sich nur noch
+   `provider_name` und `notes` ändern: Mit ihnen rechnet nichts, und ein falsch gelesener
+   Name fällt oft erst später auf (`invoice-lock.ts` in `packages/shared`). Alles andere
+   wird über den jeweiligen Track korrigiert: `PUT .../submission` und erneutes
+   `PUT .../refund` ändern Werte ohne Track-Wechsel, `POST .../submission/revert` nimmt
+   den Submission-Track einen Schritt zurück und verwirft dessen Zusatzdaten (Issue #230).
 
 Die Ereignisse werden nach `rowid` geordnet, nicht nach `changed_at` — der
 Zeitstempel eines Zahlungsereignisses trägt das vom Nutzer angegebene

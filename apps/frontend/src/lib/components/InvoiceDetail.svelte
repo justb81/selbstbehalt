@@ -27,6 +27,7 @@
   import type { InvoiceContext } from '#lib/api/invoice-context.js';
   import { OfflineQueuedError } from '#lib/offline/index.js';
   import { resolvePaymentReminderLeadDays, settings } from '#lib/stores/settings.js';
+  import { describeInvoiceLock, type TakeBackStep } from '#lib/utils/invoice-lock.js';
   import { buildInvoiceSteps, type InvoiceAction } from '#lib/utils/invoice-steps.js';
   import { submittableSiblings } from '#lib/utils/submission-verdict.js';
   import {
@@ -45,6 +46,7 @@
   import InvoiceMenu from './InvoiceMenu.svelte';
   import InvoicePositions from './InvoicePositions.svelte';
   import InvoiceSteps from './InvoiceSteps.svelte';
+  import InvoiceTextDialog from './InvoiceTextDialog.svelte';
   import PaymentDialog from './PaymentDialog.svelte';
 
   let {
@@ -60,9 +62,7 @@
 
   const invoice = $derived(context.invoice);
   const insuredPerson = $derived(context.insuredPerson);
-  const isEditable = $derived(
-    invoice.status.payment === 'offen' && invoice.status.submission === 'nicht_eingereicht',
-  );
+  const lock = $derived(describeInvoiceLock(invoice.status));
 
   // ---- Where it stands ----
   const year = $derived(referenceLeistungsjahr(invoice.positions, invoice.invoice_date));
@@ -105,7 +105,9 @@
   let heading = $state<HTMLHeadingElement | null>(null);
   let clarificationForm = $state<HTMLDivElement | null>(null);
   let clarificationView = $state<'text' | 'answer' | null>(null);
+  let menu = $state<InvoiceMenu | null>(null);
   let paying = $state(false);
+  let editingTexts = $state(false);
   let busy = $state(false);
   let error = $state<string | null>(null);
   let announcement = $state('');
@@ -184,6 +186,11 @@
     else await changed('Als bezahlt gespeichert.');
   }
 
+  function takeBack(step: TakeBackStep) {
+    editingTexts = false;
+    menu?.takeBack(step);
+  }
+
   const personLinkClass = 'text-foreground underline underline-offset-2 hover:text-primary';
 </script>
 
@@ -197,17 +204,17 @@
       >
         {invoice.provider_name}
       </h1>
-      {#if isEditable}
-        <Button
-          variant="ghost"
-          class="size-11"
-          href={resolve('/invoices/[id]/edit', { id: invoice.id })}
-          aria-label="Rechnung bearbeiten"
-        >
-          <PencilIcon class="size-5" />
-        </Button>
-      {/if}
-      <InvoiceMenu {invoice} {busy} onRun={run} onChanged={changed} {onDeleted} />
+      <!-- Never disappears: on a locked invoice it still edits the name and the notes. -->
+      <Button
+        variant="ghost"
+        class="size-11"
+        href={lock ? undefined : resolve('/invoices/[id]/edit', { id: invoice.id })}
+        onclick={lock ? () => (editingTexts = true) : undefined}
+        aria-label={lock ? 'Name und Notizen ändern' : 'Rechnung bearbeiten'}
+      >
+        <PencilIcon class="size-5" />
+      </Button>
+      <InvoiceMenu bind:this={menu} {invoice} {busy} onRun={run} onChanged={changed} {onDeleted} />
     </div>
     <p class="text-muted-foreground">
       {#if insuredPerson}
@@ -275,12 +282,22 @@
 
   {#if invoice.notes}
     <section class="space-y-1" aria-labelledby="invoice-notes">
-      <h2 id="invoice-notes" class="text-base font-semibold">Notiz</h2>
+      <h2 id="invoice-notes" class="text-base font-semibold">Notizen</h2>
       <p class="break-words whitespace-pre-line">{invoice.notes}</p>
     </section>
   {/if}
 </div>
 
+{#if editingTexts && lock}
+  <InvoiceTextDialog
+    {invoice}
+    {lock}
+    onSaved={() => void changed('Rechnung geändert.')}
+    onQueued={(message) => toast(message)}
+    onTakeBack={takeBack}
+    onClose={() => (editingTexts = false)}
+  />
+{/if}
 {#if paying}
   <PaymentDialog
     {invoice}

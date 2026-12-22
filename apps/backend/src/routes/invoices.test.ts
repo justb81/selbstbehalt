@@ -399,7 +399,7 @@ describe('PUT /api/invoices/:id', () => {
     const { body } = await createInvoice();
     await review(body.id);
     await pay(body.id);
-    const res = await ctx.json('PUT', `/api/invoices/${body.id}`, { notes: 'zu spät' });
+    const res = await ctx.json('PUT', `/api/invoices/${body.id}`, { total_amount: 1 });
     expect(res.status).toBe(422);
   });
 
@@ -407,8 +407,26 @@ describe('PUT /api/invoices/:id', () => {
     const { body } = await createInvoice();
     await review(body.id);
     await ctx.json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
-    const res = await ctx.json('PUT', `/api/invoices/${body.id}`, { notes: 'zu spät' });
+    const res = await ctx.json('PUT', `/api/invoices/${body.id}`, { notes: 'ok', positions: [] });
     expect(res.status).toBe(422);
+  });
+
+  it('still changes the name and the notes of a paid and submitted invoice', async () => {
+    const { body } = await createInvoice();
+    await review(body.id);
+    await pay(body.id);
+    await ctx.json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
+    const res = await ctx.json('PUT', `/api/invoices/${body.id}`, {
+      provider_name: 'Klinik am Park',
+      notes: 'Name war falsch gelesen',
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      provider_name: 'Klinik am Park',
+      notes: 'Name war falsch gelesen',
+      total_amount: body.total_amount,
+      status: { payment: 'bezahlt', submission: 'eingereicht' },
+    });
   });
 });
 

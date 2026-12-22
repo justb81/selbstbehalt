@@ -5,7 +5,8 @@
   positions, and re-validate positions against the Gebührenordnung. Editing is
   locked once money has moved — i.e. as soon as the invoice is paid
   (`payment = bezahlt`) or submitted (`submission ≠ nicht_eingereicht`). Those
-  steps can still be undone or corrected on the invoice page (issue #230).
+  steps can still be undone or corrected on the invoice page (issue #230), where the
+  name and the notes also stay editable (InvoiceTextDialog).
 
   With `?replace=1` the page takes in the corrected invoice the practice sent
   (§6.2): scanner and empty positions like a new capture, saved into this invoice.
@@ -23,7 +24,7 @@
     loadInvoiceHistory,
     type InsuredOption,
   } from '#lib/api/invoice-form-data.js';
-  import { formatEur, type InvoiceWithPositions } from '@selbstbehalt/shared';
+  import { formatEur, isInvoiceLocked, type InvoiceWithPositions } from '@selbstbehalt/shared';
   import { readParam } from '#lib/utils/url-state.js';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
   import InvoiceForm from '#lib/components/InvoiceForm.svelte';
@@ -61,13 +62,6 @@
   $effect(() => {
     if (invoice) setBreadcrumbEntity(invoiceId, invoice.provider_name);
   });
-
-  // Editing is locked once money has moved: paid or already submitted.
-  const isEditable = $derived(
-    invoice
-      ? invoice.status.payment === 'offen' && invoice.status.submission === 'nicht_eingereicht'
-      : false,
-  );
 
   /**
    * What a corrected invoice shares with the one it replaces. Everything printed on
@@ -140,11 +134,13 @@
     <LoadingState label="Rechnungsdaten werden geladen …" />
   {:else if loadError}
     <ErrorState message={loadError} onRetry={load} />
-  {:else if invoice && !isEditable}
+  {:else if invoice && isInvoiceLocked(invoice.status)}
     <Card>
       <CardContent class="pt-4 space-y-3">
         <p class="text-sm text-muted-foreground">
-          Diese Rechnung ist bereits bezahlt oder eingereicht und kann nicht mehr bearbeitet werden.
+          Diese Rechnung ist schon bezahlt oder eingereicht. Auf der Rechnungsseite kannst du mit
+          dem Stift Name und Notizen ändern. Alles andere geht erst wieder, wenn du dort den letzten
+          Schritt zurücknimmst.
         </p>
         <Button variant="outline" href={resolve('/invoices/[id]', { id: invoice.id })}>
           Zur Rechnung
