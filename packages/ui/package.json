@@ -18,6 +18,7 @@
       "svelte": "./src/lib/utils.ts",
       "default": "./src/lib/utils.ts"
     },
+    "./test/jsdom-stubs": "./src/test/jsdom-stubs.ts",
     "./*": {
       "types": "./src/lib/components/ui/*/index.ts",
       "svelte": "./src/lib/components/ui/*/index.ts",
@@ -29,9 +30,6 @@
   ],
   "scripts": {
     "build": "svelte-check --tsconfig ./tsconfig.json",
-    "lint": "eslint .",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json"
   },
   "dependencies": {

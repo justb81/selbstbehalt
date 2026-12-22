@@ -24,6 +24,11 @@ Tailwind has to see the package's classes: every consuming app lists
 Components only _one_ app uses stay in that app's own `src/lib/components/ui/`
 (today: `apps/frontend`). Move a folder here the moment a second package needs it.
 
+## Test stubs
+
+`@selbstbehalt/ui/test/jsdom-stubs` fills the browser APIs these primitives call
+and JSDOM lacks. The Vitest setup files of the consuming packages import it.
+
 ## Adding or updating a component
 
 Run the shadcn-svelte CLI in this directory; `components.json` points it at

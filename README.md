@@ -110,7 +110,7 @@ pnpm lint           # ESLint across the whole monorepo
 pnpm format         # format with Prettier (format:check to verify only)
 pnpm typecheck      # type-check every workspace package
 pnpm test           # run unit/component tests (test:coverage for coverage)
-pnpm test:e2e       # run Playwright end-to-end tests (frontend)
+pnpm test:e2e       # run Playwright end-to-end tests (frontend, then GOÄ-Wächter)
 ```
 
 The repository is a [pnpm workspace](https://pnpm.io/workspaces) monorepo — see
