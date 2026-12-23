@@ -131,6 +131,7 @@
   );
 
   // ---- Changing ----
+  const insureHref = $derived(`${resolve('/family/new')}?person=${personId}`);
   let editingPerson = $state(false);
   let editingCover = $state.raw<Coverage | null>(null);
   let addingTo = $state.raw<InsuredPerson | null>(null);
@@ -312,11 +313,7 @@
     {#if person.coverages.length === 0}
       <EmptyState message={`${person.name} ist noch nicht versichert.`}>
         {#snippet action()}
-          <p class="text-sm text-muted-foreground">
-            Öffne unter <a href={resolve('/family')} class="underline">Familie</a> den Vertrag und
-            nimm {person.shortName} dort auf, oder
-            <a href={resolve('/family/contracts/new')} class="underline">lege einen neuen an</a>.
-          </p>
+          <Button class="h-11 px-4" href={insureHref}>Versicherung eintragen</Button>
         {/snippet}
       </EmptyState>
     {:else}
@@ -369,6 +366,13 @@
           {#each person.coverages as coverage (coverage.insured.id)}
             {@render cover(coverage)}
           {/each}
+          <Button
+            variant="outline"
+            class="h-12 w-full text-base sm:h-11 sm:w-auto"
+            href={insureHref}
+          >
+            Weitere Versicherung
+          </Button>
         </div>
       </div>
     {/if}

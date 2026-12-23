@@ -131,9 +131,7 @@
 {:else if members.length === 0 && contracts.length === 0}
   <EmptyState message="Noch niemand aufgenommen.">
     {#snippet action()}
-      <Button class="h-11 px-4" href={resolve('/family/persons/new')}>
-        Erste Person aufnehmen
-      </Button>
+      <Button class="h-11 px-4" href={resolve('/family/new')}>Erste Person aufnehmen</Button>
     {/snippet}
   </EmptyState>
 {:else}
@@ -200,11 +198,7 @@
     </Card>
   {/if}
 
-  <Button
-    variant="ghost"
-    class="-ml-3 h-11 px-3 text-primary"
-    href={resolve('/family/persons/new')}
-  >
+  <Button variant="ghost" class="-ml-3 h-11 px-3 text-primary" href={resolve('/family/new')}>
     + Person aufnehmen
   </Button>
 
@@ -250,7 +244,7 @@
       <Button
         variant="ghost"
         class="-ml-3 h-11 px-3 text-primary"
-        href={resolve('/family/contracts/new')}
+        href={`${resolve('/family/new')}?contract=new`}
       >
         + Vertrag
       </Button>

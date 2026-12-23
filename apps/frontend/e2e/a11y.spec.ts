@@ -121,7 +121,7 @@ const ROUTES: RouteState[] = [
   {
     path: '/',
     populated: false,
-    ready: (page) => [page.getByText('Noch keine Verträge angelegt.')],
+    ready: (page) => [page.getByText('Noch niemand mit einer Versicherung aufgenommen.')],
   },
   {
     path: '/',
@@ -226,25 +226,19 @@ const ROUTES: RouteState[] = [
     ],
   },
   {
-    path: '/family/contracts/new',
+    path: '/family/new',
     populated: false,
     ready: (page) => [
-      page.getByRole('heading', { level: 1, name: 'Neuer Vertrag' }),
-      page.getByText('Noch keine Personen vorhanden.'),
+      page.getByRole('heading', { level: 1, name: 'Wer ist neu dabei?' }),
+      page.getByLabel('Geburtsdatum'),
     ],
   },
   {
-    path: '/family/contracts/new',
-    populated: true,
-    ready: (page) => [page.getByLabel('Person auswählen *')],
-  },
-  {
-    path: '/family/persons/new',
+    path: '/family/new?contract=new',
     populated: true,
     ready: (page) => [
-      page.getByRole('heading', { level: 1, name: 'Neue Person' }),
-      page.getByLabel('Name *'),
-      page.getByLabel('Geburtsdatum'),
+      page.getByRole('heading', { level: 1, name: 'Wer ist versichert?' }),
+      page.getByRole('button', { name: /^Jemand Neues/ }),
     ],
   },
   {
@@ -652,8 +646,7 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
   });
 
-  // The two forms behind the contract page (issue #465).
-  test('contract — edit dialog and the form that takes a person in', async ({ page }) => {
+  test('contract — edit dialog', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await page.goto(`/family/contracts/${CONTRACT_ID}`);
 
@@ -662,9 +655,29 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
+  });
 
-    await page.getByRole('button', { name: '+ Person aufnehmen' }).click();
-    await expect(page.getByRole('combobox', { name: /^Person/ })).toBeFocused();
+  test('taking a person in — every step, its problems and a new contract', async ({ page }) => {
+    await mockBackend(page, { populated: true });
+    await page.goto('/family/new');
+    const next = page.getByRole('button', { name: 'Weiter' });
+    await next.click();
+    await expect(page.getByText('Bitte einen Namen eingeben.')).toBeVisible();
+    await expectNoViolations(page);
+
+    await page.getByLabel('Name').fill('Ben Mustermann');
+    await next.click();
+    await page.getByRole('button', { name: /^Neuer Vertrag/ }).click();
+    await page.getByRole('button', { name: 'Jemand anderes' }).click();
+    await next.click();
+    await expect(page.getByText('Bitte den Versicherer eingeben.')).toBeVisible();
+    await expectNoViolations(page);
+
+    await page.getByRole('button', { name: new RegExp(`^${CONTRACT.insurer_name}`) }).click();
+    await next.click();
+    await page.getByRole('button', { name: '+ Zahn' }).click();
+    await page.getByRole('button', { name: 'Ben aufnehmen' }).click();
+    await expect(page.getByText('Bitte den Beitrag im Monat eingeben.')).toBeVisible();
     await expectNoViolations(page);
   });
 
@@ -692,16 +705,6 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
     await page.getByRole('button', { name: 'Speichern' }).click();
     await expect(page.getByText('Bitte einen Betrag in Euro eingeben.')).toBeVisible();
-    await expectNoViolations(page);
-  });
-
-  // The inline-new-person branch of the Versicherungsnehmer block swaps in other
-  // labelled controls than the person picker the route table scans.
-  test('contract new form — inline-new-person branch', async ({ page }) => {
-    await mockBackend(page, { populated: true });
-    await page.goto('/family/contracts/new');
-    await page.getByRole('checkbox', { name: 'Neue Person anlegen' }).check();
-    await expect(page.getByLabel('Name *')).toBeVisible();
     await expectNoViolations(page);
   });
 
@@ -775,29 +778,6 @@ test.describe('axe: core flows', () => {
 // state in which the forms' error text exists at all — scanning the pristine
 // form never covers it.
 test.describe('axe: form validation error states', () => {
-  test('person new form rejects a blank name', async ({ page }) => {
-    await mockBackend(page, { populated: true });
-    await page.goto('/family/persons/new');
-    // A single space satisfies the native `required` check, so submission
-    // reaches the app's own `name.trim()` validation.
-    await page.getByLabel('Name *').fill(' ');
-    await page.getByRole('button', { name: 'Person anlegen' }).click();
-
-    await expect(page.getByRole('alert')).toHaveText('Bitte den Namen eingeben.');
-    await expectNoViolations(page);
-  });
-
-  test('contract new form rejects a blank inline person name', async ({ page }) => {
-    await mockBackend(page, { populated: true });
-    await page.goto('/family/contracts/new');
-    await page.getByLabel('Versicherungsgesellschaft *').fill('DEVK');
-    await page.getByRole('checkbox', { name: 'Neue Person anlegen' }).check();
-    await page.getByRole('button', { name: 'Vertrag anlegen' }).click();
-
-    await expect(page.getByRole('alert')).toHaveText('Bitte den Namen der neuen Person eingeben.');
-    await expectNoViolations(page);
-  });
-
   test('invoice new form rejects a missing practice', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await page.goto('/invoices/new');

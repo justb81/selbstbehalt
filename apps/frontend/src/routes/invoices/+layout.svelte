@@ -37,6 +37,7 @@
   import { settledTuple } from '#lib/utils/partial-load.js';
   import { readNumberParam, readParam, withParam } from '#lib/utils/url-state.js';
   import BillingServiceList from '#lib/components/BillingServiceList.svelte';
+  import Chip from '#lib/components/Chip.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';
   import InvoiceList from '#lib/components/InvoiceList.svelte';
   import LoadingState from '#lib/components/LoadingState.svelte';
@@ -159,16 +160,14 @@
 </script>
 
 {#snippet personChip(id: string | null, label: string, name: string)}
-  {@const active = filter.personId === id}
-  <Button
-    variant="outline"
-    class={cn('h-11 rounded-full px-4', active && 'border-primary bg-primary/10 font-semibold')}
-    aria-pressed={active}
+  <Chip
+    active={filter.personId === id}
+    class="rounded-full"
     aria-label={name}
     onclick={() => setParam('person', id)}
   >
     {label}
-  </Button>
+  </Chip>
 {/snippet}
 
 {#snippet viewButton(group: 'provider' | null, label: string)}

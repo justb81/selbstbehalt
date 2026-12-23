@@ -32,7 +32,10 @@
     sampleRefund,
     waitingHint,
   } from '#lib/utils/benefit-form.js';
+  import { fieldProps } from '#lib/utils/form-problem.js';
   import { stickyActionsClass } from '#lib/utils/variant-classes.js';
+  import Chip from './Chip.svelte';
+  import FieldProblem from './FieldProblem.svelte';
   import UnitInput from './UnitInput.svelte';
 
   let {
@@ -83,12 +86,7 @@
   );
 
   const idOf = (field: string) => `benefit-${field}`;
-  /** What connects a field with the problem it has. */
-  const fieldProps = (field: string) => ({
-    id: idOf(field),
-    'aria-invalid': problem?.field === field || undefined,
-    'aria-describedby': problem?.field === field ? 'benefit-problem' : undefined,
-  });
+  const propsOf = (field: string) => fieldProps('benefit', field, problem);
 
   async function focusField(field: string) {
     await tick();
@@ -116,23 +114,16 @@
     void focusField(`limit-${form.limits.rows.length - 1}`);
   }
 
-  const chipClass = (active: boolean) =>
-    cn('h-11 px-4', active && 'border-primary bg-primary/10 font-semibold');
   const addClass = '-ml-3 h-11 px-3 text-primary';
   const removeClass = 'h-11 px-3 text-muted-foreground';
 </script>
 
 {#snippet chip(active: boolean, label: string, select: () => void)}
-  <Button variant="outline" class={chipClass(active)} aria-pressed={active} onclick={select}>
-    {label}
-  </Button>
+  <Chip {active} onclick={select}>{label}</Chip>
 {/snippet}
 
-<!-- Right below the field: at the end of the form it would be out of sight on a phone. -->
 {#snippet problemOf(fields: string[])}
-  {#if problem && fields.includes(problem.field)}
-    <p id="benefit-problem" class="text-sm text-destructive">{problem.message}</p>
-  {/if}
+  <FieldProblem form="benefit" {fields} {problem} />
 {/snippet}
 
 {#snippet rule(id: string, title: string, hint: string, state: { on: boolean }, fields: Snippet)}
@@ -152,7 +143,7 @@
   <div class="flex items-center justify-between gap-3">
     <Label for={idOf('waiting')} class="text-base font-normal">Monate</Label>
     <UnitInput
-      {...fieldProps('waiting')}
+      {...propsOf('waiting')}
       inputmode="numeric"
       min="1"
       step="1"
@@ -169,7 +160,7 @@
       <Label for={idOf(`cap-${i}`)} class="text-base font-normal">
         {capLabel(i)} <span class="sr-only">in Euro</span>
       </Label>
-      <UnitInput {...fieldProps(`cap-${i}`)} unit="€" bind:value={cap.amount} class="w-36" />
+      <UnitInput {...propsOf(`cap-${i}`)} unit="€" bind:value={cap.amount} class="w-36" />
     </div>
     {@render problemOf([`cap-${i}`])}
   {/each}
@@ -203,7 +194,7 @@
         <Label for={idOf(`limit-${i}`)} class="text-base font-normal">
           {name} <span class="sr-only">in Euro</span>
         </Label>
-        <UnitInput {...fieldProps(`limit-${i}`)} unit="€" bind:value={limit.amount} class="w-36" />
+        <UnitInput {...propsOf(`limit-${i}`)} unit="€" bind:value={limit.amount} class="w-36" />
       </div>
       {@render problemOf([`limit-${i}`])}
       <div class="flex flex-wrap gap-2">
@@ -225,7 +216,7 @@
         <div class="flex items-center gap-3">
           <Label for={idOf(`limit-${i}-from`)} class="text-base font-normal">von</Label>
           <UnitInput
-            {...fieldProps(`limit-${i}-from`)}
+            {...propsOf(`limit-${i}-from`)}
             inputmode="numeric"
             min="0"
             step="1"
@@ -234,7 +225,7 @@
           />
           <Label for={idOf(`limit-${i}-to`)} class="text-base font-normal">bis</Label>
           <UnitInput
-            {...fieldProps(`limit-${i}-to`)}
+            {...propsOf(`limit-${i}-to`)}
             inputmode="numeric"
             min="0"
             step="1"
@@ -262,7 +253,7 @@
     <Label for={idOf('beihilfe')} class="text-base font-normal">
       Anteil der Beihilfe <span class="sr-only">in Prozent</span>
     </Label>
-    <UnitInput {...fieldProps('beihilfe')} unit="%" bind:value={form.beihilfe.pct} class="w-24" />
+    <UnitInput {...propsOf('beihilfe')} unit="%" bind:value={form.beihilfe.pct} class="w-24" />
   </div>
   {@render problemOf(['beihilfe'])}
 {/snippet}
@@ -288,14 +279,14 @@
           <div class="flex items-center gap-3">
             <span class="min-w-0 flex-1" aria-hidden="true">bis</span>
             <UnitInput
-              {...fieldProps(`tier-${i}`)}
+              {...propsOf(`tier-${i}`)}
               aria-label={`${i + 1}. Stufe bis (€)`}
               unit="€"
               bind:value={tier.upTo}
               class="w-36"
             />
             <UnitInput
-              {...fieldProps(`tier-${i}-pct`)}
+              {...propsOf(`tier-${i}-pct`)}
               aria-label={`${i + 1}. Stufe (%)`}
               unit="%"
               bind:value={tier.pct}
@@ -308,7 +299,7 @@
           <Label for={idOf('rest')} class="min-w-0 flex-1 text-base font-normal">
             darüber <span class="sr-only">in Prozent</span>
           </Label>
-          <UnitInput {...fieldProps('rest')} unit="%" bind:value={form.rest} class="w-24" />
+          <UnitInput {...propsOf('rest')} unit="%" bind:value={form.rest} class="w-24" />
         </div>
         {@render problemOf(['rest'])}
         <div class="flex flex-wrap gap-x-4">
@@ -324,7 +315,7 @@
           <Label for={idOf('rate')} class="min-w-0 flex-1 text-base font-normal">
             von jeder Rechnung <span class="sr-only">in Prozent</span>
           </Label>
-          <UnitInput {...fieldProps('rate')} unit="%" bind:value={form.rate} class="w-24" />
+          <UnitInput {...propsOf('rate')} unit="%" bind:value={form.rate} class="w-24" />
         </div>
         {@render problemOf(['rate'])}
       {/if}

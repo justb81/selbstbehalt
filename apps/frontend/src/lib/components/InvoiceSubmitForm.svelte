@@ -25,6 +25,7 @@
   import { api } from '#lib/api/index.js';
   import { OfflineQueuedError } from '#lib/offline/index.js';
   import { stickyActionsClass } from '#lib/utils/variant-classes.js';
+  import Chip from './Chip.svelte';
 
   let {
     invoice,
@@ -106,15 +107,9 @@
     <p id="channel-label" class="text-sm font-medium">Eingereicht über</p>
     <div class="grid max-w-md grid-cols-3 gap-2" role="group" aria-labelledby="channel-label">
       {#each submissionChannelValues as value (value)}
-        {@const active = channel === value}
-        <Button
-          variant="outline"
-          class={cn('h-11 text-base', active && 'border-primary bg-primary/10 font-semibold')}
-          aria-pressed={active}
-          onclick={() => (channel = value)}
-        >
+        <Chip active={channel === value} class="px-2.5 text-base" onclick={() => (channel = value)}>
           {SUBMISSION_CHANNEL_LABELS[value]}
-        </Button>
+        </Chip>
       {/each}
     </div>
   </div>

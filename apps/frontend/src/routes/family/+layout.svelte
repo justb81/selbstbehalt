@@ -22,19 +22,26 @@
 
   /** The person or contract shown beside the list, `null` on `/family` itself. */
   const openId = $derived(page.params.id ?? null);
+  const routeId = $derived(page.route.id ?? '');
   const isForm = $derived(
-    /\/(?:premiums|benefits\/\[category\]|bre\/\[insuredId\])$/.test(page.route.id ?? ''),
+    /\/(?:new|premiums|benefits\/\[category\]|bre\/\[insuredId\])$/.test(routeId),
+  );
+  /** What the page is about while its data is missing. */
+  const title = $derived(
+    routeId === '/family/new'
+      ? 'Person aufnehmen'
+      : routeId.startsWith('/family/contracts/')
+        ? 'Vertrag'
+        : 'Person',
   );
 </script>
 
 {#snippet content()}
-  {#if openId === null || family.complete}
+  {#if routeId === '/family' || family.complete}
     {@render children()}
   {:else}
     <div class="space-y-6">
-      <h1 class="text-2xl font-bold tracking-tight">
-        {page.route.id?.startsWith('/family/contracts/') ? 'Vertrag' : 'Person'}
-      </h1>
+      <h1 class="text-2xl font-bold tracking-tight">{title}</h1>
       {#if family.loaded}
         <ErrorState
           message="Die Daten konnten nicht geladen werden."

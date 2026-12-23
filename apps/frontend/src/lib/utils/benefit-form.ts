@@ -25,6 +25,7 @@ import {
 
 import { annualCap, computeErstattung } from './erstattungs-engine.js';
 import type { ComponentContext, FamilyMember } from './family.js';
+import { isAmount, type Entry, type FormProblem } from './form-problem.js';
 import { count } from './today-tasks.js';
 
 // ── In words ─────────────────────────────────────────────────────────────────
@@ -77,8 +78,6 @@ export function conditionsLabel(benefit: IncludedBenefit): string {
 }
 
 // ── The form ─────────────────────────────────────────────────────────────────
-
-type Entry = number | null;
 
 export interface LimitRow {
   scope: BenefitLimitScope;
@@ -165,15 +164,7 @@ export function benefitForm(benefit?: IncludedBenefit): BenefitForm {
   };
 }
 
-/** Why the form cannot be saved yet, and the field it is about. */
-export interface FormProblem {
-  field: string;
-  message: string;
-}
-
 const isPct = (value: Entry): value is number => value !== null && value >= 0 && value <= 100;
-const isAmount = (value: Entry): value is number =>
-  value !== null && value >= 0 && Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
 const isCount = (value: Entry): value is number => value !== null && Number.isInteger(value);
 
 function* problemsOf(form: BenefitForm): Generator<FormProblem> {
@@ -229,6 +220,7 @@ function* problemsOf(form: BenefitForm): Generator<FormProblem> {
 }
 
 /** The first thing to correct, `null` when the form can be saved. */
+/** Why the form cannot be saved yet. */
 export const formProblem = (form: BenefitForm): FormProblem | null =>
   problemsOf(form).next().value ?? null;
 

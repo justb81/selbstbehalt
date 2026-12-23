@@ -44,7 +44,7 @@ describe('Nav', () => {
     ['/billing-services/abc-123', 'Rechnungen'],
     ['/family', 'Familie'],
     ['/family/persons/abc-123', 'Familie'],
-    ['/family/contracts/new', 'Familie'],
+    ['/family/new', 'Familie'],
   ])('on %s the current section is %s', (pathname, section) => {
     nav.pathname = pathname;
     render(Nav);

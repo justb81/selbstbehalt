@@ -99,8 +99,8 @@ test('Behalten ist besser: nach dem Bezahlen führt nichts zum Einreichen', asyn
 
 test('Ohne Daten zeigen Startseite und Auswertung ihre Leerzustände', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByText('Noch keine Verträge angelegt.')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Ersten Vertrag anlegen' })).toBeVisible();
+  await expect(page.getByText('Noch niemand mit einer Versicherung aufgenommen.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Erste Person aufnehmen' })).toBeVisible();
 
   await page.goto('/stats');
   await expect(
