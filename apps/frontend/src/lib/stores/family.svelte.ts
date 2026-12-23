@@ -11,6 +11,7 @@ import {
   type InsuredPerson,
   type InvoiceWithPositions,
   type Person,
+  type TariffComponent,
 } from '@selbstbehalt/shared';
 
 import { api } from '#lib/api/index.js';
@@ -56,6 +57,18 @@ export class Family {
     this.contracts = contracts ?? this.contracts;
     this.invoices = invoices ?? this.invoices;
     this.loaded = true;
+  }
+
+  /**
+   * Shows a change that waits for the connection. What is entered next builds on it, or
+   * sending both later would undo the first.
+   */
+  patchComponent(id: string, change: Partial<TariffComponent>): void {
+    this.insuredPersons =
+      this.insuredPersons?.map((insured) => ({
+        ...insured,
+        components: insured.components.map((c) => (c.id === id ? { ...c, ...change } : c)),
+      })) ?? null;
   }
 }
 

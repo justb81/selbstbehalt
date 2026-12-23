@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Tarifbausteine: what a person is insured with, what each part costs and when, and the
 // yearly letter with new premiums for a whole contract.
-import { component, fullCover } from '@selbstbehalt/shared/testing';
+import { component } from '@selbstbehalt/shared/testing';
 import { expect, test, type Page } from '@playwright/test';
 
 import {
@@ -204,28 +204,6 @@ test('deletes a component and returns to the person', async ({ page }) => {
   await page.goto(`/family/persons/${LENA_ID}/components/${LENA.components[0]!.id}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Krankenversicherung');
   await expect(page.getByRole('button', { name: 'Baustein löschen' })).toBeHidden();
-});
-
-test('saves the benefits of one component', async ({ page }) => {
-  const { household, writes } = await setup(page, 'tariff-components/*', (body) =>
-    Object.assign(household[0]!.components[0]!, body),
-  );
-  household[0]!.components[0]!.included_benefits = fullCover('ambulant');
-  await page.goto(COMPONENT_PATH);
-  await page.getByRole('link', { name: /^Leistungen\s+1 Bereich/ }).click();
-  await page.getByRole('button', { name: /Leistungsbereich hinzufügen/ }).click();
-  await page.getByLabel('Beihilfe-Satz (%)').last().fill('150');
-  await page.getByRole('button', { name: 'Speichern' }).click();
-  await expect(page.getByText('Bitte die markierten Felder prüfen.')).toBeVisible();
-  await expect(page.getByLabel('Beihilfe-Satz (%)').last()).toBeFocused();
-
-  await page
-    .getByRole('button', { name: /^Leistungsbereich .* entfernen$/ })
-    .last()
-    .click();
-  await page.getByRole('button', { name: 'Speichern' }).click();
-  await expect(page).toHaveURL(new RegExp(`${COMPONENT_PATH}$`));
-  expect(writes).toEqual([{ method: 'PUT', body: { included_benefits: fullCover('ambulant') } }]);
 });
 
 test('enters the new premiums of a contract in one go', async ({ page }) => {

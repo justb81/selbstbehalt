@@ -22,7 +22,9 @@
 
   /** The person or contract shown beside the list, `null` on `/family` itself. */
   const openId = $derived(page.params.id ?? null);
-  const isForm = $derived(/\/(?:premiums|benefits|bre\/\[insuredId\])$/.test(page.route.id ?? ''));
+  const isForm = $derived(
+    /\/(?:premiums|benefits\/\[category\]|bre\/\[insuredId\])$/.test(page.route.id ?? ''),
+  );
 </script>
 
 {#snippet content()}

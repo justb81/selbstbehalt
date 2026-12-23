@@ -328,7 +328,8 @@ die ONNX-Runtime-WASM (`scripts/copy-ort-wasm.mjs`).
 /family                 → Familie: alle Personen mit Beitrag und Stand des Jahres, darunter die Verträge
 /family/persons/[id]    → Person: ob sich Einreichen lohnt (je Leistungsjahr), ihre Versicherungen je Vertrag, Nummern für den Anruf
 /family/persons/[id]/components/[componentId] → Tarifbaustein: Tarif, Selbstbehalt, Beitragsverlauf
-/family/persons/[id]/components/[componentId]/benefits → Leistungen des Bausteins: Erstattung je Leistungsbereich
+/family/persons/[id]/components/[componentId]/benefits → Leistungen des Bausteins: was er je Leistungsbereich erstattet
+/family/persons/[id]/components/[componentId]/benefits/[category] → Ein Leistungsbereich (`benefit_category`): Erstattungssatz und Regeln
 /family/persons/[id]/bre/[insuredId] → Rückerstattung: die BRE-Staffel dieser Person auf einem Vertrag
 /family/persons/new     → Neue Person
 /family/contracts/[id]  → Vertrag: Nummer, Versicherungsnehmer, wer darin versichert ist
@@ -371,6 +372,7 @@ Listen-Layouts, der nur in diesem Tab gilt.
 - **Familie** (`/family`) — wer wie versichert ist. Die Person steht vorn, der Vertrag darunter: Eine Person kann mehrere Verträge haben und ein Vertrag mehrere Personen versichern. Die Liste zeigt je Person, was die Versicherung heute im Monat kostet und wie weit das laufende Leistungsjahr ist. Ab 1024 px Breite bleibt sie neben der geöffneten Person oder dem Vertrag stehen (`routes/family/+layout.svelte`), die Formulare haben den Bildschirm für sich. Alle Seiten darunter zeigen dieselben Personen, Verträge und Rechnungen; das Layout lädt sie einmal und reicht sie als `Family` weiter (`lib/stores/family.svelte.ts`). Nach einer Änderung ruft eine Seite `family.load()`, damit die Liste daneben mitzieht.
 - **Person** (`/family/persons/[id]`) — beantwortet zuerst, ob sich Einreichen lohnt, je Leistungsjahr und je Vertrag mit etwas abzuwägen („Oberfläche der Günstigerprüfung", unten). Danach je Vertrag, was sie versichert: Bausteine mit heutigem Beitrag, Rückerstattung und die Nummern, nach denen die Kasse am Telefon fragt, zum Kopieren. Eine beendete Versicherung bleibt stehen, kostet aber nichts mehr. Name und Geburtsdatum gehören der Person (`persons`), alles Versicherungsspezifische (KVNR, Beginn, BRE, Tarif) steht je Vertrag in `insured_persons` und `tariff_components`.
 - **Tarifbausteine** (`/family/persons/[id]/components/[componentId]`) — was ein Teil des Versicherungsschutzes kostet und erstattet. Der Beitrag ist ein Verlauf: „Neuer Beitrag" ergänzt einen Eintrag mit seinem Beginn, die früheren bleiben stehen, weil jedes Jahr mit dem Beitrag rechnet, der damals galt (§8.5). Fehlen einem Baustein, der Rechnungen bezahlt, die Leistungen, sagt das schon die Zeile bei der Person: Solange ist jede Erstattung unbekannt. Den einzigen Baustein einer Person kann man nicht löschen.
+- **Leistungen** (`…/benefits`) — die Leistungsbereiche des Bausteins, je Zeile mit Erstattungssatz und Einschränkungen in Worten. Was fehlt, steht als „Nicht versichert" darunter, weil die App dort mit 0 € rechnet; Bereiche eines anderen Bausteins derselben Person führen dorthin (§5.4). Jeder Bereich hat seine eigene Seite: Der Satz steht immer da, Wartezeit, begrenzte erste Jahre, Höchstbeträge und Beihilfe erst, wenn man sie einschaltet. Die „Probe" rechnet eine Rechnung von heute mit der Erstattungs-Engine (§8.4) durch, zum Vergleich mit dem Beispiel aus den Tarifbedingungen. Wer beim selben Versicherer die gleiche Art Baustein hat, kann die Leistungen übernehmen oder bekommen; ersetzt wird erst nach Rückfrage. Ein Baustein der Art „Sonstiges" lässt sich mit „Zahlt keine Rechnungen" abschließen (leere Liste statt `null`, §8.4). Formular, Kurztexte und Probe: `lib/utils/benefit-form.ts`.
 - **Rückerstattung** (`/family/persons/[id]/bre/[insuredId]`) — die BRE-Staffel in den Worten der Kasse, je Stufe als Monatsbeiträge oder als fester Betrag, und aus welchen Bausteinen sie sich berechnet (`lib/utils/refund-ladder.ts`). Sie gehört zur Versicherung als Ganzes, nicht zu einem Baustein.
 - **Vertrag** (`/family/contracts/[id]`) — Vertragsnummer, Versicherungsnehmer, Laufzeit und wer darin versichert ist, mit Link zur Person. „Neue Beiträge" nimmt das jährliche Schreiben der Kasse in einem Zug auf: ein Datum, alle Personen und Bausteine, unten die Summe und der Unterschied zu bisher. Gespeichert wird nur, was sich ändert. Vorgeschlagen ist der nächste 1. Januar, in der ersten Jahreshälfte der vergangene (`lib/utils/new-premiums.ts`).
 
@@ -506,7 +508,7 @@ nicht.
 | `CopyRow` | `lib/components/CopyRow.svelte` | Nummer für den Anruf bei der Kasse, mit Knopf zum Kopieren |
 | `SelbstbehaltRadar` | `lib/components/SelbstbehaltRadar.svelte` | Stand des laufenden Leistungsjahrs in der Auswertung |
 | `TariffComponentList` / `TariffComponentDialog` / `PremiumDialog` | `lib/components/{TariffComponentList,TariffComponentDialog,PremiumDialog}.svelte` | Bausteine einer Person mit dem heutigen Beitrag; Baustein hinzufügen oder ändern; Eintrag im Beitragsverlauf |
-| `IncludedBenefitsEditor` | `lib/components/IncludedBenefitsEditor.svelte` | Leistungen eines Bausteins: Erstattungsstaffel, Summengrenzen, Aufbaujahre, Wartezeit und Beihilfe-Satz je Leistungsbereich |
+| `BenefitAreaForm` / `UnitInput` | `lib/components/{BenefitAreaForm,UnitInput}.svelte` | Regeln eines Leistungsbereichs mit der „Probe"; Zahlenfeld mit der Einheit darin |
 | `TodayRow` | `lib/components/TodayRow.svelte` | Zeile der Startseite: welche Rechnung, warum sie dort steht, genau eine Aktion |
 | `InvoiceList` | `lib/components/InvoiceList.svelte` | Rechnungsliste in Abschnitten, eine Zeile = ein Link; den Filter besitzt, wer sie einbettet |
 | `InvoicePersonField` | `lib/components/InvoicePersonField.svelte` | Für wen die Rechnung ist: Auswahl mit der auf der Rechnung erkannten Person, oder die Nachfrage, wenn der Name nur in der Anschrift steht (Kapitel 6.1) |
@@ -2212,7 +2214,8 @@ Was die Person abgedeckt hat, stellt `coverOf` (`packages/shared`, `utils/tariff
 Bausteinen zusammen. Es liefert `null`, der Betrag bleibt also unbekannt, solange der
 Versicherungsbeginn fehlt oder ein Baustein, der Rechnungen bezahlt, noch keine Leistungen hat: Ein
 Bereich, der nirgends steht, wird mit 0 € erstattet, und so darf ein nur noch nicht eingetragener
-nicht aussehen. Pflege, Ausland und Tagegeld brauchen keine Leistungen (`paysInvoices`).
+nicht aussehen. Pflege, Ausland und Tagegeld brauchen keine Leistungen (`paysInvoices`), und eine
+leere Liste sagt ausdrücklich, dass der Baustein nichts erstattet.
 
 Die Positionen tragen ihre `benefitCategory` standardmäßig aus der Fee-Schedule-Tabelle
 (§8.3, `FeeEntry.benefitCategory`); fehlt dort eine (unbekannte Ziffer, Nicht-GOÄ/GOZ-Bereiche),
@@ -2651,9 +2654,9 @@ gekennzeichnet.
   Nicht automatisiert prüfbar und darum bewusst offen: Screenreader-Verhalten
   (Ansagereihenfolge, Live-Regionen) braucht einen manuellen NVDA-/VoiceOver-
   Durchgang; die Lade- und Fehlerzustände (`LoadingState`, `ErrorState`) sind
-  nur über ihre gemeinsamen Primitiven abgedeckt. Akzeptierte Abweichung: einige
-  Icon-Buttons in dichten Tabellen liegen unter der 44-px-Touch-Empfehlung — kein
-  WCAG-2.1-AA-Kriterium, und die Tabellen blieben sonst nicht dicht.
+  nur über ihre gemeinsamen Primitiven abgedeckt. Akzeptierte Abweichung: einzelne
+  kleine Buttons wie „Erneut versuchen" liegen unter der 44-px-Touch-Empfehlung —
+  kein WCAG-2.1-AA-Kriterium.
   Fortschrittsbalken (`Progress`, das Selbstbehalt-Thermometer) tragen ihre
   Aussage über Hintergrundfarben, die der Forced-Colors-Modus
   (Kontrastdesign unter Windows) durch `Canvas` ersetzt; Füllung, Marker und Legendenpunkte schalten

@@ -374,19 +374,15 @@ export async function mockBackend(page: Page, options: MockBackendOptions): Prom
   }
 }
 
-/**
- * On the benefits page of a Tarifbaustein: adds an area and unfolds its three repeaters
- * (Erstattungsstaffel, Summengrenzen, Aufbaujahre).
- */
-export async function addFullBenefitArea(page: Page): Promise<void> {
-  await page.getByRole('checkbox', { name: 'Enthaltene Leistungen konfigurieren' }).click();
-  await page.getByRole('button', { name: /Leistungsbereich hinzufügen/ }).click();
-  for (const box of ['Erstattungsstaffel', 'Summengrenzen', 'Aufbaujahre (Zahnstaffel)']) {
-    await page.getByRole('checkbox', { name: box }).click();
+/** On the page of a Leistungsbereich: shows the fields of every rule a tariff can have. */
+export async function unfoldBenefitArea(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Je nach Betrag' }).click();
+  for (const rule of [/^Wartezeit/, /^Erste Jahre begrenzt/, /^Höchstbetrag/, /^Nur in/]) {
+    await page.getByRole('switch', { name: rule }).click();
   }
-  await page.getByRole('button', { name: /Jahr hinzufügen/ }).click();
-  await page.getByRole('button', { name: /Grenze hinzufügen/ }).click();
-  await expect(page.getByRole('columnheader', { name: 'Bis (€)' })).toBeVisible();
+  await page.getByRole('button', { name: '+ Weitere Stufe' }).click();
+  await page.getByRole('button', { name: '+ Weiteres Jahr' }).click();
+  await page.getByRole('button', { name: '+ Weiterer Höchstbetrag' }).click();
 }
 
 /** Enough of a file for the picker; {@link stubScan} replaces what is read from it. */

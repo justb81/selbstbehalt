@@ -12,6 +12,7 @@
 <script lang="ts">
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import { BENEFIT_CATEGORY_LABELS, type BenefitCategory } from '@selbstbehalt/shared';
   import { breadcrumbEntity, type BreadcrumbEntity } from '#lib/stores/breadcrumb.js';
   import { navItems } from '#lib/nav-items.js';
   import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
@@ -89,7 +90,16 @@
       const below = parts[4];
       if (below === undefined) return [...crumbs, { label: component }];
       const href = `${prefix}/${parts.slice(0, 4).join('/')}`;
-      return [...crumbs, { label: component, href }, { label: actionLabels[below] ?? below }];
+      crumbs.push({ label: component, href });
+      const label = actionLabels[below] ?? below;
+      // …/benefits/[category]: one Leistungsbereich of its benefits.
+      const area = parts[5];
+      if (area === undefined) return [...crumbs, { label }];
+      return [
+        ...crumbs,
+        { label, href: `${href}/${below}` },
+        { label: BENEFIT_CATEGORY_LABELS[area as BenefitCategory] ?? 'Leistungsbereich' },
+      ];
     }
     return [...crumbs, { label: actionLabels[action] ?? action }];
   }
