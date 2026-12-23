@@ -181,8 +181,11 @@
   // ---------------------------------------------------------------------------
 
   function addPages(loaded: ScanPage[], source: PageSource): void {
+    // Asks for the pages, not for `target`: after a camera that did not start, or was closed
+    // without a photo, the next file is still the first one.
+    const startsInvoice = pages.length === 0;
     pages = placePages(pages, loaded, { target, source, assess: steps.assessQuality });
-    if (target === 'new') complete = source === 'file';
+    if (startsInvoice) complete = source === 'file';
     target = 'append';
   }
 

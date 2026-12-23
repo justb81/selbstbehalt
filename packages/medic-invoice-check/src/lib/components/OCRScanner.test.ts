@@ -411,6 +411,27 @@ describe('OCRScanner camera (issues #280/#380)', () => {
     expect(button('PDF oder Bild wählen')).toBeInTheDocument();
   });
 
+  it('reads a file at once after the camera did not start', async () => {
+    const onScanned = vi.fn<(r: ScanResult) => void>();
+    const requestCameraStream = vi.fn(async () => {
+      throw new Error('Keine Kamera gefunden.');
+    });
+    const deps = {
+      ...stubCameraDeps(),
+      ...stubDeps(),
+      requestCameraStream,
+      cameraPlan: () => 'at-once' as const,
+    };
+    renderScanner({ onScanned, deps, openCamera: true });
+    await screen.findByText('Keine Kamera gefunden.');
+
+    // Straight on the field, as assistive technology does it, not through its button.
+    await uploadFile();
+
+    await waitFor(() => expect(onScanned).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('button', { name: 'Fertig' })).not.toBeInTheDocument();
+  });
+
   it('keeps the earlier pages when a photo fails', async () => {
     const deps = stubCameraDeps();
     renderScanner({ deps });
