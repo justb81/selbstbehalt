@@ -101,11 +101,11 @@ describe('Breadcrumbs', () => {
     expect(screen.getByText('Einreichen')).toBeInTheDocument();
   });
 
-  it('shows breadcrumbs for /family/contracts/new', () => {
-    nav.pathname = '/family/contracts/new';
+  it('leads from „Person aufnehmen" back to the family', () => {
+    nav.pathname = '/family/new';
     render(Breadcrumbs);
-    expect(screen.getByRole('link', { name: 'Familie' })).toBeInTheDocument();
-    expect(screen.getByText('Neuer Vertrag')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Familie' })).toHaveAttribute('href', '/family');
+    expect(screen.getByText('Person aufnehmen')).toBeInTheDocument();
   });
 
   it.each([

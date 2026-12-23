@@ -5,7 +5,6 @@
   and what that costs together. What insures a person is on the page of that person.
 -->
 <script lang="ts">
-  import { tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -28,7 +27,6 @@
   import CopyRow from '#lib/components/CopyRow.svelte';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';
-  import InsuredPersonForm from '#lib/components/InsuredPersonForm.svelte';
   import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
   import { getFamily } from '#lib/stores/family.svelte.js';
@@ -61,18 +59,10 @@
   });
 
   let editing = $state(false);
-  let adding = $state(false);
-  let addButton = $state<HTMLElement | null>(null);
 
   async function saved(message: string) {
     await family.load();
     toast.success(message);
-  }
-
-  async function closeForm() {
-    adding = false;
-    await tick();
-    addButton?.focus();
   }
 
   let confirmOpen = $state(false);
@@ -205,26 +195,13 @@
         </Button>
       {/if}
 
-      {#if adding}
-        <InsuredPersonForm
-          {contract}
-          persons={family.persons ?? []}
-          onsaved={async () => {
-            await closeForm();
-            await saved('Person aufgenommen.');
-          }}
-          oncancel={closeForm}
-        />
-      {:else}
-        <Button
-          bind:ref={addButton}
-          variant="ghost"
-          class="-ml-3 h-11 px-3 text-primary"
-          onclick={() => (adding = true)}
-        >
-          + Person aufnehmen
-        </Button>
-      {/if}
+      <Button
+        variant="ghost"
+        class="-ml-3 h-11 px-3 text-primary"
+        href={`${resolve('/family/new')}?contract=${contractId}`}
+      >
+        + Person aufnehmen
+      </Button>
     </section>
   {/if}
 </div>

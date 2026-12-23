@@ -115,7 +115,7 @@
   {:else if insuredOptions.length === 0}
     <EmptyState message="Noch keine versicherten Personen vorhanden.">
       {#snippet action()}
-        <Button href={resolve('/family/contracts/new')}>Vertrag anlegen</Button>
+        <Button href={resolve('/family/new')}>Erste Person aufnehmen</Button>
       {/snippet}
     </EmptyState>
   {:else}

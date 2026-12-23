@@ -6,6 +6,7 @@ import { breLadder, component, fullCover, position } from '@selbstbehalt/shared/
 import { expect, test, type Page } from '@playwright/test';
 
 import {
+  abortApi,
   CARE_COMPONENT,
   CONTRACT,
   CONTRACT_ID,
@@ -237,30 +238,178 @@ test('takes a person out of a contract, or out of the family', async ({ page }) 
   ]);
 });
 
-test('takes a person into a contract', async ({ page }) => {
-  const { lists, writes } = await setup(page, 'contracts/*/insured');
+/** Answers whatever „Person aufnehmen" creates and adds it to the lists. */
+async function answerCreates(page: Page, { lists, writes }: Awaited<ReturnType<typeof setup>>) {
+  await page.route(/\/api\/(?:persons|contracts|contracts\/[^/]+\/insured)$/, (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.fallback();
+    const { pathname } = new URL(request.url());
+    const body = request.postDataJSON();
+    writes.push({ method: 'POST', path: pathname, body });
+    const newId = `70000000-0000-4000-8000-00000000000${writes.length}`;
+    if (pathname.endsWith('/persons')) {
+      const created = { ...PERSON, ...body, id: newId };
+      lists.persons.push(created);
+      return route.fulfill({ status: 201, json: created });
+    }
+    if (pathname.endsWith('/contracts')) {
+      const created = { ...CONTRACT, ...body, id: newId };
+      lists.contracts.push(created);
+      return route.fulfill({ status: 201, json: created });
+    }
+    const created = insured({
+      ...body,
+      id: newId,
+      contract_id: pathname.split('/').at(-2),
+      person_name: lists.persons.find(({ id }) => id === body.person_id)!.name,
+      components: body.components.map((entered: object, i: number) =>
+        component({
+          ...entered,
+          id: `80000000-0000-4000-8000-00000000000${i}`,
+          insured_person_id: newId,
+          created_at: NOW,
+        }),
+      ),
+    });
+    lists.insured.push(created);
+    return route.fulfill({ status: 201, json: created });
+  });
+}
+
+const step = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
+const next = (page: Page) => page.getByRole('button', { name: 'Weiter' }).click();
+
+test('takes someone new in, insured like a sibling', async ({ page }) => {
+  const context = await setup(page);
+  await answerCreates(page, context);
+  await page.goto('/family');
+  await page.getByRole('link', { name: '+ Person aufnehmen' }).click();
+
+  await expect(step(page, 'Wer ist neu dabei?')).toBeVisible();
+  await page.getByLabel('Name').fill('Lea Mustermann');
+  await page.getByLabel('Geburtsdatum').fill('2026-11-02');
+  await next(page);
+
+  await expect(step(page, 'Wo ist Lea versichert?')).toBeFocused();
+  await page.getByRole('button', { name: `${CONTRACT.insurer_name} Wie Max und Mia` }).click();
+  await next(page);
+
+  // Mia is closest in age. What was entered is still there on the way back.
+  await expect(step(page, 'Welche Bausteine hat Lea?')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mia', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.goBack();
+  await expect(step(page, 'Wo ist Lea versichert?')).toBeVisible();
+  await page.getByRole('button', { name: 'Zurück' }).click();
+  await expect(page.getByLabel('Name')).toHaveValue('Lea Mustermann');
+  await next(page);
+  await next(page);
+
+  await expect(page.getByLabel('Versichert seit')).toHaveValue('2026-11-02');
+  await page.getByLabel('Kranken: Beitrag im Monat in Euro').fill('155.5');
+  await page.getByRole('button', { name: 'Lea aufnehmen' }).click();
+
+  await expect(page).toHaveURL(/\/family\/persons\/7/);
+  await expect(step(page, 'Lea Mustermann')).toBeVisible();
+  await expect(page.getByText('Lea aufgenommen.')).toBeVisible();
+  expect(context.writes).toMatchObject([
+    { path: '/api/persons', body: { name: 'Lea Mustermann', birth_date: '2026-11-02' } },
+    {
+      path: `/api/contracts/${CONTRACT_ID}/insured`,
+      body: {
+        start_date: '2026-11-02',
+        components: [
+          {
+            kind: 'kranken',
+            self_retention: 300,
+            premiums: [{ valid_from: '2026-11-02', monthly_premium: 155.5 }],
+          },
+        ],
+      },
+    },
+  ]);
+
+  // The finished steps are gone from the history.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/family$/);
+});
+
+test('enters a new contract for someone who is not insured yet', async ({ page }) => {
+  const context = await setup(page);
+  await answerCreates(page, context);
+  await page.goto(personPath(BEN.id));
+  await page.getByRole('link', { name: 'Versicherung eintragen' }).click();
+
+  await expect(step(page, 'Wo ist Ben versichert?')).toBeVisible();
+  await expect(page.getByText('Schritt 1 von 2')).toBeVisible();
+  await page.getByRole('button', { name: /^Neuer Vertrag/ }).click();
+  await page.getByLabel('Versicherer').fill('Neue Kasse');
+  // A child does not hold a contract, someone who already has one probably does.
+  await expect(page.getByRole('button', { name: 'Max', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await next(page);
+
+  await page.getByLabel('Kranken: Beitrag im Monat in Euro').fill('180');
+  await page.getByRole('checkbox', { name: 'Pflege' }).uncheck();
+  await page.getByRole('button', { name: 'Ben aufnehmen' }).click();
+  await expect(page.getByText('Bitte den Beginn der Versicherung eingeben.')).toBeVisible();
+  await page.getByLabel('Versichert seit').fill('2026-02-01');
+  await page.getByRole('button', { name: 'Ben aufnehmen' }).click();
+
+  await expect(page).toHaveURL(new RegExp(`/family/persons/${BEN.id}$`));
+  await expect(page.getByRole('heading', { name: 'Neue Kasse' })).toBeVisible();
+  expect(context.writes).toMatchObject([
+    {
+      path: '/api/contracts',
+      body: { policyholder_id: PERSON_ID, insurer_name: 'Neue Kasse', start_date: '2026-02-01' },
+    },
+    { body: { person_id: BEN.id, components: [{ kind: 'kranken' }] } },
+  ]);
+});
+
+test('takes someone of the family into a contract', async ({ page }) => {
+  const context = await setup(page);
+  await answerCreates(page, context);
   await page.goto(`/family/contracts/${CONTRACT_ID}`);
   await expect(page.getByText(/^Im Monat\s+677,40\s€$/)).toBeVisible();
-  await page.getByRole('button', { name: '+ Person aufnehmen' }).click();
-  await page.getByRole('combobox', { name: /^Person/ }).click();
-  await page.getByRole('option', { name: /^Ben/ }).click();
-  await page.getByLabel('Versichert seit').fill('2026-02-01');
-  await page.getByLabel(/^Beitrag im Monat/).fill('150');
-  const added = insured({ id: id(9), person_id: BEN.id, person_name: BEN.name });
-  await page.route('**/api/contracts/*/insured', (route) => {
-    writes.push({ method: 'POST', path: '', body: route.request().postDataJSON() });
-    lists.insured.push(added);
-    return route.fulfill({ json: added });
-  });
-  await page.getByRole('button', { name: 'Aufnehmen', exact: true }).click();
+  await page.getByRole('link', { name: '+ Person aufnehmen' }).click();
+
+  await expect(step(page, 'Wer ist versichert?')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Mia/ })).toBeHidden();
+  await page.getByRole('button', { name: /^Ben Mustermann/ }).click();
+  await next(page);
+  await page.getByRole('button', { name: 'Ben aufnehmen' }).click();
+
+  await expect(step(page, 'Ben Mustermann')).toBeVisible();
+  await expect(page.getByRole('heading', { name: CONTRACT.insurer_name })).toBeVisible();
+  await page.goBack();
   await expect(page.getByRole('link', { name: /^Ben Mustermann/ })).toBeVisible();
-  expect(writes[0]!.body).toMatchObject({
-    person_id: BEN.id,
-    start_date: '2026-02-01',
-    components: [
-      { kind: 'kranken', premiums: [{ valid_from: '2026-02-01', monthly_premium: 150 }] },
-    ],
-  });
+});
+
+test('starts again after a reload, and keeps the answers when the server is gone', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.goto('/family/new');
+  await page.getByLabel('Name').fill('Lea Mustermann');
+  await next(page);
+  await expect(step(page, 'Wo ist Lea versichert?')).toBeVisible();
+  await page.reload();
+  await expect(step(page, 'Wer ist neu dabei?')).toBeVisible();
+
+  await page.getByLabel('Name').fill('Lea Mustermann');
+  await next(page);
+  await page.getByRole('button', { name: `${CONTRACT.insurer_name} Wie Max und Mia` }).click();
+  await next(page);
+  await abortApi(page);
+  await page.getByRole('button', { name: 'Lea aufnehmen' }).click();
+  await expect(page.getByRole('alert').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lea aufnehmen' })).toBeEnabled();
+  await expect(page).toHaveURL(/\/family\/new$/);
 });
 
 test('changes and deletes a contract', async ({ page }) => {

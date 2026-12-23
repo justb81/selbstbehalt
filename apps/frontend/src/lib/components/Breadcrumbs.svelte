@@ -25,9 +25,8 @@
   // Route segment metadata for building human-readable breadcrumb trails. Only
   // sections with sub-routes need an entry; single-segment sections (stats,
   // settings) never render a trail so they are intentionally omitted.
-  // `newLabel` is only set for sections that have a `/new` route (issue #461), `parent`
-  // only for those whose list is part of another section.
-  type SectionMeta = { entityFallback: string; newLabel?: string; parent?: Crumb };
+  // `parent` is only set for those whose list is part of another section.
+  type SectionMeta = { entityFallback: string; parent?: Crumb };
 
   /** „Nach Praxis" lists the practices and the billing services. */
   const byPractice: Crumb = { label: 'Rechnungen', href: '/invoices?group=provider' };
@@ -36,11 +35,17 @@
   const family: Crumb = { label: 'Familie', href: '/family' };
 
   const sectionMeta: Record<string, SectionMeta> = {
-    invoices: { entityFallback: 'Rechnung', newLabel: 'Neue Rechnung' },
-    contracts: { entityFallback: 'Vertrag', newLabel: 'Neuer Vertrag', parent: family },
-    persons: { entityFallback: 'Person', newLabel: 'Neue Person', parent: family },
+    invoices: { entityFallback: 'Rechnung' },
+    contracts: { entityFallback: 'Vertrag', parent: family },
+    persons: { entityFallback: 'Person', parent: family },
     providers: { entityFallback: 'Praxis', parent: byPractice },
     'billing-services': { entityFallback: 'Abrechnungsstelle', parent: byPractice },
+  };
+
+  /** The forms that belong to nothing yet, by their address. */
+  const newForms: Record<string, Crumb[]> = {
+    '/invoices/new': [{ label: 'Rechnungen', href: '/invoices' }, { label: 'Neue Rechnung' }],
+    '/family/new': [family, { label: 'Person aufnehmen' }],
   };
 
   const actionLabels: Record<string, string> = {
@@ -53,6 +58,9 @@
   };
 
   function buildCrumbs(pathname: string, entity: BreadcrumbEntity | null): Crumb[] {
+    const form = newForms[pathname];
+    if (form) return form;
+
     const parts = pathname.split('/').filter(Boolean);
     // /family/persons/[id] reads like /invoices/[id], one level further down.
     const prefix = parts[0] === 'family' ? `/${parts.shift()}` : '';
@@ -67,15 +75,6 @@
     if (!meta || !list) return [];
 
     const crumbs: Crumb[] = [{ label: list.label, href: list.href }];
-
-    if (id === 'new') {
-      // Without a `newLabel` the section has no `/new` route: fall through and
-      // let the id crumb render, rather than inventing an action label.
-      if (meta.newLabel !== undefined) {
-        crumbs.push({ label: meta.newLabel });
-        return crumbs;
-      }
-    }
 
     // The real object name once the detail page has loaded it (keyed by the
     // [id] segment so a previous page's label can't leak in); generic until then.

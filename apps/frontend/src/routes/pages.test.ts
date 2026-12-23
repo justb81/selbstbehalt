@@ -40,21 +40,17 @@ import Today from './+page.svelte';
 import ErrorPage from './+error.svelte';
 import Layout from './+layout.svelte';
 import FamilyBrowser from './family/+layout.svelte';
-import NewContract from './family/contracts/new/+page@.svelte';
 import RefundInvoice from './invoices/[id]/refund/+page@.svelte';
 import SubmitInvoice from './invoices/[id]/submit/+page@.svelte';
 import NewInvoice from './invoices/new/+page@.svelte';
 import InvoiceBrowser from './invoices/+layout.svelte';
 import InvoiceDetail from './invoices/[id]/+page.svelte';
-import NewPerson from './family/persons/new/+page@.svelte';
 import Settings from './settings/+page.svelte';
 import Stats from './stats/+page.svelte';
 
 const pages: Array<{ name: string; Component: Component<Record<string, never>>; heading: string }> =
   [
     { name: 'Heute', Component: Today, heading: 'Heute zu tun' },
-    { name: 'Neue Person', Component: NewPerson, heading: 'Neue Person' },
-    { name: 'Neuer Vertrag', Component: NewContract, heading: 'Neuer Vertrag' },
     { name: 'Rechnung erfassen', Component: NewInvoice, heading: 'Rechnung erfassen' },
     { name: 'Rechnung', Component: InvoiceDetail, heading: 'Rechnung' },
     { name: 'Einreichen', Component: SubmitInvoice, heading: 'Einreichen' },
@@ -111,10 +107,15 @@ describe('family layout', () => {
     expect(screen.getByRole('region', { name: 'Familie' })).toHaveClass('hidden', 'lg:block');
   });
 
-  it('leaves the page to a form', () => {
-    state.routeId = '/family/contracts/[id]/premiums';
+  it.each([
+    ['/family/contracts/[id]/premiums', 'Vertrag'],
+    ['/family/new', 'Person aufnehmen'],
+  ])('leaves the page to the form %s, which waits for the data', (routeId, name) => {
+    state.params = {};
+    state.routeId = routeId;
     render(FamilyBrowser, { props: { children } });
     expect(screen.queryByRole('region', { name: 'Familie' })).not.toBeInTheDocument();
+    expect(heading()).toHaveTextContent(name);
   });
 });
 
@@ -149,16 +150,6 @@ describe('error page', () => {
 // kein rohes <select>/<textarea>/<input type="checkbox"> und kein handgebautes
 // Modal mehr. Switch/Checkbox von bits-ui tragen die passende ARIA-Rolle.
 describe('form primitives (issue #462)', () => {
-  it('renders the new contract without native select/textarea', () => {
-    const { container } = render(NewContract);
-    expect(container.querySelector('select')).toBeNull();
-    expect(container.querySelector('input[type="checkbox"]')).toBeNull();
-    // Notizen laufen über die shadcn-Textarea, nicht über ein rohes <textarea>.
-    expect(container.querySelector('textarea')).toHaveAttribute('data-slot', 'textarea');
-    // Vertragsart als shadcn-Select: Trigger-Button zeigt den gewählten Wert.
-    expect(screen.getByText('Vollversicherung')).toBeInTheDocument();
-  });
-
   it('renders the Fälligkeits-Hinweise as a labelled Switch', () => {
     const { container } = render(Settings);
     expect(container.querySelector('select')).toBeNull();

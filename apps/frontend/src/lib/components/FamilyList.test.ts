@@ -102,7 +102,7 @@ describe('FamilyList', () => {
     await show();
     expect(screen.getByRole('link', { name: 'Erste Person aufnehmen' })).toHaveAttribute(
       'href',
-      '/family/persons/new',
+      '/family/new',
     );
   });
 

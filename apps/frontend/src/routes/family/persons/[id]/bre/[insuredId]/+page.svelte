@@ -27,6 +27,7 @@
   import { Label } from '@selbstbehalt/ui/label';
   import { cn } from '@selbstbehalt/ui/utils';
   import { api } from '#lib/api/index.js';
+  import Chip from '#lib/components/Chip.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';
   import { Switch } from '#lib/components/ui/switch/index.js';
   import { OfflineQueuedError } from '#lib/offline/index.js';
@@ -143,22 +144,12 @@
     }
     await goto(personHref);
   }
-
-  const chipClass = (active: boolean) =>
-    cn('h-11 px-4', active && 'border-primary bg-primary/10 font-semibold');
 </script>
 
 <svelte:head><title>Rückerstattung · selbstbehalt</title></svelte:head>
 
-{#snippet unitButton(value: RefundUnit, label: string)}
-  <Button
-    variant="outline"
-    class={chipClass(unit === value)}
-    aria-pressed={unit === value}
-    onclick={() => (unit = value)}
-  >
-    {label}
-  </Button>
+{#snippet unitChip(value: RefundUnit, label: string)}
+  <Chip active={unit === value} onclick={() => (unit = value)}>{label}</Chip>
 {/snippet}
 
 <div class="space-y-6">
@@ -194,8 +185,8 @@
         <fieldset class="space-y-2">
           <legend class="text-sm font-medium">Angabe in</legend>
           <div class="flex flex-wrap gap-2">
-            {@render unitButton('premiums', 'Monatsbeiträgen')}
-            {@render unitButton('euro', 'Euro')}
+            {@render unitChip('premiums', 'Monatsbeiträgen')}
+            {@render unitChip('euro', 'Euro')}
           </div>
         </fieldset>
 
@@ -285,15 +276,9 @@
             <legend class="text-sm font-medium">Diese Bausteine zählen</legend>
             <div class="flex flex-wrap gap-2">
               {#each insured.components as { id, kind } (id)}
-                {@const active = relevant.includes(id)}
-                <Button
-                  variant="outline"
-                  class={chipClass(active)}
-                  aria-pressed={active}
-                  onclick={() => toggleComponent(id)}
-                >
+                <Chip active={relevant.includes(id)} onclick={() => toggleComponent(id)}>
                   {TARIFF_COMPONENT_SHORT_LABELS[kind]}
-                </Button>
+                </Chip>
               {/each}
             </div>
             <p class="text-sm text-muted-foreground">

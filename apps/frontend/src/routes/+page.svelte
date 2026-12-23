@@ -261,19 +261,11 @@
       onRetry={load}
     />
   {:else if insuredPersons?.length === 0 && invoices.length === 0}
-    {#if contracts?.length === 0}
-      <EmptyState message="Noch keine Verträge angelegt.">
-        {#snippet action()}
-          <Button href={resolve('/family/contracts/new')}>Ersten Vertrag anlegen</Button>
-        {/snippet}
-      </EmptyState>
-    {:else}
-      <EmptyState message="Noch niemand mit einer Versicherung angelegt.">
-        {#snippet action()}
-          <Button href={resolve('/family')}>Zur Familie</Button>
-        {/snippet}
-      </EmptyState>
-    {/if}
+    <EmptyState message="Noch niemand mit einer Versicherung aufgenommen.">
+      {#snippet action()}
+        <Button class="h-11 px-4" href={resolve('/family/new')}>Erste Person aufnehmen</Button>
+      {/snippet}
+    </EmptyState>
   {:else}
     {#if insuredPersons === null}
       <ErrorState

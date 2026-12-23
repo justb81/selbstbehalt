@@ -8,8 +8,8 @@
 <script lang="ts">
   import type { Provider } from '@selbstbehalt/shared';
   import { Button } from '@selbstbehalt/ui/button';
-  import { cn } from '@selbstbehalt/ui/utils';
   import { completeProvider, noteOnProvider } from '#lib/utils/provider-recognition.js';
+  import Chip from './Chip.svelte';
 
   let {
     providers,
@@ -62,18 +62,14 @@
 </script>
 
 {#snippet choice(value: boolean, label: string)}
-  <Button
-    variant="outline"
-    class={cn(
-      'h-auto min-h-11 flex-1 whitespace-normal',
-      renames === value && 'border-primary bg-primary/10 font-semibold',
-    )}
-    aria-pressed={renames === value}
+  <Chip
+    active={renames === value}
+    class="flex-1 px-2.5"
     {disabled}
     onclick={() => (rename = value)}
   >
     {label}
-  </Button>
+  </Chip>
 {/snippet}
 
 <div class="space-y-2 text-sm">

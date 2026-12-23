@@ -214,6 +214,21 @@ for (const viewport of VIEWPORTS) {
         await expect(page.getByRole('heading', { name: ready })).toBeVisible();
         await expectNoHorizontalOverflow(page);
       }
+
+      // Taking someone in: the same long names on every step.
+      await page.goto('/family/new?contract=new');
+      await page.getByRole('button', { name: /^Jemand Neues/ }).click();
+      await page.getByLabel('Name').fill(`${name}-Zweitname`);
+      await expectNoHorizontalOverflow(page);
+      await page.goto('/family/new');
+      await page.getByLabel('Name').fill(`${name}-Zweitname`);
+      await page.getByRole('button', { name: 'Weiter' }).click();
+      await page.getByRole('button', { name: /^Neuer Vertrag/ }).click();
+      await expectNoHorizontalOverflow(page);
+      await page.getByRole('button', { name: / Wie / }).click();
+      await page.getByRole('button', { name: 'Weiter' }).click();
+      await page.getByRole('button', { name: '+ Krankenhaus' }).click();
+      await expectNoHorizontalOverflow(page);
     });
 
     test('the header leads to the settings', async ({ page }) => {
