@@ -57,6 +57,7 @@ Keep both algorithms well-tested.
 - **`0` ≠ unknown** (§5.5, §8.6): `eligible_amount = 0` is „nothing reimbursable“, `null` is unknown; a value that failed to load renders `—`, never `0`. Independent reads use `allSettled` + `partial-load.ts`, not `.catch(() => [])`; „server unreachable“ is not offline.
 - **`goae_category` ≠ `benefit_category`** (§8.4): fee schedule vs. tariff area; only the latter sets the reimbursement %.
 - **Practices (§5.5):** `invoices.provider_name` always equals the name of its practice. Write it only through `apps/backend/src/lib/providers.ts`; link by equal name or learned spelling, and make anything merely similar a question to the user, never an automatic match.
+- **Billing services (§5.5, ADR-0024):** `invoices.payee_name` of a linked invoice always equals the name of its billing service. Write it only through `apps/backend/src/lib/billing-services.ts`; who is the practice itself decides `isPracticeItself`.
 - **Zahlungsziel ≠ Zahlungsdatum** (§5.5): use `resolvePaymentDueDate`; a future `paid_on` is a Terminüberweisung, never overdue.
 - **Transfer data (§5.5, ADR-0023):** `iban`, `payee_name`, `payment_reference` are a copy per invoice; `null` payee = the practice, `null` reference = the invoice number, so read them through `transferOf`. Only **paid** invoices vouch for an IBAN (`checkAccount`).
 - **Naming (§5.4):** insured persons only via `insuredPersonLabel(...)`, never `tariff_name ?? kvnr`.

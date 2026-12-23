@@ -41,7 +41,7 @@
     type TransferData,
   } from '#lib/utils/transfer.js';
   import { recogniseTransfer } from '#lib/utils/transfer-recognition.js';
-  import TransferCode from './TransferCode.svelte';
+  import TransferCode, { type PayeeContact } from './TransferCode.svelte';
   import TransferFields from './TransferFields.svelte';
 
   let {
@@ -83,7 +83,7 @@
   // ---- Has the money gone there before? ----
   /** `undefined` while loading, `null` = could not be loaded. */
   let invoices = $state.raw<Invoice[] | null | undefined>(undefined);
-  let phone = $state<string | null>(null);
+  let contact = $state.raw<PayeeContact | null>(null);
   const check = $derived(invoices ? checkAccount(current, invoices) : invoices);
 
   async function load<T>(read: () => Promise<T>): Promise<T | null> {
@@ -95,10 +95,22 @@
   }
   onMount(async () => {
     invoices = await load(() => api.invoices.list());
-    const { provider_id } = current;
-    if (check?.kind === 'changed' && provider_id) {
-      phone = (await load(() => api.providers.get(provider_id)))?.phone ?? null;
-    }
+  });
+
+  /** Whom to ask about a new account: who collects the money, else the practice. */
+  async function findContact({ billing_service_id, provider_id }: Invoice) {
+    const service =
+      billing_service_id && (await load(() => api.billingServices.get(billing_service_id)));
+    if (service && service.phone) return { who: 'Abrechnungsstelle', phone: service.phone };
+    const practice = provider_id && (await load(() => api.providers.get(provider_id)));
+    return practice && practice.phone ? { who: 'Praxis', phone: practice.phone } : null;
+  }
+  $effect(() => {
+    if (check?.kind !== 'changed') return;
+    const asked = current;
+    void findContact(asked).then((found) => {
+      if (asked === current) contact = found;
+    });
   });
 
   // ---- Transfer data ----
@@ -154,7 +166,7 @@
         return;
       }
       // Stored for later, and enough to pay with right now.
-      current = { ...current, ...changes };
+      current = { ...current, ...changes, billing_service_id: null };
       onQueued(e.message);
     } finally {
       saving = false;
@@ -212,7 +224,7 @@
       <TransferCode
         {transfer}
         {check}
-        {phone}
+        {contact}
         onEdit={editTransfer}
         onDone={() => void show('date')}
       />

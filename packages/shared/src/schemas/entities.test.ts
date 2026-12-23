@@ -17,6 +17,7 @@ import {
 } from './insured-person.js';
 import { invoiceCreateSchema, invoiceSchema } from './invoice.js';
 import { invoicePositionInputSchema, invoicePositionSchema } from './invoice-position.js';
+import { billingServiceUpdateSchema } from './billing-service.js';
 import { providerCreateSchema, providerUpdateSchema } from './provider.js';
 
 const UUID = '3f9a8c2e-1d4b-4c6a-9e2f-7b1c0d5e6a7f';
@@ -215,6 +216,7 @@ describe('invoiceCreateSchema', () => {
         id: UUID,
         created_at: '2026-06-01T10:00:00Z',
         provider_id: UUID,
+        billing_service_id: null,
         self_paid_amount: 0,
         status: 'neu',
       }).success,
@@ -225,6 +227,7 @@ describe('invoiceCreateSchema', () => {
         id: UUID,
         created_at: '2026-06-01T10:00:00Z',
         provider_id: UUID,
+        billing_service_id: null,
         self_paid_amount: 0,
         status: {
           review: 'neu',
@@ -376,5 +379,25 @@ describe('invoicePositionSchema (persisted read)', () => {
       charged_amount: 10,
     });
     expect(result.success).toBe(true);
+  });
+});
+
+describe('billingServiceUpdateSchema', () => {
+  const accepts = (value: unknown) => billingServiceUpdateSchema.safeParse(value).success;
+
+  it('takes nothing but a web address for the portal, because it becomes a link', () => {
+    expect(accepts({ portal_url: 'https://portal.example.org/login' })).toBe(true);
+    expect(accepts({ portal_url: null })).toBe(true);
+    expect(accepts({ portal_url: 'https://müller-abrechnung.example' })).toBe(true);
+    expect(accepts({ portal_url: 'portal.example.org' })).toBe(false);
+    expect(accepts({ portal_url: 'https://portal' })).toBe(false);
+    expect(accepts({ portal_url: 'https://kein%20portal' })).toBe(false);
+    expect(accepts({ portal_url: 'javascript:alert(1)' })).toBe(false);
+  });
+
+  it('keeps the name within what a GiroCode has room for', () => {
+    expect(accepts({ name: 'x'.repeat(70) })).toBe(true);
+    expect(accepts({ name: 'x'.repeat(71) })).toBe(false);
+    expect(accepts({ name: ' ' })).toBe(false);
   });
 });

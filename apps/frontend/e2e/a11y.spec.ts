@@ -11,6 +11,8 @@ import { invoiceStatus } from '@selbstbehalt/shared/testing';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
+  BILLING_SERVICE,
+  BILLING_SERVICE_ID,
   CONTRACT,
   CONTRACT_ID,
   INSURED,
@@ -153,7 +155,10 @@ const ROUTES: RouteState[] = [
   {
     path: '/invoices?group=provider',
     populated: true,
-    ready: (page) => [page.getByRole('link', { name: PROVIDER.name })],
+    ready: (page) => [
+      page.getByRole('link', { name: PROVIDER.name }),
+      page.getByRole('region', { name: 'Abrechnungsstellen' }),
+    ],
   },
   {
     path: `/providers/${PROVIDER_ID}`,
@@ -161,6 +166,14 @@ const ROUTES: RouteState[] = [
     ready: (page) => [
       page.getByRole('heading', { level: 1, name: PROVIDER.name }),
       page.getByRole('region', { name: 'Zu tun' }),
+    ],
+  },
+  {
+    path: `/billing-services/${BILLING_SERVICE_ID}`,
+    populated: true,
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: BILLING_SERVICE.name }),
+      page.getByRole('region', { name: 'Rechnet ab für' }),
     ],
   },
   // The choice how to capture; the form behind it is in the core flows below.
@@ -509,6 +522,30 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
 
     await dialog.getByLabel('Name').fill(other.name);
+    await expect(dialog.getByRole('button', { name: 'Zusammenlegen' })).toBeVisible();
+    await expectNoViolations(page);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(pencil).toBeFocused();
+  });
+
+  test('billing service — changing it and merging it with another one', async ({ page }) => {
+    const other = {
+      ...BILLING_SERVICE,
+      id: '30000000-0000-4000-8000-000000000001',
+      name: 'Verrechnungsstelle Nord',
+    };
+    await mockBackend(page, { populated: true, billingServices: [BILLING_SERVICE, other] });
+    await page.goto(`/billing-services/${BILLING_SERVICE_ID}`);
+    const pencil = page.getByRole('button', { name: 'Abrechnungsstelle ändern' });
+    await pencil.click();
+    const dialog = page.getByRole('dialog', { name: 'Abrechnungsstelle ändern' });
+    await expectFocusWithin(dialog);
+    await expect(dialog.getByRole('button', { name: other.name })).toBeVisible();
+    await expectNoViolations(page);
+
+    await dialog.getByRole('button', { name: other.name }).click();
     await expect(dialog.getByRole('button', { name: 'Zusammenlegen' })).toBeVisible();
     await expectNoViolations(page);
 

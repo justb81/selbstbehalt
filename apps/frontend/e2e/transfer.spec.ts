@@ -93,9 +93,9 @@ test('asks about a new account before it shows the code', async ({ page }) => {
   await page.getByRole('button', { name: 'Überweisen' }).click();
   const dialog = page.getByRole('dialog', { name: 'Überweisen' });
   await expect(dialog.getByText('Die IBAN ist neu')).toBeVisible();
-  await expect(dialog.getByRole('link', { name: /^Praxis anrufen/ })).toHaveAttribute(
+  await expect(dialog.getByRole('link', { name: /^Abrechnungsstelle anrufen/ })).toHaveAttribute(
     'href',
-    'tel:03023125410',
+    'tel:03023125700',
   );
   await expect(dialog.getByRole('img', { name: 'GiroCode' })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Stimmt so' }).click();

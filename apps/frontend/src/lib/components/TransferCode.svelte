@@ -8,6 +8,14 @@
   A new account at a known practice is asked about before the code shows up: forged invoices
   change exactly this line.
 -->
+<script lang="ts" module>
+  /** Whose number it is, and the number as it was entered. */
+  export interface PayeeContact {
+    who: string;
+    phone: string;
+  }
+</script>
+
 <script lang="ts">
   import CheckIcon from '@lucide/svelte/icons/check';
   import CopyIcon from '@lucide/svelte/icons/copy';
@@ -30,15 +38,15 @@
   let {
     transfer,
     check,
-    phone = null,
+    contact = null,
     onEdit,
     onDone,
   }: {
     transfer: Transfer;
     /** `undefined` while it is being checked, `null` when it cannot be. */
     check: AccountCheck | null | undefined;
-    /** Of the practice, to ask about a new account. */
-    phone?: string | null;
+    /** Whom to ask about a new account. */
+    contact?: PayeeContact | null;
     onEdit: () => void;
     onDone: () => void;
   } = $props();
@@ -157,12 +165,12 @@
           >
             Stimmt so
           </Button>
-          {#if phone}
+          {#if contact}
             <Button
-              href={phoneHref(phone)}
+              href={phoneHref(contact.phone)}
               variant="outline"
               class="h-11 flex-1 no-underline!"
-              aria-label={`Praxis anrufen, ${phone}`}
+              aria-label={`${contact.who} anrufen, ${contact.phone}`}
             >
               <PhoneIcon aria-hidden="true" />
               Anrufen

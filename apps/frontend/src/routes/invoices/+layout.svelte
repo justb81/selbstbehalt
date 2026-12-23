@@ -6,8 +6,8 @@
   the left column beside an opened invoice. The form pages below `/invoices` opt out of it
   (`+page@.svelte`).
 
-  „Nach Praxis" sums the same invoices up per practice instead (ProviderList). It only
-  exists on `/invoices` itself: beside an opened invoice the list says where that one is.
+  „Nach Praxis" sums the same invoices up per practice instead (ProviderList) and names the
+  billing services below (BillingServiceList). It only exists on `/invoices` itself: beside an opened invoice the list says where that one is.
 
   View, person and year are part of the URL and stay in it from one invoice to the next. The
   search text is not: it names practices, and a URL ends up in the browser history, which
@@ -22,7 +22,12 @@
   import { page } from '$app/state';
   import SearchIcon from '@lucide/svelte/icons/search';
   import XIcon from '@lucide/svelte/icons/x';
-  import type { InsuredPerson, InvoiceWithPositions, Provider } from '@selbstbehalt/shared';
+  import type {
+    BillingService,
+    InsuredPerson,
+    InvoiceWithPositions,
+    Provider,
+  } from '@selbstbehalt/shared';
   import { Button } from '@selbstbehalt/ui/button';
   import { Input } from '@selbstbehalt/ui/input';
   import { cn } from '@selbstbehalt/ui/utils';
@@ -31,6 +36,7 @@
   import { invoiceYears, listPersons, type InvoiceFilter } from '#lib/utils/invoice-groups.js';
   import { settledTuple } from '#lib/utils/partial-load.js';
   import { readNumberParam, readParam, withParam } from '#lib/utils/url-state.js';
+  import BillingServiceList from '#lib/components/BillingServiceList.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';
   import InvoiceList from '#lib/components/InvoiceList.svelte';
   import LoadingState from '#lib/components/LoadingState.svelte';
@@ -52,6 +58,7 @@
   /** `null` = did not load, kept apart from "there are none" (issue #381). */
   let insuredPersons = $state.raw<InsuredPerson[] | null>(null);
   let providers = $state.raw<Provider[] | null>(null);
+  let billingServices = $state.raw<BillingService[] | null>(null);
   let hasError = $state(false);
 
   let query = $state('');
@@ -72,12 +79,13 @@
     const revision = $invoiceRevision;
     loadedRevision = revision;
     hasError = false;
-    const [loadedInvoices, loadedPersons, loadedProviders] = settledTuple(
+    const [loadedInvoices, loadedPersons, loadedProviders, loadedServices] = settledTuple(
       await Promise.allSettled([
         // With positions: they decide which section an invoice belongs to (#463).
         api.invoices.listWithPositions(),
         api.insured.listAll(),
         api.providers.list(),
+        api.billingServices.list(),
       ]),
     );
     if (revision !== loadedRevision) return; // Changed again, a newer load is running.
@@ -85,6 +93,7 @@
     invoices = loadedInvoices;
     insuredPersons = loadedPersons;
     providers = loadedProviders;
+    billingServices = loadedServices;
   }
 
   // Loads what is seen: on a phone not before the list itself is opened.
@@ -105,6 +114,7 @@
   );
   const filter = $derived<InvoiceFilter>({
     providerId: null,
+    billingServiceId: null,
     personId: readParam(
       page.url,
       'person',
@@ -256,6 +266,20 @@
       />
     {:else if providers}
       <ProviderList {providers} {invoices} insuredPersons={insuredPersons ?? []} {filter} />
+      {#if billingServices}
+        <BillingServiceList
+          {billingServices}
+          {invoices}
+          insuredPersons={insuredPersons ?? []}
+          {filter}
+        />
+      {:else}
+        <ErrorState
+          variant="warning"
+          message="Die Abrechnungsstellen konnten nicht geladen werden."
+          onRetry={load}
+        />
+      {/if}
     {:else}
       <ErrorState message="Die Praxen konnten nicht geladen werden." onRetry={load} />
     {/if}

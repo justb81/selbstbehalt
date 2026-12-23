@@ -52,6 +52,7 @@ function invoice(id: string, { status, ...over }: InvoiceOver = {}): InvoiceWith
     invoice_number: null,
     provider_id: `prov-${id}`,
     provider_name: `Praxis ${id}`,
+    billing_service_id: null,
     provider_type: 'arzt',
     total_amount: 100,
     eligible_amount: 100,
@@ -229,7 +230,12 @@ describe('invoiceMatcher', () => {
   const invoices = [
     invoice('a', { invoice_number: 'R-2026-1', provider_type: 'zahnarzt' }),
     invoice('b', { insured_person_id: 'ip-anna-2', invoice_date: '2025-12-30' }),
-    invoice('c', { insured_person_id: 'ip-ben', provider_type: null }),
+    invoice('c', {
+      insured_person_id: 'ip-ben',
+      provider_type: null,
+      payee_name: 'Muster-Abrechnung GmbH',
+      billing_service_id: 'bill-1',
+    }),
   ];
   const found = (filter: Partial<InvoiceFilter>) =>
     invoices.filter(invoiceMatcher({ ...NO_FILTER, ...filter }, persons)).map((inv) => inv.id);
@@ -247,13 +253,18 @@ describe('invoiceMatcher', () => {
     expect(found({ providerId: 'prov-b' })).toEqual(['b']);
   });
 
+  it('finds the invoices to be paid to one billing service', () => {
+    expect(found({ billingServiceId: 'bill-1' })).toEqual(['c']);
+  });
+
   it('goes by the invoice date, not by the treatment date', () => {
     expect(found({ year: 2025 })).toEqual(['b']);
   });
 
-  it('searches practice, kind of practice and invoice number', () => {
+  it('searches practice, kind of practice, payee and invoice number', () => {
     expect(found({ query: 'PRAXIS C' })).toEqual(['c']);
     expect(found({ query: 'zahnarzt' })).toEqual(['a']);
+    expect(found({ query: 'muster-abr' })).toEqual(['c']);
     expect(found({ query: 'r-2026' })).toEqual(['a']);
     expect(found({ query: 'gibt es nicht' })).toEqual([]);
   });
@@ -270,6 +281,7 @@ describe('isFiltered', () => {
     expect(isFiltered({ ...NO_FILTER, query: 'x' })).toBe(true);
     expect(isFiltered({ ...NO_FILTER, year: 2026 })).toBe(true);
     expect(isFiltered({ ...NO_FILTER, personId: 'p' })).toBe(true);
+    expect(isFiltered({ ...NO_FILTER, billingServiceId: 'b' })).toBe(true);
   });
 });
 

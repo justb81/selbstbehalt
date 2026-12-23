@@ -329,6 +329,7 @@ die ONNX-Runtime-WASM (`scripts/copy-ort-wasm.mjs`).
 /invoices/[id]/submit   → Einreichen: ob es sich lohnt, dann Weg und Datum (auch zum Korrigieren)
 /invoices/[id]/refund   → Abrechnung der Kasse eintragen oder korrigieren
 /providers/[id]         → Praxis: Kontakt, Notizen, gelernte Schreibweisen, ihre Rechnungen (Einstieg: Rechnungsliste „Nach Praxis")
+/billing-services/[id]  → Abrechnungsstelle: Telefon, Kundenportal, Konten, ihre Praxen (Einstieg: Rechnungsliste „Nach Praxis")
 /persons                → Personen (Versicherungsnehmer und Haushaltsmitglieder als Identitäten)
 /persons/[id]           → Personendetail + Bearbeitung
 /stats                  → Jahresauswertung (Kosten, Erstattungen, BRE — vollständige Analyse)
@@ -346,7 +347,7 @@ Diese Parameter sind vergeben; sie umzubenennen bricht bestehende Lesezeichen:
 | `/stats` | `person` | ID der versicherten Person (steuert den BRE-Verlauf) |
 | `/invoices`, `/invoices/[id]` | `person` | ID der Person (`persons.id`, über alle ihre Verträge); auf der Rechnung filtert er die Liste daneben |
 | `/invoices`, `/invoices/[id]` | `year` | Jahr des Rechnungsdatums, vierstellig (nur Jahre mit Rechnungen) |
-| `/invoices` | `group` | `provider` — Summen je Praxis statt der Abschnitte nach Stand |
+| `/invoices` | `group` | `provider` — Summen je Praxis und die Abrechnungsstellen statt der Abschnitte nach Stand |
 | `/invoices/[id]/edit` | `replace` | `1` — nimmt eine korrigierte Rechnung in diese auf (§6.2) |
 
 Ein fehlender Parameter heißt „Default", ein unbekannter Wert fällt auf den
@@ -362,6 +363,7 @@ Listen-Layouts, der nur in diesem Tab gilt.
 - **Heute** (`/`) — was zu tun ist: je Rechnung höchstens **ein** Eintrag, ihr nächster Schritt (Regeln unten). Darunter, was ohne Zutun läuft, und je versicherter Person, ob sich Einreichen im laufenden Leistungsjahr lohnt (verlinkt auf `/insured/[id]`). Keine Jahreskennzahlen — das ist Aufgabe der Auswertung.
 - **Rechnungen** (`/invoices`) — jede Rechnung genau einmal, in Abschnitten danach, was mit ihr geschieht (Regeln unten). Keine Spalten für die einzelnen Status-Tracks: Die Liste beantwortet „was ist damit?", die Schritte stehen auf der Rechnung. Ab 1024 px Breite bleibt die Liste neben der geöffneten Rechnung stehen (`routes/invoices/+layout.svelte`), darunter hat die Rechnung den Bildschirm für sich. Dieselbe Liste zeigen `/insured/[id]` für eine Person und `/providers/[id]` für eine Praxis.
 - **Praxen** — kein eigener Menüpunkt, sondern der zweite Blick auf dieselben Rechnungen: „Nach Praxis" in der Liste summiert je Praxis, was der Filter durchlässt (`lib/utils/provider-groups.ts`), und führt auf `/providers/[id]`. Anlegen kann man eine Praxis nicht, sie entsteht mit ihrer ersten Rechnung (§5.5); löschen nur, wenn sie keine Rechnung hat. Bekommt eine Praxis den Namen einer anderen, bietet „Praxis ändern" an, beide zusammenzulegen.
+- **Abrechnungsstellen** — stehen in „Nach Praxis" unter den Praxen, wenn eine Rechnung im Filter an sie geht (`lib/utils/billing-service-groups.ts`), und auf der Seite der Praxis unter „Zahlung an". `/billing-services/[id]` zeigt, wie man sie wegen einer Zahlung erreicht, an welche Konten schon überwiesen wurde und für wen sie abrechnet. Eine IBAN, die nur auf einer unbezahlten Rechnung steht, erscheint dort nicht: Sie könnte gefälscht sein. Entstehen, Löschen und Zusammenlegen wie bei den Praxen.
 - **Auswertung** (`/stats`) — vollständige Jahresanalyse (Kosten, Erstattungen, BRE-Jahresverlauf). Der CSV-/PDF-Export für die Steuererklärung ist ausgegliedert (Issue #184).
 - **Versicherte** (`/insured`, `/insured/[id]`) — zentraler Knoten für versicherte Personen: Tarif, KVNR, Selbstbehalt, BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr, Rechnungsliste. Primärer Ort für BRE-Information (vollständig).
 - **Verträge** (`/contracts/[id]`) — Verwaltung des Vertrags und seiner versicherten Personen (kompakter BRE-Status mit Link auf `/insured/[id]`).
@@ -404,7 +406,7 @@ Vor dem Code vergleicht der Dialog die IBAN mit den **bezahlten** Rechnungen (`c
 | Bezahlte Rechnungen | Der Dialog |
 |---|---|
 | eine mit derselben IBAN | „Dorthin hast du schon überwiesen." |
-| dieselbe Praxis oder derselbe Empfänger, aber mit anderer IBAN | hält den Code zurück und fragt: „Die IBAN ist neu", mit der bisherigen IBAN und der Telefonnummer der Praxis |
+| dieselbe Praxis oder derselbe Empfänger, aber mit anderer IBAN | hält den Code zurück und fragt: „Die IBAN ist neu", mit der bisherigen IBAN und der Telefonnummer der Abrechnungsstelle, ohne sie mit der der Praxis |
 | keine davon | „Erste Überweisung dorthin", mit der Bitte, die IBAN zu vergleichen |
 | lassen sich nicht laden | bittet um den Vergleich, behauptet aber nichts |
 
@@ -495,6 +497,8 @@ nicht.
 | `InvoicePersonField` | `lib/components/InvoicePersonField.svelte` | Für wen die Rechnung ist: Auswahl mit der auf der Rechnung erkannten Person, oder die Nachfrage, wenn der Name nur in der Anschrift steht (Kapitel 6.1) |
 | `InvoiceProviderQuestion` / `ProviderHint` | `lib/components/{InvoiceProviderQuestion,ProviderHint}.svelte` | Von welcher Praxis die Rechnung ist (Kapitel 6.1): die Nachfrage nach einem Scan; unter dem Namensfeld, ob die Praxis bekannt ist, Vorschläge beim Tippen und die Wahl „Überall ändern" oder „Nur hier" |
 | `ProviderList` / `ProviderEditDialog` | `lib/components/{ProviderList,ProviderEditDialog}.svelte` | Rechnungsliste „Nach Praxis"; Praxis ändern, falsche Schreibweisen vergessen, mit einer anderen zusammenlegen |
+| `BillingServiceList` / `BillingServiceEditDialog` | `lib/components/{BillingServiceList,BillingServiceEditDialog}.svelte` | Abrechnungsstellen unter „Nach Praxis"; Name, Telefon und Kundenportal ändern, mit einer anderen zusammenlegen |
+| `ContactLink` | `lib/components/ContactLink.svelte` | Zeile, die Telefon, E-Mail oder Kundenportal öffnet, auf den Seiten von Praxis und Abrechnungsstelle |
 | `InvoiceTextDialog` | `lib/components/InvoiceTextDialog.svelte` | Praxis und Notizen einer bezahlten oder eingereichten Rechnung ändern, mit dem Grund der Sperre |
 | `PaymentDialog` | `lib/components/PaymentDialog.svelte` | Bezahlen auf Startseite und Rechnung: „Überweisen" mit GiroCode, dann „Wann bezahlt?" (auch in der Zukunft für eine Terminüberweisung), optional direkt weiter zum Einreichen |
 | `TransferCode` / `TransferFields` | `lib/components/Transfer{Code,Fields}.svelte` | GiroCode, Rückfrage bei neuer IBAN und Angaben zum Kopieren; Felder für IBAN, Empfänger und Verwendungszweck, auch im Rechnungsformular |
@@ -622,12 +626,22 @@ POST   /api/providers/:id/merge       → Zwei Praxen zusammenlegen: Rechnungen,
                                          von source_id gehen auf :id über, source_id wird gelöscht
 DELETE /api/providers/:id             → Praxis löschen (409, solange es Rechnungen gibt)
 
+GET    /api/billing-services          → Alle Abrechnungsstellen mit Anzahl ihrer Rechnungen (sie entstehen nur mit einer
+                                         Rechnung, deshalb kein POST)
+GET    /api/billing-services/:id      → Detail einer Abrechnungsstelle
+PUT    /api/billing-services/:id      → Abrechnungsstelle ändern; ein neuer Name gilt auch für ihre Rechnungen, ein
+                                         vergebener ergibt 409
+POST   /api/billing-services/:id/merge → Zwei Abrechnungsstellen zusammenlegen: Rechnungen, Notizen und fehlender Kontakt
+                                         von source_id gehen auf :id über, source_id wird gelöscht
+DELETE /api/billing-services/:id      → Abrechnungsstelle löschen (409, solange es Rechnungen gibt)
+
 GET    /api/invoices                  → Alle Rechnungen (mit Filter-Query-Params);
                                          ?include=positions liefert sie inkl. Positionen in einem
                                          Request — die Günstigerprüfung braucht die Positionen jeder
                                          Rechnung (Issue #463)
 POST   /api/invoices                  → Neue Rechnung speichern; provider_name findet oder erzeugt die Praxis (§5.5),
-                                         provider_alias merkt sich, was statt des Namens gelesen wurde
+                                         provider_alias merkt sich, was statt des Namens gelesen wurde;
+                                         payee_name findet oder erzeugt die Abrechnungsstelle (§5.5)
 GET    /api/invoices/:id              → Rechnungsdetail inkl. Positionen + abgeleitetem Status
 PUT    /api/invoices/:id              → Rechnung aktualisieren (sobald bezahlt oder eingereicht nur noch
                                          provider_name, notes, iban, payee_name und payment_reference);
@@ -733,6 +747,7 @@ erDiagram
     insured_persons ||--o{ bre_periods : "insured_person_id"
     providers ||--o{ invoices : "provider_id"
     providers ||--o{ provider_aliases : "provider_id"
+    billing_services ||--o{ invoices : "billing_service_id"
     invoices ||--o{ invoice_positions : "invoice_id"
     invoices ||--o{ invoice_status_events : "invoice_id (append-only)"
     invoices ||--o{ submissions : "invoice_id (die jüngste zählt)"
@@ -774,6 +789,12 @@ erDiagram
         TEXT provider_id FK
         TEXT alias
     }
+    billing_services {
+        TEXT id PK
+        TEXT name
+        TEXT phone
+        TEXT portal_url
+    }
     invoices {
         TEXT id PK
         TEXT insured_person_id FK
@@ -785,6 +806,7 @@ erDiagram
         REAL total_amount
         TEXT iban
         TEXT payee_name "NULL = die Praxis"
+        TEXT billing_service_id FK "NULL = die Praxis kassiert selbst"
         TEXT payment_reference "NULL = die Rechnungsnummer"
         REAL eligible_amount "Σ Positionen, serverseitig"
     }
@@ -994,7 +1016,34 @@ in `apps/backend/src/lib/providers.ts`, der Namensvergleich in `packages/shared`
 korrigiert, bleibt sie als Schreibweise bekannt; ein ganz anderer Name nicht, denn er ist oft der
 Briefkopf einer Abrechnungsstelle. „Verlesen" heißt: höchstens jedes sechste Zeichen weicht ab.
 Eine Praxis, die ihre letzte Rechnung verliert, wird gelöscht, außer es sind Telefon, E-Mail oder
-Notizen eingetragen.
+Notizen eingetragen. Das gilt auch, wenn die Rechnungen mit ihrer Person, ihrem Vertrag oder ihrer
+versicherten Person gelöscht werden (`lib/cascade-delete.ts`).
+
+#### `billing_services`
+
+```sql
+id             TEXT PRIMARY KEY
+name           TEXT NOT NULL        -- höchstens 70 Zeichen, so viel fasst ein GiroCode
+phone          TEXT
+portal_url     TEXT                 -- Kundenportal, nur http(s)
+notes          TEXT
+created_at     DATETIME
+```
+
+Eine **Abrechnungsstelle** kassiert für Praxen. Sie entsteht aus dem Empfänger einer Rechnung
+([ADR-0024](./adr/0024-abrechnungsstelle-aus-dem-zahlungsempfaenger.md)); die Regeln stehen in
+`apps/backend/src/lib/billing-services.ts` und gelten bei jedem Speichern:
+
+| `payee_name` der Rechnung | Abrechnungsstelle |
+|---|---|
+| leer, der Praxis ähnlich oder ein Arzt ohne Rechtsform (`isPracticeItself`, `utils/provider-name.ts`) | keine: Die Praxis kassiert selbst |
+| Name einer bekannten, verglichen wie bei den Praxen | diese |
+| anderer Name, aber eine ihrer Rechnungen hat dieselbe IBAN | diese; sie heißt danach auf allen Rechnungen so |
+| sonst | wird angelegt |
+
+`invoices.payee_name` ist damit bei einer verknüpften Rechnung **immer** der Name der
+Abrechnungsstelle. Verliert sie ihre letzte Rechnung, wird sie wie eine Praxis gelöscht, außer es
+sind Telefon, Kundenportal oder Notizen eingetragen.
 
 #### `invoices`
 
@@ -1018,6 +1067,7 @@ provider_type     TEXT                 -- Art, nach der abgerechnet wurde: 'arzt
 total_amount      REAL NOT NULL        -- Rechnungsbetrag brutto in EUR (erfasster Kopfbetrag)
 iban              TEXT                 -- Konto, auf das die Rechnung zu zahlen ist, ohne Leerzeichen; NULL = unbekannt
 payee_name        TEXT                 -- Kontoinhaber; NULL = die Praxis selbst
+billing_service_id TEXT REFERENCES billing_services(id)  -- setzt die API aus payee_name; NULL = die Praxis kassiert selbst
 payment_reference TEXT                 -- Verwendungszweck; NULL = invoice_number
 eligible_amount   REAL                 -- ABGELEITET: Σ positions.eligible_amount (read-only)
 -- KEINE status-Spalte: der Lebenszyklus wird aus invoice_status_events abgeleitet (s. u.)
@@ -2581,6 +2631,7 @@ Architecture Decision Record unter [`docs/adr/`](./adr/README.md).
 | [0021](./adr/0021-klaerung-als-vierter-status-track.md) | **Die Klärung mit der Praxis ist ein vierter Status-Track** | 5.5, 6.2 |
 | [0022](./adr/0022-praxis-aus-dem-rechnungsnamen.md) | **Praxen entstehen aus den Rechnungen, und nur der gleiche Name verknüpft** | 5.2, 5.5, 6.1 (Issue #361) |
 | [0023](./adr/0023-ueberweisung-je-rechnung-girocode-im-client.md) | **Das Konto steht an der Rechnung, und der GiroCode entsteht im Browser** | 5.2, 5.5, 6.1 |
+| [0024](./adr/0024-abrechnungsstelle-aus-dem-zahlungsempfaenger.md) | **Abrechnungsstellen entstehen aus dem Empfänger der Rechnung** | 5.2, 5.4, 5.5 |
 
 Eine neue Entscheidung bekommt ein ADR nach der Vorlage dort **und** eine Zeile
 hier; eine geänderte wird nicht umgeschrieben, sondern durch ein neues ADR
@@ -2706,6 +2757,7 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **Erstattungssatz** | Prozentsatz, zu dem ein Tarifbaustein den erstattungsfähigen Betrag ersetzt (z. B. Zahnersatz 60 %, Zahnstaffel auf 80 %) | `included_benefits.benefits[].tiers[].pct`, Kapitel 8.4 |
 | **Rechnungsposition** | eine abgerechnete Zeile der Rechnung: Ziffer, Leistungsdatum, Faktor, Betrag — die kleinste Einheit von Prüfung und Erstattung | `invoice_positions` |
 | **Praxis** | wer die Rechnung stellt, auch Labor, Apotheke oder Krankenhaus; entsteht mit der ersten Rechnung und merkt sich, unter welchen Schreibweisen sie gelesen wurde | `providers`, `provider_aliases`, Route `/providers/[id]` |
+| **Abrechnungsstelle** | wer für eine Praxis kassiert; entsteht, wenn eine Rechnung einen anderen Empfänger als die Praxis nennt | `billing_services`, Route `/billing-services/[id]` |
 | **Rechnungssteller** (`provider_type`) | Arzt, Zahnarzt, Kieferorthopäde, Krankenhaus, Apotheke, Sanitätshaus oder sonstiges; liefert den Standard-Leistungsbereich einer Position, wenn die Gebührentabelle keinen vorgibt | `invoices.provider_type`, `defaultBenefitCategoryForProvider` |
 | **Regelhöchstsatz** | der Steigerungsfaktor, bis zu dem eine Leistung ohne schriftliche Begründung abgerechnet werden darf (§5 GOÄ, je Kategorie) | `multiplierLimits`, Kapitel 8.3 |
 | **Fester Gebührensatz** | Ziffern, die nicht gesteigert werden dürfen — der Faktor muss exakt dem vorgegebenen Satz entsprechen | Constraint-Typ `fixedFactor` in der Gebührentabelle ([`data-format.md`](./data-format.md)) |

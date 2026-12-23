@@ -244,6 +244,9 @@ Zero runtime leaks.
   reference, no treatment and nothing about the user's own account. It leaves the app only
   as a picture the user shares ("An Bank-App teilen") or saves ("Bild sichern"), or as
   single values they copy; from then on it is up to the user's device.
+- The **customer portal** of a billing service (`billing_services.portal_url`) is a plain
+  link the user typed in. The app never loads it; opening it sends no referrer and nothing
+  about the invoice.
 
 ---
 
@@ -267,12 +270,19 @@ test (below) fails if it is ever removed.
 | `invoice_status_events` | via invoice cascade | `ON DELETE CASCADE` from `invoices` | integration |
 | `submissions` | via invoice cascade | `ON DELETE CASCADE` from `invoices` | integration |
 | `bre_periods` | via insured cascade | `ON DELETE CASCADE` from `insured_persons` | integration |
+| `providers`, `billing_services` | `DELETE /api/providers/:id`, `DELETE /api/billing-services/:id`; refused (409) while an invoice names them | with their last invoice, see below | **Yes** — `providers.test.ts`, `billing-services.test.ts`, `cascade-delete.test.ts` |
 
 The child/audit tables (positions, status-events, submissions, BRE periods) are
 intentionally removed only via cascade — they carry no independent identity and
 are meaningless without their parent. The cascade FKs are declared in
 `apps/backend/src/db/schema.ts` and materialised in the migration SQL
 (`ON DELETE cascade`).
+
+Practices and billing services are parents of an invoice, so no foreign key erases them, yet a
+practice's name can tell what someone was treated for. The server therefore deletes them with the
+last invoice that names them, also when it goes with its person, contract or insured person
+(`apps/backend/src/lib/cascade-delete.ts`). One with a phone number, mail address, portal or notes
+stays until it is deleted itself.
 
 `persons` is the DSGVO identity root — the entity an Art. 17 erasure request
 targets — so its cascade is the most important.
@@ -335,8 +345,9 @@ nowhere at all.
 
 1. **Invoice images** (most sensitive; Art. 9) — raw scans/photos, may contain
    diagnoses/free text.
-2. **Structured health-adjacent data** (Art. 9) — practices with their contact
-   details and notes, GOÄ codes, `ocr_raw`, amounts, submission/refund history.
+2. **Structured health-adjacent data** (Art. 9) — practices and billing services with
+   their contact details and notes, GOÄ codes, `ocr_raw`, amounts, submission/refund
+   history.
 3. **Contract & identity data** — person names, birth dates, KVNR, insurer,
    tariff, premium.
 4. **The database at rest** — the aggregate of all of the above, plus exported

@@ -30,15 +30,16 @@
   // `parent` is only set for a section without a list of its own.
   type SectionMeta = { entityFallback: string; newLabel?: string; parent?: Crumb };
 
+  /** „Nach Praxis" lists the practices and the billing services. */
+  const byPractice: Crumb = { label: 'Rechnungen', href: '/invoices?group=provider' };
+
   const sectionMeta: Record<string, SectionMeta> = {
     invoices: { entityFallback: 'Rechnung', newLabel: 'Neue Rechnung' },
     contracts: { entityFallback: 'Vertrag', newLabel: 'Neuer Vertrag' },
     persons: { entityFallback: 'Person', newLabel: 'Neue Person' },
     insured: { entityFallback: 'Versicherte Person' },
-    providers: {
-      entityFallback: 'Praxis',
-      parent: { label: 'Rechnungen', href: '/invoices?group=provider' },
-    },
+    providers: { entityFallback: 'Praxis', parent: byPractice },
+    'billing-services': { entityFallback: 'Abrechnungsstelle', parent: byPractice },
   };
 
   const actionLabels: Record<string, string> = {
@@ -95,11 +96,11 @@
   <Breadcrumb.Root class="pt-1">
     <Breadcrumb.List>
       {#each crumbs as crumb, i (i)}
-        <Breadcrumb.Item>
+        <Breadcrumb.Item class="min-w-0">
           {#if crumb.href}
             <Breadcrumb.Link href={`${base}${crumb.href}`}>{crumb.label}</Breadcrumb.Link>
           {:else}
-            <Breadcrumb.Page>{crumb.label}</Breadcrumb.Page>
+            <Breadcrumb.Page class="min-w-0">{crumb.label}</Breadcrumb.Page>
           {/if}
         </Breadcrumb.Item>
         {#if i < crumbs.length - 1}

@@ -48,7 +48,12 @@ const INVOICES = [
 ];
 
 const setup = (page: Page) =>
-  mockBackend(page, { populated: true, providers: [PARK, RING], invoices: INVOICES });
+  mockBackend(page, {
+    populated: true,
+    providers: [PARK, RING],
+    billingServices: [],
+    invoices: INVOICES,
+  });
 
 test('sums the invoices up per practice, within the filter', async ({ page }) => {
   await setup(page);

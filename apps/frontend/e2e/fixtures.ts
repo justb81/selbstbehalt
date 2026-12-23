@@ -4,6 +4,7 @@
 // projects only start the frontend dev/preview servers), and the page helpers
 // more than one spec needs.
 import {
+  billingService,
   invoice,
   MUSTERMANN_MAX,
   position,
@@ -19,6 +20,7 @@ export const CONTRACT_ID = '10000000-0000-4000-8000-000000000002';
 export const INSURED_ID = '10000000-0000-4000-8000-000000000003';
 export const INVOICE_ID = '10000000-0000-4000-8000-000000000004';
 export const PROVIDER_ID = '10000000-0000-4000-8000-000000000008';
+export const BILLING_SERVICE_ID = '10000000-0000-4000-8000-000000000009';
 const POSITION_OK_ID = '10000000-0000-4000-8000-000000000005';
 const POSITION_FLAGGED_ID = '10000000-0000-4000-8000-000000000006';
 const SUBMISSION_ID = '10000000-0000-4000-8000-000000000007';
@@ -73,6 +75,14 @@ export const PROVIDER = provider({
   created_at: NOW,
 });
 
+export const BILLING_SERVICE = billingService({
+  id: BILLING_SERVICE_ID,
+  phone: '030 23125 700',
+  portal_url: 'https://portal.muster-abrechnung.example/',
+  notes: null,
+  created_at: NOW,
+});
+
 const POSITIONS = [
   position({
     id: POSITION_OK_ID,
@@ -119,6 +129,8 @@ export const INVOICE_LIST_ITEM = invoice({
   provider_name: PROVIDER.name,
   provider_type: null,
   total_amount: 58,
+  payee_name: BILLING_SERVICE.name,
+  billing_service_id: BILLING_SERVICE_ID,
   file_path: null,
   ocr_raw: null,
   notes: null,
@@ -185,6 +197,8 @@ export interface MockBackendOptions {
   persons?: (typeof PERSON)[];
   /** Replaces the list of practices. */
   providers?: (typeof PROVIDER)[];
+  /** Replaces the list of billing services. */
+  billingServices?: (typeof BILLING_SERVICE)[];
   /** Replaces the list of versicherte Personen. */
   insured?: (typeof INSURED)[];
   /**
@@ -202,6 +216,7 @@ export async function mockBackend(page: Page, options: MockBackendOptions): Prom
   const persons = options.persons ?? (populated ? [PERSON] : []);
   const contracts = populated ? [CONTRACT] : [];
   const providers = options.providers ?? (populated ? [PROVIDER] : []);
+  const billingServices = options.billingServices ?? (populated ? [BILLING_SERVICE] : []);
   const insuredList = options.insured ?? (populated ? [INSURED] : []);
   const status = { ...INVOICE.status, ...options.invoiceStatus };
   const invoice = { ...INVOICE, status };
@@ -243,6 +258,17 @@ export async function mockBackend(page: Page, options: MockBackendOptions): Prom
     if (route.request().method() !== 'GET') return route.fallback();
     const id = new URL(route.request().url()).pathname.split('/').pop();
     const found = providers.find((item) => item.id === id);
+    return found ? route.fulfill({ json: found }) : route.fallback();
+  });
+  await page.route('**/api/billing-services', (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: billingServices })
+      : route.fallback(),
+  );
+  await page.route('**/api/billing-services/*', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const id = new URL(route.request().url()).pathname.split('/').pop();
+    const found = billingServices.find((item) => item.id === id);
     return found ? route.fulfill({ json: found }) : route.fallback();
   });
   // Flat list across all contracts (#463). Registered *after* `**/api/insured/*`

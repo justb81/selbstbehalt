@@ -7,6 +7,8 @@ import { invoiceStatus } from '@selbstbehalt/shared/testing';
 import { expect, test } from '@playwright/test';
 
 import {
+  BILLING_SERVICE,
+  BILLING_SERVICE_ID,
   CONTRACT_ID,
   INVOICE_ID,
   invoiceItem,
@@ -106,6 +108,45 @@ for (const viewport of VIEWPORTS) {
       expect(dialog.x).toBeGreaterThanOrEqual(0);
       expect(dialog.x + dialog.width).toBeLessThanOrEqual(viewport.width);
       await expectNoHorizontalOverflow(page);
+    });
+
+    test('a billing service with long names has no horizontal overflow', async ({ page }) => {
+      const long = {
+        ...BILLING_SERVICE,
+        name: 'PrivatärztlicheVerrechnungsstelleMusterlandBeispielhausenGmbH&CoKG',
+        portal_url: 'https://kundenportal.verrechnungsstelle-musterland.example/anmeldung/start',
+      };
+      const other = {
+        ...long,
+        id: '30000000-0000-4000-8000-000000000001',
+        name: long.name.replace('Musterland', 'Beispielland'),
+      };
+      const paid = invoiceItem({
+        iban: 'MT84MALT011000012345MTLCAST001S',
+        payee_name: long.name,
+        status: invoiceStatus({ review: 'geprüft', payment: 'bezahlt', paid_on: '2026-03-20' }),
+      });
+      await mockBackend(page, {
+        populated: true,
+        billingServices: [long, other],
+        invoices: [paid],
+      });
+      await page.goto('/invoices?group=provider');
+      await expect(page.getByRole('link', { name: long.name })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+
+      await page.goto(`/billing-services/${BILLING_SERVICE_ID}`);
+      await expect(page.getByRole('region', { name: 'Schon überwiesen an' })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await page.getByRole('button', { name: 'Abrechnungsstelle ändern' }).click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog.getByRole('button', { name: other.name })).toBeVisible();
+      const box = (await dialog.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      expect(
+        await dialog.evaluate((element) => element.scrollWidth - element.clientWidth),
+      ).toBeLessThanOrEqual(1);
     });
 
     test('invoice detail and its forms have no horizontal overflow', async ({ page }) => {

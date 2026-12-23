@@ -147,6 +147,8 @@ export interface InvoiceFilter {
   personId: string | null;
   /** Practice (`providers.id`). */
   providerId: string | null;
+  /** Billing service (`billing_services.id`). */
+  billingServiceId: string | null;
   /** Year of the invoice date — the date the row shows, not the Leistungsjahr. */
   year: number | null;
   query: string;
@@ -155,12 +157,13 @@ export interface InvoiceFilter {
 export const NO_FILTER: InvoiceFilter = {
   personId: null,
   providerId: null,
+  billingServiceId: null,
   year: null,
   query: '',
 };
 
-export function isFiltered({ personId, providerId, year, query }: InvoiceFilter): boolean {
-  return personId !== null || providerId !== null || year !== null || query.trim() !== '';
+export function isFiltered({ query, ...ids }: InvoiceFilter): boolean {
+  return query.trim() !== '' || Object.values(ids).some((value) => value !== null);
 }
 
 const yearOf = (invoice: InvoiceWithPositions): number =>
@@ -171,7 +174,7 @@ export function invoiceYears(invoices: readonly InvoiceWithPositions[]): number[
   return [...new Set(invoices.map(yearOf))].sort((a, b) => b - a);
 }
 
-/** The filter as a predicate; the query looks at practice, its kind and the invoice number. */
+/** The filter as a predicate; the query looks at practice, its kind, payee and invoice number. */
 export function invoiceMatcher(
   filter: InvoiceFilter,
   insuredPersons: readonly InsuredPerson[],
@@ -183,10 +186,17 @@ export function invoiceMatcher(
       return false;
     }
     if (filter.providerId !== null && invoice.provider_id !== filter.providerId) return false;
+    if (
+      filter.billingServiceId !== null &&
+      invoice.billing_service_id !== filter.billingServiceId
+    ) {
+      return false;
+    }
     if (filter.year !== null && yearOf(invoice) !== filter.year) return false;
     if (query === '') return true;
     return [
       invoice.provider_name,
+      invoice.payee_name,
       invoice.invoice_number,
       invoice.provider_type && PROVIDER_TYPE_LABELS[invoice.provider_type],
     ].some((text) => text?.toLocaleLowerCase('de').includes(query));

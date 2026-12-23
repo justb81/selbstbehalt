@@ -13,7 +13,8 @@ import { Hono } from 'hono';
 
 import type { Database } from '../db/client.js';
 import { persons } from '../db/schema.js';
-import { deleteOr404, findById, requireRow, updateOrReturn } from '../lib/db-helpers.js';
+import { deleteWithInvoices } from '../lib/cascade-delete.js';
+import { findById, requireRow, updateOrReturn } from '../lib/db-helpers.js';
 import { idParam, jsonBody } from '../lib/validation.js';
 
 export function createPersonsRoute(db: Database) {
@@ -47,6 +48,6 @@ export function createPersonsRoute(db: Database) {
       const { id } = c.req.valid('param');
       // Cascade: contracts, insured_persons, invoices, positions, submissions,
       // and BRE periods for this person are all removed by FK ON DELETE CASCADE.
-      return c.body(deleteOr404(db, persons, id, 'Person nicht gefunden'), 204);
+      return c.body(deleteWithInvoices(db, persons, id, 'Person nicht gefunden'), 204);
     });
 }

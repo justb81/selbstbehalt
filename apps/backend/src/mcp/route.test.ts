@@ -81,6 +81,14 @@ describe('/api/mcp', () => {
       ]),
     );
     expect(names.filter((n) => /export|import|backup/.test(n))).toEqual([]);
+    // A billing service comes into being with an invoice only.
+    expect(names.filter((n) => n.includes('billing_service')).sort()).toEqual([
+      'delete_billing_service',
+      'get_billing_service',
+      'list_billing_services',
+      'merge_billing_services',
+      'update_billing_service',
+    ]);
     expect(tools.find((t) => t.name === 'delete_person')?.annotations?.destructiveHint).toBe(true);
     expect(tools.find((t) => t.name === 'list_persons')?.annotations?.readOnlyHint).toBe(true);
   });

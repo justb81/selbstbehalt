@@ -62,6 +62,25 @@ describe('createResources', () => {
     ]);
   });
 
+  it('maps the billing services to their endpoints', async () => {
+    const { request, calls } = stubRequester();
+    const { billingServices } = createResources(request);
+
+    await billingServices.list();
+    await billingServices.get(UUID);
+    await billingServices.update(UUID, { phone: null });
+    await billingServices.merge(UUID, 'other');
+    await billingServices.remove(UUID);
+
+    expect(calls.map(({ path, opts }) => [opts.method ?? 'GET', path])).toEqual([
+      ['GET', '/api/billing-services'],
+      ['GET', `/api/billing-services/${UUID}`],
+      ['PUT', `/api/billing-services/${UUID}`],
+      ['POST', `/api/billing-services/${UUID}/merge`],
+      ['DELETE', `/api/billing-services/${UUID}`],
+    ]);
+  });
+
   it('maps invoice methods including submit and refund', async () => {
     const { request, calls } = stubRequester();
     const { invoices } = createResources(request);

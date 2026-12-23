@@ -62,15 +62,18 @@ describe('Breadcrumbs', () => {
     expect(screen.getByText('Dr. Müller')).toBeInTheDocument();
   });
 
-  it('leads from a practice back to the invoices by practice', () => {
-    nav.pathname = '/providers/abc-123';
-    setBreadcrumbEntity('abc-123', 'Klinik am Park');
+  it.each([
+    ['practice', '/providers/abc-123', 'Klinik am Park'],
+    ['billing service', '/billing-services/abc-123', 'Muster-Abrechnung GmbH'],
+  ])('leads from a %s back to the invoices by practice', (_kind, pathname, name) => {
+    nav.pathname = pathname;
+    setBreadcrumbEntity('abc-123', name);
     render(Breadcrumbs);
     expect(screen.getByRole('link', { name: 'Rechnungen' })).toHaveAttribute(
       'href',
       '/invoices?group=provider',
     );
-    expect(screen.getByText('Klinik am Park')).toBeInTheDocument();
+    expect(screen.getByText(name)).toBeInTheDocument();
   });
 
   it('ignores a stored label that belongs to a different route id', () => {
