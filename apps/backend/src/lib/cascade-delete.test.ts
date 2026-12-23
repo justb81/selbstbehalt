@@ -47,6 +47,14 @@ describe('deleteWithInvoices', () => {
     expect(await namesAt('/api/billing-services')).toEqual(['Muster-Abrechnung GmbH']);
   });
 
+  it('keeps a practice that never had an invoice', async () => {
+    await ctx.json('POST', '/api/providers', { name: 'Augenzentrum am Ring' });
+    await capture(first.insuredPersonId, 'Klinik am Park', 'Nord GmbH');
+
+    expect((await ctx.json('DELETE', `/api/persons/${first.personId}`)).status).toBe(204);
+    expect(await namesAt('/api/providers')).toEqual(['Augenzentrum am Ring']);
+  });
+
   it('keeps those someone entered something about', async () => {
     const invoice = await capture(first.insuredPersonId, 'Klinik am Park', 'Nord GmbH');
     await ctx.json('PUT', `/api/providers/${invoice.provider_id}`, { phone: '030 1' });

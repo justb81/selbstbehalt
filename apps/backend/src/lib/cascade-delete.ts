@@ -6,7 +6,7 @@
 // services only those invoices named would stay behind, and with them who treated someone.
 
 import type { Database } from '../db/client.js';
-import { billingServices, contracts, insuredPersons, persons, providers } from '../db/schema.js';
+import { invoices, type contracts, type insuredPersons, type persons } from '../db/schema.js';
 import { removeBillingServiceIfUnused } from './billing-services.js';
 import { deleteOr404 } from './db-helpers.js';
 import { removeIfUnused } from './providers.js';
@@ -19,12 +19,13 @@ export function deleteWithInvoices(
   message: string,
 ): null {
   return db.transaction((tx) => {
+    // Only what had an invoice can lose its last one: a practice entered ahead stays.
+    const { provider_id, billing_service_id } = invoices;
+    const inUse = tx.selectDistinct({ provider_id, billing_service_id }).from(invoices).all();
     const body = deleteOr404(tx, table, id, message);
-    for (const row of tx.select({ id: providers.id }).from(providers).all()) {
-      removeIfUnused(tx, row.id);
-    }
-    for (const row of tx.select({ id: billingServices.id }).from(billingServices).all()) {
-      removeBillingServiceIfUnused(tx, row.id);
+    for (const used of inUse) {
+      if (used.provider_id) removeIfUnused(tx, used.provider_id);
+      if (used.billing_service_id) removeBillingServiceIfUnused(tx, used.billing_service_id);
     }
     return body;
   });
