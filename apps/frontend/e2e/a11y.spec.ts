@@ -352,6 +352,7 @@ test.describe('axe: core flows', () => {
     await page.goto(`/invoices/${INVOICE_ID}`);
     await page.getByRole('button', { name: 'Praxis fragen' }).click();
     await expect(page.getByLabel('Text für die Praxis')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'In E-Mail öffnen' })).toBeVisible();
     await expectNoViolations(page);
 
     await mockBackend(page, {

@@ -232,8 +232,10 @@ Zero runtime leaks.
 - The **question to the practice** (`apps/frontend/src/lib/utils/clarification.ts`,
   §6.2) is written in the browser and never sent or stored: the app has no mail or
   messaging path. The text leaves it only when the user presses "Text kopieren"
-  (clipboard, `copy-text.ts`) or "Teilen" (the system's share sheet, where they pick
-  the receiving app). What persists is the state of the question and,
+  (clipboard, `copy-text.ts`), "Teilen" (the system's share sheet, where they pick
+  the receiving app) or "In E-Mail öffnen" (a `mailto:` link to the device's mail app,
+  `contact-links.ts`, where they still have to send it; the subject names no patient).
+  What persists is the state of the question and,
   once a corrected invoice replaces the old one, the previous invoice number and
   total as a note in `invoice_status_events`.
 

@@ -465,7 +465,7 @@ nicht.
 | `InvoiceDetail` | `lib/components/InvoiceDetail.svelte` | Die Rechnungsseite: Kopf, Schrittliste, Hauptknopf, Beträge, Positionen, Verlauf; führt jede Statusänderung aus und meldet sie der ladenden Seite |
 | `InvoiceSteps` / `InvoiceClarification` / `InvoiceMenu` | `lib/components/Invoice{Steps,Clarification,Menu}.svelte` | Schrittliste; Beanstandungen, Frage und Antwort im Schritt Klärung; ⋯-Menü zum Zurücknehmen und Löschen (Issue #230) |
 | `InvoiceAmounts` / `InvoicePositions` / `InvoiceHistory` / `InvoiceFollowUps` | `lib/components/Invoice{Amounts,Positions,History,FollowUps}.svelte` | Erstattungsfähiger bzw. selbst getragener Betrag mit Begründung; Positionen als Liste; alle Status-Events, neuestes zuerst, geladen beim Aufklappen; was jetzt nachzureichen ist |
-| `InvoiceInquiryForm` | `lib/components/InvoiceInquiryForm.svelte` | Vorformulierter, änderbarer Text an die Praxis zum Kopieren oder Teilen; erzeugt aus den Beanstandungen (`lib/utils/clarification.ts`), nie gespeichert und nie von der Anwendung verschickt |
+| `InvoiceInquiryForm` | `lib/components/InvoiceInquiryForm.svelte` | Vorformulierter, änderbarer Text an die Praxis: in die E-Mail-App übernehmen, kopieren oder teilen, oder anrufen; erzeugt aus den Beanstandungen (`lib/utils/clarification.ts`), nie gespeichert und nie von der Anwendung verschickt |
 | `SubmissionVerdict` / `InvoiceSubmitForm` | `lib/components/{SubmissionVerdict,InvoiceSubmitForm}.svelte` | Die Seite „Einreichen": Antwort mit Rechnung, darunter Weg und Datum |
 | `InvoiceRefundForm` | `lib/components/InvoiceRefundForm.svelte` | Die Seite „Abrechnung eintragen": ein Betrag oder je Position; Zeilen und Verteilung in `lib/utils/refund-rows.ts` |
 | `ContractCard` | `lib/components/ContractCard.svelte` | Vertragszusammenfassung |
@@ -1526,7 +1526,10 @@ Alternativen: ADR-0007 und, für die Klärung, ADR-0021.
    Einreichung erfassen.
 3. **Klären**, wenn Positionen beanstandet sind — die Oberfläche fasst gleiche
    Beanstandungen zusammen und formuliert daraus einen änderbaren Text an die
-   Praxis (`utils/clarification.ts`). Verschickt wird er außerhalb der Anwendung;
+   Praxis (`utils/clarification.ts`). Sind Telefon oder E-Mail der Praxis bekannt (5.5),
+   führen Links in die Telefon- oder E-Mail-App, dort stehen Betreff und Text schon
+   (`utils/contact-links.ts`); fehlt beides, lässt es sich hier eintragen. Verschickt wird
+   der Text außerhalb der Anwendung;
    „Ich habe nachgefragt" setzt `clarification = in_klärung`. Kommt keine Antwort,
    meldet sich die Rechnung über den normalen Fälligkeits-Hinweis wieder (5.5).
    Bezahlen und Einreichen bleiben währenddessen möglich. Schickt

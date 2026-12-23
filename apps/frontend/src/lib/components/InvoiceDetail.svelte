@@ -246,6 +246,7 @@
         bind:view={clarificationView}
         bind:form={clarificationForm}
         onChange={changeClarification}
+        onProviderChanged={onChanged}
       />
     {/snippet}
   </InvoiceSteps>

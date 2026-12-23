@@ -31,7 +31,7 @@ vi.mock('#lib/api/index.js', () => ({
     },
     contracts: { get: vi.fn() },
     persons: { get: vi.fn() },
-    providers: { list: vi.fn() },
+    providers: { list: vi.fn(), get: vi.fn(), update: vi.fn() },
   },
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -134,6 +134,7 @@ beforeEach(() => {
   invoices.events.mockResolvedValue([]);
   vi.mocked(api.contracts.get).mockResolvedValue({ policyholder_id: 'p-parent' } as never);
   vi.mocked(api.persons.get).mockResolvedValue({ name: 'Thomas Berger' } as never);
+  providers.get.mockResolvedValue(provider());
 });
 
 describe('InvoiceDetail — head', () => {
@@ -357,6 +358,82 @@ describe('InvoiceDetail — Klärung', () => {
     expect(field.value).toMatch(/Emma Berger$/);
     await user.click(button('Abbrechen'));
     expect(button('Praxis fragen')).toBeVisible();
+  });
+
+  it('takes the edited text into a mail to the practice, or calls it', async () => {
+    providers.get.mockResolvedValue(
+      provider({ phone: '030 / 23125-410', email: 'info@praxis.example' }),
+    );
+    const { user } = setup(invoice({ positions: FLAGGED }));
+    await user.click(button('Praxis fragen'));
+    const field = await screen.findByLabelText('Text für die Praxis');
+    await user.clear(field);
+    await user.type(field, 'Meine Frage');
+
+    expect(providers.get).toHaveBeenCalledWith('prov-1');
+    expect(screen.getByRole('link', { name: 'In E-Mail öffnen' })).toHaveAttribute(
+      'href',
+      'mailto:info@praxis.example?subject=R%C3%BCckfrage%20zu%20Ihrer%20Rechnung%20R-2026-042' +
+        '%20vom%2015.03.2026&body=Meine%20Frage',
+    );
+    expect(screen.getByRole('link', { name: 'Anrufen, 030 / 23125-410' })).toHaveAttribute(
+      'href',
+      'tel:03023125410',
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Telefon oder E-Mail eintragen' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('copies a text that is too long for the mail link', async () => {
+    providers.get.mockResolvedValue(provider({ email: 'info@praxis.example' }));
+    const { user } = setup(invoice({ positions: FLAGGED }));
+    await user.click(button('Praxis fragen'));
+    const field = await screen.findByLabelText('Text für die Praxis');
+    const long = 'ä'.repeat(400);
+    await user.clear(field);
+    await user.click(field);
+    await user.paste(long);
+    const link = screen.getByRole('link', { name: 'In E-Mail öffnen' });
+    expect(link.getAttribute('href')).not.toContain('body=');
+    link.addEventListener('click', (event) => event.preventDefault()); // JSDOM cannot navigate.
+    await user.click(link);
+
+    expect(await screen.findByText(/deshalb kopiert/)).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe(long);
+  });
+
+  it('lets a missing contact be entered without losing the text', async () => {
+    const { user, onChanged } = setup(invoice({ positions: FLAGGED }));
+    providers.list.mockResolvedValue([]);
+    await user.click(button('Praxis fragen'));
+    const field = await screen.findByLabelText<HTMLTextAreaElement>('Text für die Praxis');
+    await user.clear(field);
+    await user.type(field, 'Meine Frage');
+    await user.click(button('Telefon oder E-Mail eintragen'));
+    await user.type(await screen.findByLabelText('E-Mail'), 'info@praxis.example');
+    providers.get.mockResolvedValue(provider({ email: 'info@praxis.example' }));
+    await user.click(button('Speichern'));
+
+    expect(await screen.findByRole('link', { name: 'In E-Mail öffnen' })).toBeInTheDocument();
+    expect(providers.update).toHaveBeenCalledWith(
+      'prov-1',
+      expect.objectContaining({ email: 'info@praxis.example' }),
+    );
+    expect(field.value).toBe('Meine Frage');
+    expect(onChanged).toHaveBeenCalledOnce();
+  });
+
+  it('offers no contact when the practice cannot be loaded', async () => {
+    providers.get.mockRejectedValue(new Error('offline'));
+    const { user } = setup(invoice({ positions: FLAGGED }));
+    await user.click(button('Praxis fragen'));
+    expect(await screen.findByLabelText('Text für die Praxis')).toBeVisible();
+    expect(button('Text kopieren')).toBeEnabled();
+    // Not known is not the same as not entered.
+    expect(
+      screen.queryByRole('button', { name: 'Telefon oder E-Mail eintragen' }),
+    ).not.toBeInTheDocument();
   });
 
   it('names the day the app reminds of the payment and shows the text again', async () => {
