@@ -102,7 +102,8 @@ The pixels never reach the API layer, let alone the network:
 6. A **downscaled copy** of each page (`ocr/preview.ts`, ≤1024 px on the long
    edge, ≤12 pages) is handed to the review screen alongside the parsed result,
    so the user can check a suspect Ziffer against the paper it came from (§6.1
-   of `docs/architecture.md`). It is a plain in-memory `ImageData` — deliberately not
+   of `docs/architecture.md`); if hardly anything could be read, the capture
+   view shows the first page with that message. It is a plain in-memory `ImageData` — deliberately not
    a blob/object URL, which would outlive its creator unless revoked — is held
    in component state only, and dies with the component when the invoice is
    saved or abandoned. No response type, payload or column carries it.

@@ -4,7 +4,15 @@
 // camera that opens by itself, the phone's own camera app, or the choice on a computer.
 import { expect, test, type Page } from '@playwright/test';
 
-import { mockBackend, mockCamera, PHONE, pointCameraAt, stubScan, uploadInvoice } from './fixtures';
+import {
+  headerOf,
+  mockBackend,
+  mockCamera,
+  PHONE,
+  pointCameraAt,
+  stubScan,
+  uploadInvoice,
+} from './fixtures';
 
 const OCR_TEXT = [
   'Praxis Dr. med. Mustermann',
@@ -16,8 +24,11 @@ const OCR_TEXT = [
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 async function expectReview(page: Page): Promise<void> {
-  await expect(page.getByText('Aus Scan übernommen')).toBeFocused();
-  await expect(page.getByLabel('Leistungserbringer')).toHaveValue('Praxis Dr. med. Mustermann');
+  // Every page reads the same stubbed text, so two pages make two positions.
+  await expect(
+    page.getByRole('heading', { name: /^(Die Position passt|2 Positionen passen)$/ }),
+  ).toBeFocused();
+  await expect(headerOf(page)).toContainText('Praxis Dr. med. Mustermann');
 }
 
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
@@ -52,6 +63,7 @@ test.describe('on a phone', () => {
 
     // Nothing left to ask, so it reads on by itself.
     await expectReview(page);
+    await button(page, 'Gescannte Vorlage, 2 Seiten').click();
     await expect(page.getByText('Seite 1 von 2')).toBeVisible();
     await expectNoHorizontalOverflow(page);
   });
@@ -72,6 +84,49 @@ test.describe('on a phone', () => {
     await page.goto('/invoices/new');
     await page.getByRole('link', { name: 'Schließen' }).click();
     await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('a position that stands out is compared with the photo and corrected', async ({ page }) => {
+    await mockBackend(page, { populated: true });
+    await mockCamera(page, { ios: true });
+    await page.goto('/invoices/new');
+    await stubScan(page, `${OCR_TEXT}\n651  EKG  2,3  43,92\nRechnungsbetrag: 39,28 EUR`);
+    await uploadInvoice(page);
+
+    await expect(page.getByRole('heading', { name: '1 von 2 Positionen fällt auf' })).toBeFocused();
+    await expect(
+      page.getByText('Du kannst auch so speichern und danach die Praxis fragen.'),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: /Position 1 ändern$/ })).toHaveCount(0);
+    await expectNoHorizontalOverflow(page);
+
+    await button(page, 'Im Foto zeigen').click();
+    await expect(page.getByRole('img', { name: /Vorschau der/ })).toBeInViewport();
+
+    // The dialog leaves the page behind it where it was.
+    await button(page, 'Position 2 ändern').click();
+    const dialog = page.getByRole('dialog', { name: 'Position ändern' });
+    await expect(dialog).toContainText('Gelesen: 651 EKG 2,3 43,92');
+    await expectNoHorizontalOverflow(page);
+    await dialog.getByLabel('Betrag (€)').fill('33.92');
+    await dialog.getByRole('button', { name: 'Übernehmen' }).click();
+    await expect(page.getByRole('heading', { name: '2 Positionen passen' })).toBeVisible();
+    await expect(page.getByText('Die Summe stimmt mit dem Rechnungsbetrag überein.')).toBeVisible();
+  });
+
+  test('a hardly readable invoice is taken again or entered by hand', async ({ page }) => {
+    await mockBackend(page, { populated: true });
+    await mockCamera(page, { ios: true });
+    await page.goto('/invoices/new');
+    await stubScan(page, 'Praxis Dr. med. Mustermann');
+    await uploadInvoice(page);
+
+    await expect(page.getByRole('heading', { name: 'Die Rechnung ist kaum lesbar' })).toBeFocused();
+    await expect(button(page, 'Rechnung fotografieren')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await button(page, 'Von Hand eintragen').click();
+    await expect(page.getByLabel('Leistungserbringer')).toHaveValue('Praxis Dr. med. Mustermann');
+    await expect(page.getByText('Nicht erkannt: Rechnungsdatum, Rechnungsbetrag.')).toBeVisible();
   });
 
   test('on an iPhone the photo comes from the camera app', async ({ page }) => {

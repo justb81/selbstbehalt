@@ -278,7 +278,7 @@ const RECOGNITION_STRATEGY = 'per-box';
  * rather than the 6.2.0 default of `0.5`. The binding would otherwise
  * silently discard low-confidence lines before they ever reach review,
  * hiding misreads from the user and inflating `meanConfidence` past the
- * "Geringe Erkennungsgenauigkeit" banner threshold in `InvoiceReview.svelte`
+ * threshold for "Bitte alles prüfen" on the review screen (`review-checks.ts`)
  * (0.8). Uncertain lines must be shown, not suppressed.
  */
 const RECOGNITION_MINIMUM_CONFIDENCE = 0;

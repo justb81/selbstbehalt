@@ -8,8 +8,8 @@
   tested in isolation: it declares the same bind:-prop contract, renders the
   Rechnungskopf fields the wrapper's tests type into, and „Scannen" hands over the
   typed text as a scan result. It goes straight to the form, which is what those tests
-  are about; „Erfassen" and „Zum Formular" switch by hand. The full review behaviour is covered by
-  InvoiceReview.test.ts in the package itself.
+  are about. The full review behaviour is covered by InvoiceReview.test.ts in the package
+  itself.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -27,8 +27,8 @@
     totalAmount = $bindable(0),
     positions = $bindable<ReviewPositionRow[]>([]),
     scanResult = $bindable<ScanResult | null>(null),
-    step = $bindable('capture'),
     beforeHeader = undefined,
+    footer = undefined,
   }: {
     invoiceDate?: string;
     paymentDueDate?: string;
@@ -38,12 +38,11 @@
     totalAmount?: number;
     positions?: ReviewPositionRow[];
     scanResult?: ScanResult | null;
-    step?: 'capture' | 'review';
     beforeHeader?: Snippet;
+    footer?: Snippet;
   } = $props();
 
   let ocrText = $state('');
-  step = 'review';
 </script>
 
 <div data-testid="invoice-review-stub" data-provider-type={providerType}>
@@ -52,8 +51,6 @@
     <textarea bind:value={ocrText}></textarea>
   </label>
   <button type="button" onclick={() => (scanResult = { ocrText } as ScanResult)}>Scannen</button>
-  <button type="button" onclick={() => (step = 'capture')}>Erfassen</button>
-  <button type="button" onclick={() => (step = 'review')}>Zum Formular</button>
   {@render beforeHeader?.()}
   <label>
     Leistungserbringer
@@ -64,6 +61,10 @@
     <input type="number" bind:value={totalAmount} />
   </label>
   <label>
+    Rechnungsdatum
+    <input type="date" bind:value={invoiceDate} />
+  </label>
+  <label>
     Zahlungsziel
     <input type="date" bind:value={paymentDueDate} />
   </label>
@@ -71,4 +72,5 @@
   <span data-testid="stub-invoice-date">{invoiceDate}</span>
   <span data-testid="stub-invoice-number">{invoiceNumber}</span>
   <span data-testid="stub-scanned">{scanResult ? 'yes' : 'no'}</span>
+  {@render footer?.()}
 </div>

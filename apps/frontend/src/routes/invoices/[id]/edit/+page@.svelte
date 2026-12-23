@@ -167,7 +167,11 @@
       onSave={handleSave}
     >
       {#snippet cancel()}
-        <Button variant="outline" href={resolve('/invoices/[id]', { id: invoiceId })}>
+        <Button
+          variant="outline"
+          class="h-11 px-4"
+          href={resolve('/invoices/[id]', { id: invoiceId })}
+        >
           Abbrechen
         </Button>
       {/snippet}

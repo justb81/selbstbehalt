@@ -401,17 +401,42 @@ test.describe('axe: core flows', () => {
         'Alice Anders',
         'Rechnungsdatum: 15.03.2026',
         '250 Blutentnahme 2,3 5,36',
+        '75 Krankheitsbericht 3,5 26,53',
       ].join('\n'),
     );
     await uploadInvoice(page);
 
-    await expect(page.getByText('Gescannte Vorlage')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /^1 von 2 Positionen fällt auf/ }),
+    ).toBeFocused();
     await expect(page.getByRole('img', { name: /Vorschau der gescannten Rechnung/ })).toBeVisible();
     await expect(page.getByText('Ist die Rechnung für Alice Anders?')).toBeVisible();
     await expectNoViolations(page);
 
     await page.getByRole('button', { name: 'Andere Person' }).click();
     await expect(page.getByLabel('Versicherte Person')).toBeFocused();
+    await page.getByRole('button', { name: 'Rechnungsangaben ändern' }).click();
+    await expect(page.getByLabel('Leistungserbringer')).toBeVisible();
+    await expectNoViolations(page);
+
+    const change = page.getByRole('button', { name: 'Position 2 ändern' });
+    await change.click();
+    const dialog = page.getByRole('dialog', { name: 'Position ändern' });
+    await expect(dialog.getByText(/Krankheits- und Befundbericht/)).toBeVisible();
+    await dialog.getByRole('button', { name: /^Datum, Beschreibung/ }).click();
+    await expect(dialog.getByLabel('Beschreibung', { exact: true })).toBeVisible();
+    await expectNoViolations(page);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(change).toBeFocused();
+  });
+
+  test('invoice new form after a scan that is hardly readable', async ({ page }) => {
+    await mockBackend(page, { populated: true });
+    await page.goto('/invoices/new');
+    await stubScan(page, 'Praxis Dr. med. Mustermann');
+    await uploadInvoice(page);
+    await expect(page.getByRole('heading', { name: 'Die Rechnung ist kaum lesbar' })).toBeFocused();
     await expectNoViolations(page);
   });
 
@@ -690,16 +715,17 @@ test.describe('keyboard operability', () => {
     await page.getByRole('button', { name: 'Von Hand eintragen' }).click();
     const insured = page.locator('#field-insured');
     await expect(insured).toBeVisible();
+    await page.getByRole('button', { name: 'Rechnungsnummer und Zahlungsziel' }).click();
 
     await insured.focus();
     const seen = await tabbedIdsUntil(page, 'field-notes');
     const formFields = [
-      'field-date',
-      'field-due-date',
-      'field-number',
+      'field-total',
       'field-provider',
       'field-type',
-      'field-total',
+      'field-date',
+      'field-number',
+      'field-due-date',
       'field-notes',
     ];
     // Filtered, not compared wholesale: the controls of the positions sit between

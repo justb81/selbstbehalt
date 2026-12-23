@@ -9,7 +9,7 @@ import {
   position,
   STEIGERUNG_FLAG_REASON,
 } from '@selbstbehalt/shared/testing';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import type { InvoiceStatus } from '@selbstbehalt/shared';
 
 export const NOW = '2026-01-01T00:00:00.000Z';
@@ -367,6 +367,11 @@ export async function uploadInvoice(page: Page): Promise<void> {
     mimeType: 'image/png',
     buffer: PNG_1x1,
   });
+}
+
+/** The Rechnungskopf as text, which a scan leaves behind; its pencil opens the fields. */
+export function headerOf(page: Page): Locator {
+  return page.getByRole('button', { name: 'Rechnungsangaben ändern' }).locator('..');
 }
 
 /** Browser contexts for a phone; add {@link mockCamera} for the camera itself. */

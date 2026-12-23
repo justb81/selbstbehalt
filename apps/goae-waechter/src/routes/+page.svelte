@@ -28,7 +28,6 @@
   let positions = $state<ReviewPositionRow[]>([]);
   let scanResult = $state<ScanResult | null>(null);
 
-  let step = $state<'capture' | 'review'>('capture');
   /** Remounts the review: it keeps the page previews and more of its own. */
   let round = $state(0);
 
@@ -36,7 +35,6 @@
    *  blank invoice instead. */
   function reset(): void {
     round += 1;
-    step = 'capture';
     invoiceDate = todayIso();
     invoiceNumber = '';
     providerName = '';
@@ -81,14 +79,11 @@
         bind:totalAmount
         bind:positions
         bind:scanResult
-        bind:step
-      />
+      >
+        {#snippet footer()}
+          <Button variant="outline" class="h-11" onclick={reset}>Neue Rechnung prüfen</Button>
+        {/snippet}
+      </InvoiceReview>
     {/key}
-
-    {#if step === 'review'}
-      <div class="flex justify-end pt-4">
-        <Button variant="outline" onclick={reset}>Neue Rechnung prüfen</Button>
-      </div>
-    {/if}
   </CardContent>
 </Card>

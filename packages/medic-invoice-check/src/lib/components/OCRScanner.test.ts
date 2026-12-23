@@ -205,6 +205,19 @@ describe('OCRScanner', () => {
     expect(onScanned).not.toHaveBeenCalled();
   });
 
+  it('says why the last capture was not enough, and offers the same ways again', async () => {
+    const image = imageData(4, 4);
+    const notice = { title: 'Kaum lesbar', text: 'Erkannt ist nur die Praxis.', image };
+    const { rerender } = renderScanner({ deps: stubDeps(), notice });
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Kaum lesbar' })).toHaveFocus());
+    expect(screen.getByText('Erkannt ist nur die Praxis.')).toBeInTheDocument();
+    expect(button('Von Hand eintragen')).toBeInTheDocument();
+
+    await rerender({ notice: null });
+    expect(screen.queryByText('Kaum lesbar')).not.toBeInTheDocument();
+  });
+
   it('scans an `autoFile` immediately on mount, without user interaction', async () => {
     const onScanned = vi.fn<(r: ScanResult) => void>();
     const deps = stubDeps();

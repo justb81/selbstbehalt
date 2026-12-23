@@ -192,8 +192,23 @@ describe('InvoiceForm — create mode (wrapper)', () => {
     await user.click(screen.getByRole('button', { name: 'Rechnung speichern' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Bitte einen Gesamtbetrag > 0 eingeben.',
+      'Bitte einen Rechnungsbetrag über 0 € eingeben.',
     );
+  });
+
+  it('shows an error when the invoice has no date', async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(InvoiceForm, { props: { mode: 'create', insuredOptions: ONE_PERSON, onSave } });
+
+    await user.type(screen.getByRole('textbox', { name: /Leistungserbringer/i }), 'Praxis');
+    await user.clear(screen.getByLabelText('Rechnungsdatum'));
+    await user.click(screen.getByRole('button', { name: 'Rechnung speichern' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Bitte das Rechnungsdatum eingeben.',
+    );
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it('surfaces a formError prop as an alert', () => {
@@ -221,23 +236,6 @@ describe('InvoiceForm — create mode (wrapper)', () => {
     });
     // No cancel snippet passed — the submit button is still present.
     expect(screen.getByText('Rechnung speichern')).toBeInTheDocument();
-  });
-});
-
-describe('InvoiceForm — while capturing', () => {
-  it('offers nothing to fill in or to save, and keeps what was typed', async () => {
-    const user = userEvent.setup();
-    render(InvoiceForm, {
-      props: { mode: 'create', insuredOptions: INSURED_OPTIONS, onSave: vi.fn() },
-    });
-    await user.type(screen.getByRole('textbox', { name: 'Notizen' }), 'Knie');
-
-    await user.click(screen.getByRole('button', { name: 'Erfassen' }));
-    expect(screen.queryByRole('textbox', { name: 'Notizen' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Rechnung speichern' })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Zum Formular' }));
-    expect(screen.getByRole('textbox', { name: 'Notizen' })).toHaveValue('Knie');
   });
 });
 

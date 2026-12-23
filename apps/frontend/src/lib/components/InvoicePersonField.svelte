@@ -105,6 +105,7 @@
       disabled={disabled || options.length === 0}
       items={options.map((o) => ({ value: o.id, label: o.label }))}
       placeholder="Bitte wählen …"
+      triggerClass="w-full data-[size=default]:h-11"
       aria-describedby="person-hint"
     />
     <div id="person-hint" class="text-sm">

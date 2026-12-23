@@ -1,15 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
-import { render, screen, waitFor } from '@testing-library/svelte';
-import userEvent from '@testing-library/user-event';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-vi.mock('../ocr/scan-flow', async (importOriginal) => ({
-  // The row mapping is pure and runs for real.
-  ...(await importOriginal<typeof import('../ocr/scan-flow')>()),
-  DEFAULT_CONFIDENCE_THRESHOLD: 0.7,
-  toReviewPositions: vi.fn(() => []),
-}));
 
 // The recognition pipeline is stubbed, so a scan can be driven end-to-end.
 vi.mock('../ocr/scan-ocr', () => {
@@ -37,81 +30,160 @@ vi.mock('@selbstbehalt/fee-rules', async (importOriginal) => ({
   // The amount check is pure arithmetic and runs for real.
   ...(await importOriginal<typeof import('@selbstbehalt/fee-rules')>()),
   loadFeeTable: vi.fn(async () => ({ entries: [] })),
-  FEE_SCHEDULE_IDS: ['GOÄ', 'GOZ', 'GOT'],
-  SUPPORTED_INVOICE_SCHEDULES: ['GOÄ', 'GOZ'],
   loadFeeIndex: vi.fn(async () => new Map()),
-  lookupFeeEntry: vi.fn(async () => undefined),
-  detectProviderType: vi.fn(() => 'arzt'),
-  isAuslagenersatzDescription: vi.fn(() => false),
-  lookupPosition: vi.fn(() => ({ isValid: true, flags: [], feeSchedule: 'GOÄ' })),
-  parseInvoice: vi.fn(() => ({ positions: [], violations: [], printedTotal: null })),
-  // Default: pass positions through unchanged, as if no whole-invoice violation
-  // applied — matches the real function's no-violation fast path.
-  validatePositions: vi.fn((positions: unknown[]) => ({ positions, violations: [] })),
+  lookupFeeEntry: vi.fn(),
+  detectProviderType: vi.fn(),
+  lookupPosition: vi.fn(),
+  parseInvoice: vi.fn(),
+  validatePositions: vi.fn(),
 }));
 
 import InvoiceReviewTestHarness from './InvoiceReviewTestHarness.svelte';
 import type { ReviewPositionRow } from './invoice-review-types';
 import {
   detectProviderType,
+  lookupFeeEntry,
   lookupPosition,
   parseInvoice,
-  lookupFeeEntry,
   validatePositions,
+  type FeeEntry,
+  type ParsedInvoice,
+  type ParsedPosition,
 } from '@selbstbehalt/fee-rules';
-import { toReviewPositions } from '../ocr/scan-flow';
-import { loadAllInvoicePages } from '../ocr/scan-ocr';
-import { imageData } from '../test-utils/images';
+import { loadAllInvoicePages, recognizeInvoiceImage } from '../ocr/scan-ocr';
+import { imageData, ocrLine } from '../test-utils/images';
+
+const VALID = { isValid: true, flags: [], feeSchedule: 'GOÄ' } as unknown as ParsedPosition;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // A PDF with a text layer leaves the lines queued for the recognition behind.
+  vi.mocked(recognizeInvoiceImage).mockReset();
+  withRoom(false);
+  vi.mocked(lookupFeeEntry).mockResolvedValue(undefined);
+  vi.mocked(detectProviderType).mockReturnValue('arzt');
+  vi.mocked(lookupPosition).mockReturnValue(VALID);
+  vi.mocked(parseInvoice).mockReturnValue(parsedInvoice({}));
+  // As if no whole-invoice violation applied, like the real function's fast path.
+  vi.mocked(validatePositions).mockImplementation((positions) => ({ positions, violations: [] }));
 });
 
 const SAMPLE_POSITION: ReviewPositionRow = {
   goae_number: '1',
   goae_category: 'GOÄ',
-  quantity: 2,
+  quantity: 1,
   treatment_date: '2025-03-14',
   description: 'Beratung',
   multiplier: 2.3,
   base_amount: 4.66,
-  charged_amount: 10.73,
+  charged_amount: 10.72,
   is_valid: true,
   flag_reason: null,
   confidence: 1,
   benefit_category: null,
 };
 
-/** Two positions (GOÄ 605 + 612) that mutually exclude each other. */
-const EXCLUDES_POSITIONS: ReviewPositionRow[] = [
-  { ...SAMPLE_POSITION, goae_number: '605' },
-  { ...SAMPLE_POSITION, goae_number: '612' },
-];
-
-// Rendered as "⚠ {message}" (a separate text node before the interpolation),
-// so an exact-string query wouldn't match — search by substring instead.
-const EXCLUDES_605_612_MESSAGE = /Die Ziffern 605 und 612 sind nicht nebeneinander/;
-const EXCLUDES_605_612_REASON =
-  'Die Ziffern 605 und 612 sind nicht nebeneinander berechnungsfähig.';
-
-/** Mocks validatePositions to flag both given rows as mutually excluding, as
- *  GOÄ 605/612 do — persisted via each row's is_valid/flag_reason. */
-function mockExcludesViolation() {
-  vi.mocked(validatePositions).mockReturnValueOnce({
-    positions: [
-      {
-        isValid: false,
-        flags: [{ code: 'constraint_violation', reason: EXCLUDES_605_612_REASON }],
-        feeSchedule: 'GOÄ',
-      },
-      {
-        isValid: false,
-        flags: [{ code: 'constraint_violation', reason: EXCLUDES_605_612_REASON }],
-        feeSchedule: 'GOÄ',
-      },
-    ],
+/** An invoice as the parser reports it; a printed total alone makes it worth a review. */
+function parsedInvoice(parts: Partial<ParsedInvoice>): ParsedInvoice {
+  return {
+    invoiceDate: '2026-06-01',
+    paymentDueDate: null,
+    invoiceNumber: null,
+    providerName: 'Praxis Muster',
+    printedTotal: 107.4,
+    positions: [],
     violations: [],
-  } as never);
+    ...parts,
+  } as ParsedInvoice;
+}
+
+function parsedPosition(chargedAmount: number, parts: Partial<ParsedPosition> = {}) {
+  return {
+    ziffer: '1',
+    feeSchedule: 'GOÄ',
+    quantity: 1,
+    treatmentDate: '2026-06-01',
+    description: 'Beratung',
+    multiplier: 1,
+    baseAmount: chargedAmount,
+    chargedAmount,
+    isValid: true,
+    flags: [],
+    ...parts,
+  } as unknown as ParsedPosition;
+}
+
+const flagged = (reason: string) =>
+  ({
+    isValid: false,
+    flags: [{ code: 'constraint_violation', reason }],
+  }) as unknown as Partial<ParsedPosition>;
+
+const TOO_HIGH = 'Steigerungsfaktor 3,5 überschreitet den Regelhöchstsatz 2,3 (§5 GOÄ).';
+
+/** A phone, or a screen with room for the positions that pass. */
+function withRoom(matches: boolean) {
+  vi.spyOn(window, 'matchMedia').mockReturnValue({ matches } as MediaQueryList);
+}
+
+const SAMPLE_OCR_TEXT = 'Praxis Dr. med. Mustermann\n1  Beratung  2,3  10,72';
+
+const fileInput = () => screen.queryByLabelText('Rechnungsdateien (Bilder oder PDFs)');
+const totalInput = () => screen.getByRole('spinbutton', { name: /Rechnungsbetrag/i });
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const queryButton = (name: string | RegExp) => screen.queryByRole('button', { name });
+const positionButton = (n: number) => button(new RegExp(`Position ${n} ändern$`));
+
+/** Reads an invoice from a picture; `lines` are the recognised text lines. */
+async function scan(
+  parts: Partial<ParsedInvoice>,
+  { lines = ['Zeile 1'], confidence = 1, host = {} } = {},
+): Promise<UserEvent> {
+  vi.mocked(parseInvoice).mockReturnValueOnce(parsedInvoice(parts));
+  render(InvoiceReviewTestHarness, { props: { mode: 'create', ...host } });
+  return rescan(lines, confidence);
+}
+
+async function rescan(lines = ['Zeile 1'], confidence = 1): Promise<UserEvent> {
+  const user = userEvent.setup();
+  vi.mocked(recognizeInvoiceImage).mockResolvedValueOnce(
+    lines.map((text) => ocrLine(text, [], confidence)),
+  );
+  await user.upload(fileInput()!, new File(['x'], 'rechnung.png', { type: 'image/png' }));
+  await waitFor(() => expect(screen.queryByText('Text wird erkannt …')).not.toBeInTheDocument());
+  return user;
+}
+
+/** The dialog of one position, which has all its fields. */
+async function openPosition(user: UserEvent, n: number) {
+  await user.click(positionButton(n));
+  return within(await screen.findByRole('dialog'));
+}
+
+async function closeDialog(user: UserEvent) {
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+}
+
+async function removePosition(user: UserEvent, n: number) {
+  const dialog = await openPosition(user, n);
+  await user.click(dialog.getByRole('button', { name: 'Löschen' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+}
+
+async function retype(user: UserEvent, field: HTMLElement, value: string) {
+  await user.clear(field);
+  await user.type(field, value);
+}
+
+/**
+ * Picks an option of a bits-ui Select. jsdom reports no geometry, so role queries do not
+ * find the option; its `data-value` does. Waits for the scroll lock of the list to lift.
+ */
+async function pick(user: UserEvent, trigger: HTMLElement, value: string) {
+  await user.click(trigger);
+  await user.click(document.querySelector<HTMLElement>(`[data-value="${value}"]`)!);
+  await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
 }
 
 /** Real timers only — waits past the 400ms auto-revalidation debounce so a
@@ -120,32 +192,33 @@ async function waitPastDebounce() {
   await new Promise((r) => setTimeout(r, 500));
 }
 
-const SAMPLE_OCR_TEXT = 'Praxis Dr. med. Mustermann\n1  Beratung  2,3  10.73';
-
-describe('InvoiceReview — create mode', () => {
-  const fileInput = () => screen.queryByLabelText('Rechnungsdateien (Bilder oder PDFs)');
-
+describe('InvoiceReview — capturing', () => {
   it('starts with the capture alone and goes on to the form by hand', async () => {
     const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, { props: { mode: 'create', initialStep: 'capture' } });
+    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
     expect(fileInput()).toBeInTheDocument();
     expect(screen.queryByLabelText(/Rechnungsdatum/)).not.toBeInTheDocument();
+    // The host's fields and buttons wait, too: there is nothing to save yet.
+    expect(queryButton('Speichern')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Von Hand eintragen' }));
+    await user.click(button('Von Hand eintragen'));
 
     expect(fileInput()).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Von Hand eintragen' })).toHaveFocus();
     expect(screen.getByLabelText(/Rechnungsdatum/)).toBeInTheDocument();
-    expect(screen.getByText('Ohne Scan, von Hand eingetragen')).toHaveFocus();
+    expect(screen.getByText(/Noch keine Positionen/)).toBeInTheDocument();
+    expect(button('Speichern')).toBeInTheDocument();
+    expect(queryButton('Positionen neu einlesen')).not.toBeInTheDocument();
   });
 
   it('returns from a second capture without losing the form', async () => {
     const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, { props: { mode: 'create', initialStep: 'capture' } });
-    await user.click(screen.getByRole('button', { name: 'Von Hand eintragen' }));
+    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
+    await user.click(button('Von Hand eintragen'));
     await user.type(screen.getByLabelText(/Leistungserbringer/), 'Praxis Muster');
 
-    await user.click(screen.getByRole('button', { name: 'Rechnung aufnehmen' }));
-    await user.click(screen.getByRole('button', { name: 'Zurück zur Rechnung' }));
+    await user.click(button('Rechnung aufnehmen'));
+    await user.click(button('Zurück zur Rechnung'));
 
     expect(screen.getByLabelText(/Leistungserbringer/)).toHaveValue('Praxis Muster');
   });
@@ -153,9 +226,7 @@ describe('InvoiceReview — create mode', () => {
   it('scans a shared file at once, and only once (issue #158)', async () => {
     const user = userEvent.setup();
     const sharedFile = new File(['x'], 'geteilte-rechnung.pdf', { type: 'application/pdf' });
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'create', initialStep: 'capture', sharedFile },
-    });
+    render(InvoiceReviewTestHarness, { props: { mode: 'create', sharedFile } });
     const again = await screen.findByRole('button', { name: 'Neu aufnehmen' });
     expect(loadAllInvoicePages).toHaveBeenCalledOnce();
 
@@ -164,83 +235,192 @@ describe('InvoiceReview — create mode', () => {
     expect(loadAllInvoicePages).toHaveBeenCalledOnce();
   });
 
-  it('shows the "empty positions" hint initially', () => {
-    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
-    expect(screen.getByText(/Noch keine Positionen/)).toBeInTheDocument();
-  });
+  it('stays at the capture when hardly anything was read', async () => {
+    const user = await scan({ printedTotal: null });
 
-  it("keeps each position's own detected schedule after a scan, instead of overwriting it with the invoice's primary schedule (issue #249)", async () => {
-    // A Kieferorthopäde invoice (primary schedule GOZ) with one GOZ position and
-    // one Ä-prefixed GOÄ position, exactly as `toReviewPositions` would report them.
-    vi.mocked(detectProviderType).mockReturnValueOnce('kieferorthopaede');
-    vi.mocked(toReviewPositions).mockReturnValueOnce([
-      {
-        goae_number: '6070',
-        goae_category: 'GOZ',
-        quantity: 1,
-        treatment_date: '2026-04-13',
-        description: 'Einstellung der Kiefer, mittlerer Umfang',
-        multiplier: 3.5,
-        base_amount: 14.62,
-        charged_amount: 51.18,
-        is_valid: true,
-        flag_reason: null,
-        confidence: 1,
-        line_index: null,
-        benefit_category: null,
-      },
-      {
-        goae_number: 'Ä1',
-        goae_category: 'GOÄ',
-        quantity: 1,
-        treatment_date: '2026-04-13',
-        description: 'Beratung, auch telefonisch',
-        multiplier: 2.3,
-        base_amount: 4.66,
-        charged_amount: 10.72,
-        is_valid: true,
-        flag_reason: null,
-        confidence: 1,
-        line_index: null,
-        benefit_category: null,
-      },
-    ] satisfies ReviewPositionRow[]);
-
-    render(InvoiceReviewTestHarness, { props: { mode: 'create', initialStep: 'capture' } });
-    const file = new File(['x'], 'rechnung.png', { type: 'image/png' });
-    await userEvent.upload(screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'), file);
-
-    await waitFor(() =>
-      expect(document.getElementById('pos-0-kategorie')).toHaveTextContent('GOZ'),
-    );
-    expect(document.getElementById('pos-1-kategorie')).toHaveTextContent('GOÄ');
-  });
-
-  it('adds a position row when "Position hinzufügen" is clicked', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
-
-    await user.click(screen.getByRole('button', { name: 'Position hinzufügen' }));
-
-    expect(screen.queryByText(/Noch keine Positionen/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Position 1 entfernen/i })).toBeInTheDocument();
-  });
-
-  it('removes a position row when the delete button is clicked', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
-
-    await user.click(screen.getByRole('button', { name: 'Position hinzufügen' }));
-    await user.click(screen.getByRole('button', { name: /Position 1 entfernen/i }));
-
-    expect(screen.getByText(/Noch keine Positionen/)).toBeInTheDocument();
-  });
-
-  it('does not render the reparse button', () => {
-    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
+    expect(screen.getByRole('heading', { name: 'Die Rechnung ist kaum lesbar' })).toHaveFocus();
     expect(
-      screen.queryByRole('button', { name: 'Positionen neu einlesen' }),
-    ).not.toBeInTheDocument();
+      screen.getByText(/Erkannt sind nur die Praxis und das Datum, weder Positionen noch/),
+    ).toBeInTheDocument();
+    expect(fileInput()).toBeInTheDocument();
+    expect(queryButton('Speichern')).not.toBeInTheDocument();
+
+    // By hand it goes on with the little that was read.
+    await user.click(button('Von Hand eintragen'));
+    expect(screen.getByLabelText(/Leistungserbringer/)).toHaveValue('Praxis Muster');
+    expect(screen.getByText('Nicht erkannt: Rechnungsbetrag. Bitte ergänzen.')).toBeInTheDocument();
+  });
+
+  it('gives no advice on photographing for a PDF read from its text layer', async () => {
+    vi.mocked(loadAllInvoicePages).mockResolvedValueOnce([
+      { kind: 'text', lines: [ocrLine('Anschreiben')] },
+    ]);
+    await scan({ printedTotal: null });
+    expect(
+      screen.getByRole('heading', { name: 'In dem PDF ist keine Rechnung zu erkennen' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Tageslicht/)).not.toBeInTheDocument();
+  });
+
+  it('keeps what is in the form when a second capture is unreadable', async () => {
+    const user = await scan({ providerName: 'Praxis Eins' });
+    await user.click(button('Neu aufnehmen'));
+    vi.mocked(parseInvoice).mockReturnValueOnce(
+      parsedInvoice({ providerName: 'Praxis Zwei', printedTotal: null }),
+    );
+    await rescan();
+    expect(screen.getByText('Die Rechnung ist kaum lesbar')).toBeInTheDocument();
+
+    await user.click(button('Zurück zur Rechnung'));
+    expect(screen.getByText('Praxis Eins')).toBeInTheDocument();
+
+    // The notice belonged to that capture.
+    await user.click(button('Neu aufnehmen'));
+    expect(screen.queryByText('Die Rechnung ist kaum lesbar')).not.toBeInTheDocument();
+  });
+});
+
+describe('InvoiceReview — after a scan', () => {
+  it('answers first and keeps what passes to one line', async () => {
+    const user = await scan({
+      printedTotal: 107.4,
+      positions: [parsedPosition(80), parsedPosition(27.4, { description: 'Untersuchung' })],
+    });
+
+    expect(screen.getByRole('heading', { name: '2 Positionen passen' })).toHaveFocus();
+    expect(
+      screen.getByText('Die Summe stimmt mit dem Rechnungsbetrag überein.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Untersuchung')).not.toBeVisible();
+
+    await user.click(button(/^2 Positionen/));
+    expect(positionButton(2)).toHaveTextContent('Untersuchung');
+  });
+
+  it('puts the positions that need a look on top, with reason and read text', async () => {
+    const lines = ['Beratung 80,00', '75 Krankheitsbericht 3,5 27,40'];
+    await scan(
+      {
+        positions: [
+          parsedPosition(80, { sourceLineIndex: 0 }),
+          parsedPosition(27.4, { sourceLineIndex: 1, ...flagged(TOO_HIGH) }),
+        ],
+      },
+      { lines },
+    );
+
+    expect(screen.getByText('1 von 2 Positionen fällt auf')).toBeInTheDocument();
+    expect(screen.getByText('Die andere passt.')).toBeInTheDocument();
+    expect(screen.getByText(TOO_HIGH).closest('li')).toHaveTextContent(
+      'Gelesen: 75 Krankheitsbericht 3,5 27,40',
+    );
+    expect(button(/1 weitere Position passt/)).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('asks to compare an uncertainly read position, until the user confirms it', async () => {
+    // One poor line among good ones, so the page as a whole counts as readable.
+    vi.mocked(recognizeInvoiceImage).mockResolvedValueOnce(
+      [0.5, 1, 1, 1].map((confidence, i) => ocrLine(`Zeile ${i}`, [], confidence)),
+    );
+    vi.mocked(parseInvoice).mockReturnValueOnce(
+      parsedInvoice({ positions: [parsedPosition(107.4, { sourceLineIndex: 0 })] }),
+    );
+    const user = userEvent.setup();
+    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
+    await user.upload(fileInput()!, new File(['x'], 'rechnung.png', { type: 'image/png' }));
+
+    expect(await screen.findByText('Die Position fällt auf')).toBeInTheDocument();
+    expect(
+      screen.getByText('Unsicher gelesen. Bitte mit der Rechnung vergleichen.'),
+    ).toBeInTheDocument();
+
+    await user.click(button('Stimmt so'));
+    expect(screen.getByText('Die Position passt')).toBeInTheDocument();
+    // The button is gone with its row, so the focus goes to the list.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Positionen' })).toHaveFocus());
+  });
+
+  it('shows the passing positions right away where there is room', async () => {
+    withRoom(true);
+    await scan({ positions: [parsedPosition(107.4)] });
+    expect(button(/^1 Position/)).toHaveAttribute('aria-expanded', 'true');
+    expect(positionButton(1)).toBeVisible();
+  });
+
+  it('opens everything when the page as a whole was hard to read', async () => {
+    await scan({ positions: [parsedPosition(107.4)] }, { confidence: 0.4 });
+    expect(screen.getByText('Bitte alles prüfen')).toBeInTheDocument();
+    expect(button(/^1 Position/)).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('shows a position in the photo', async () => {
+    const user = await scan({
+      positions: [parsedPosition(107.4, { sourceLineIndex: 0, ...flagged(TOO_HIGH) })],
+    });
+    const photo = button('Gescannte Vorlage, 1 Seite');
+    expect(photo).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(button('Im Foto zeigen'));
+    expect(photo).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('shows the header as text and opens its fields on request', async () => {
+    const user = await scan({
+      invoiceNumber: 'R-42',
+      paymentDueDate: '2026-06-15',
+      positions: [parsedPosition(107.4)],
+    });
+    expect(screen.getByText('Praxis Muster')).toBeInTheDocument();
+    expect(
+      screen.getByText('Arzt · Rechnung vom 01.06.2026 · zahlbar bis 15.06.2026 · Nr. R-42'),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Rechnungsdatum/)).not.toBeInTheDocument();
+
+    await user.click(button('Rechnungsangaben ändern'));
+    expect(screen.getByRole('heading', { name: 'Rechnung' })).toHaveFocus();
+    await retype(user, screen.getByLabelText(/Leistungserbringer/), 'Praxis Beispiel');
+    await user.click(button('Fertig'));
+
+    expect(screen.getByText('Praxis Beispiel')).toBeInTheDocument();
+    expect(button('Rechnungsangaben ändern')).toHaveFocus();
+  });
+
+  it('asks for a date that was not read instead of passing off the prefilled one', async () => {
+    const user = await scan(
+      { invoiceDate: null, positions: [parsedPosition(107.4)] },
+      { host: { initialInvoiceDate: '2026-12-01' } },
+    );
+    expect(screen.getByText('Nicht erkannt: Rechnungsdatum. Bitte ergänzen.')).toBeInTheDocument();
+    const date = screen.getByLabelText(/Rechnungsdatum/);
+    expect(date).toHaveValue('');
+    expect(screen.getByLabelText('Zahlungsziel')).toHaveValue('');
+    expect(queryButton('Fertig')).not.toBeInTheDocument();
+
+    await user.type(date, '2026-06-01');
+    await waitFor(() => expect(screen.getByLabelText('Zahlungsziel')).toHaveValue('2026-07-01'));
+    await user.click(button('Fertig'));
+    expect(screen.getByText(/Rechnung vom 01.06.2026/)).toBeInTheDocument();
+  });
+
+  it("keeps each position's own detected schedule instead of the invoice's primary one (issue #249)", async () => {
+    // A Kieferorthopäde invoice (primary schedule GOZ) with one Ä-prefixed GOÄ position.
+    vi.mocked(detectProviderType).mockReturnValueOnce('kieferorthopaede');
+    const user = await scan({
+      positions: [
+        parsedPosition(51.18, { ziffer: '6070', feeSchedule: 'GOZ' }),
+        parsedPosition(10.72, { ziffer: 'Ä1', feeSchedule: 'GOÄ' }),
+      ],
+    });
+    await user.click(button(/^2 Positionen/));
+    for (const [n, schedule] of [
+      [1, 'GOZ'],
+      [2, 'GOÄ'],
+    ] as const) {
+      const dialog = await openPosition(user, n);
+      await user.click(dialog.getByRole('button', { name: /^Datum, Beschreibung/ }));
+      expect(dialog.getByLabelText('Kategorie')).toHaveTextContent(schedule);
+      await closeDialog(user);
+    }
   });
 });
 
@@ -250,7 +430,7 @@ describe('InvoiceReview — Zahlungsziel (issue #288)', () => {
 
   it('prefills the Zahlungsziel 30 days after the Rechnungsdatum', async () => {
     render(InvoiceReviewTestHarness, {
-      props: { mode: 'create', initialInvoiceDate: '2026-06-01' },
+      props: { mode: 'edit', initialInvoiceDate: '2026-06-01' },
     });
     await waitFor(() => expect(dueInput().value).toBe('2026-07-01'));
     expect(screen.getByText('Standard: 30 Tage nach Rechnungsdatum')).toBeInTheDocument();
@@ -258,7 +438,7 @@ describe('InvoiceReview — Zahlungsziel (issue #288)', () => {
 
   it('honours a custom default payment term', async () => {
     render(InvoiceReviewTestHarness, {
-      props: { mode: 'create', initialInvoiceDate: '2026-06-01', paymentTermDays: 14 },
+      props: { mode: 'edit', initialInvoiceDate: '2026-06-01', paymentTermDays: 14 },
     });
     await waitFor(() => expect(dueInput().value).toBe('2026-06-15'));
     expect(screen.getByText('Standard: 14 Tage nach Rechnungsdatum')).toBeInTheDocument();
@@ -267,7 +447,7 @@ describe('InvoiceReview — Zahlungsziel (issue #288)', () => {
   it('follows a corrected Rechnungsdatum while untouched', async () => {
     const user = userEvent.setup();
     render(InvoiceReviewTestHarness, {
-      props: { mode: 'create', initialInvoiceDate: '2026-06-01' },
+      props: { mode: 'edit', initialInvoiceDate: '2026-06-01' },
     });
     await waitFor(() => expect(dueInput().value).toBe('2026-07-01'));
 
@@ -281,7 +461,7 @@ describe('InvoiceReview — Zahlungsziel (issue #288)', () => {
   it('stops following the Rechnungsdatum once edited by hand', async () => {
     const user = userEvent.setup();
     render(InvoiceReviewTestHarness, {
-      props: { mode: 'create', initialInvoiceDate: '2026-06-01' },
+      props: { mode: 'edit', initialInvoiceDate: '2026-06-01' },
     });
     await waitFor(() => expect(dueInput().value).toBe('2026-07-01'));
 
@@ -303,7 +483,6 @@ describe('InvoiceReview — Zahlungsziel (issue #288)', () => {
         mode: 'edit',
         initialInvoiceDate: '2026-06-01',
         initialPaymentDueDate: '2026-06-15',
-        initialPositions: [{ ...SAMPLE_POSITION }],
       },
     });
     await waitPastDebounce();
@@ -312,67 +491,39 @@ describe('InvoiceReview — Zahlungsziel (issue #288)', () => {
   });
 
   it('takes the Zahlungsziel detected by the parser on a scan', async () => {
-    vi.mocked(parseInvoice).mockReturnValueOnce({
-      invoiceDate: '2026-06-01',
-      paymentDueDate: '2026-06-15',
-      positions: [],
-      violations: [],
-      printedTotal: null,
-    } as never);
-
-    render(InvoiceReviewTestHarness, { props: { mode: 'create', initialStep: 'capture' } });
-    const file = new File(['x'], 'rechnung.png', { type: 'image/png' });
-    await userEvent.upload(screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'), file);
-
-    await waitFor(() => expect(dueInput().value).toBe('2026-06-15'));
-    expect(screen.getByText('Laut Rechnung')).toBeInTheDocument();
+    const user = await scan({ paymentDueDate: '2026-06-15' });
+    await user.click(button('Rechnungsangaben ändern'));
+    expect(dueInput().value).toBe('2026-06-15');
+    expect(dueInput().parentElement).toHaveTextContent('Laut Rechnung');
   });
 
   it('falls back to the default term when the scan finds no Zahlungsziel', async () => {
-    vi.mocked(parseInvoice).mockReturnValueOnce({
-      invoiceDate: '2026-06-01',
-      paymentDueDate: null,
-      positions: [],
-      violations: [],
-      printedTotal: null,
-    } as never);
+    await scan({ paymentDueDate: null });
+    await waitFor(() => expect(screen.getByText(/zahlbar bis 01.07.2026/)).toBeInTheDocument());
+  });
 
-    render(InvoiceReviewTestHarness, { props: { mode: 'create', initialStep: 'capture' } });
-    const file = new File(['x'], 'rechnung.png', { type: 'image/png' });
-    await userEvent.upload(screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'), file);
+  it('is folded away with the Rechnungsnummer when entering by hand', async () => {
+    const user = userEvent.setup();
+    render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
+    await user.click(button('Von Hand eintragen'));
+    expect(screen.getByLabelText('Rechnungsnummer')).not.toBeVisible();
 
-    await waitFor(() => expect(dueInput().value).toBe('2026-07-01'));
+    await user.click(button('Rechnungsnummer und Zahlungsziel'));
+    expect(screen.getByLabelText('Rechnungsnummer')).toBeVisible();
+    expect(screen.getByLabelText('Zahlungsziel')).toBeVisible();
   });
 });
 
 describe('InvoiceReview — printed total against the sum of the positions', () => {
-  const totalInput = () => screen.getByRole('spinbutton', { name: /Rechnungsbetrag/i });
-  const position = (chargedAmount: number) => ({
-    ziffer: '1',
-    feeSchedule: 'GOÄ',
-    quantity: 1,
-    treatmentDate: '2026-06-01',
-    description: 'Beratung',
-    multiplier: 1,
-    baseAmount: chargedAmount,
-    chargedAmount,
-    isValid: true,
-    flags: [],
-  });
-
   /** Re-reads an invoice with the given line amounts and printed total. */
   async function reread(amounts: number[], printedTotal: number | null) {
     const user = userEvent.setup();
-    vi.mocked(parseInvoice).mockReturnValueOnce({
-      positions: amounts.map(position),
-      violations: [],
-      printedTotal,
-    } as never);
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', reparseOcrRaw: SAMPLE_OCR_TEXT },
-    });
-    await user.click(screen.getByRole('button', { name: 'Positionen neu einlesen' }));
-    await waitFor(() => expect(screen.getByText(`Position ${amounts.length}`)).toBeInTheDocument());
+    vi.mocked(parseInvoice).mockReturnValueOnce(
+      parsedInvoice({ positions: amounts.map((amount) => parsedPosition(amount)), printedTotal }),
+    );
+    render(InvoiceReviewTestHarness, { props: { mode: 'edit', reparseOcrRaw: SAMPLE_OCR_TEXT } });
+    await user.click(button('Positionen neu einlesen'));
+    await waitFor(() => expect(positionButton(amounts.length)).toBeInTheDocument());
     return user;
   }
 
@@ -394,11 +545,10 @@ describe('InvoiceReview — printed total against the sum of the positions', () 
     expect(totalInput()).toHaveValue(107.4);
     expect(screen.getByText(/Es fehlen 11,93.€/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Position hinzufügen' }));
-    expect(screen.getByText('Position 3')).toBeInTheDocument();
-    const amounts = screen.getAllByRole('spinbutton', { name: 'Betrag (€)' });
-    await user.clear(amounts.at(-1)!);
-    await user.type(amounts.at(-1)!, '11.93');
+    await user.click(button('Position hinzufügen'));
+    const dialog = within(await screen.findByRole('dialog'));
+    await retype(user, dialog.getByLabelText('Betrag (€)'), '11.93');
+    await user.click(dialog.getByRole('button', { name: 'Hinzufügen' }));
 
     expect(totalInput()).toHaveValue(107.4);
     await waitFor(() => expect(screen.queryByText(/Es fehlen/)).not.toBeInTheDocument());
@@ -408,24 +558,18 @@ describe('InvoiceReview — printed total against the sum of the positions', () 
     const user = await reread([80, 32.4], 107.4);
     expect(screen.getByText(/Die Positionen ergeben 5,00.€ zu viel/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Summe übernehmen' }));
+    await user.click(button('Summe übernehmen'));
     expect(totalInput()).toHaveValue(112.4);
     expect(screen.queryByText(/zu viel/)).not.toBeInTheDocument();
     // The total follows the positions again.
-    await user.click(screen.getByRole('button', { name: 'Position 1 entfernen' }));
+    await removePosition(user, 1);
     expect(totalInput()).toHaveValue(32.4);
   });
 
   it('takes the printed total from a scan', async () => {
-    vi.mocked(parseInvoice).mockReturnValueOnce({
-      positions: [],
-      violations: [],
-      printedTotal: 107.4,
-    } as never);
-    render(InvoiceReviewTestHarness, { props: { mode: 'create', initialStep: 'capture' } });
-    const file = new File(['x'], 'rechnung.png', { type: 'image/png' });
-    await userEvent.upload(screen.getByLabelText('Rechnungsdateien (Bilder oder PDFs)'), file);
-    await waitFor(() => expect(totalInput()).toHaveValue(107.4));
+    await scan({ printedTotal: 107.4 });
+    expect(screen.getByText(/^107,40.€$/)).toBeInTheDocument();
+    expect(screen.getByText('Keine Positionen erkannt')).toBeInTheDocument();
   });
 
   it('compares a typed total, and drops it again once the field is emptied', async () => {
@@ -434,19 +578,19 @@ describe('InvoiceReview — printed total against the sum of the positions', () 
       props: {
         mode: 'edit',
         initialPositions: [{ ...SAMPLE_POSITION }, { ...SAMPLE_POSITION }],
-        initialTotalAmount: 21.46,
+        initialTotalAmount: 21.44,
       },
     });
     expect(screen.getByText('Summe der Positionen')).toBeInTheDocument();
 
     await user.clear(totalInput());
     await user.type(totalInput(), '30');
-    expect(screen.getByText(/Es fehlen 8,54.€/)).toBeInTheDocument();
+    expect(screen.getByText(/Es fehlen 8,56.€/)).toBeInTheDocument();
 
     await user.clear(totalInput());
     expect(screen.queryByText(/Es fehlen/)).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Position 1 entfernen' }));
-    expect(totalInput()).toHaveValue(10.73);
+    await removePosition(user, 1);
+    expect(totalInput()).toHaveValue(10.72);
   });
 
   it('shows the gap of a stored invoice whose total deviates from its positions', () => {
@@ -457,652 +601,321 @@ describe('InvoiceReview — printed total against the sum of the positions', () 
         initialTotalAmount: 20,
       },
     });
-    expect(screen.getByText(/Es fehlen 9,27.€/)).toBeInTheDocument();
+    expect(screen.getByText(/Es fehlen 9,28.€/)).toBeInTheDocument();
   });
 });
 
 describe('InvoiceReview — edit mode', () => {
-  it('does not render the OCR scanner', () => {
+  function edit(host: Record<string, unknown> = {}) {
     render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
+      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }], ...host },
     });
-    expect(screen.queryByLabelText('Rechnungsdateien (Bilder oder PDFs)')).not.toBeInTheDocument();
+    return userEvent.setup();
+  }
+
+  it('shows the filled form without the capture', () => {
+    edit({ initialProviderName: 'Dr. Mustermann', initialInvoiceNumber: 'R-2025-042' });
+    expect(fileInput()).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Leistungserbringer/)).toHaveValue('Dr. Mustermann');
+    expect(screen.getByLabelText('Rechnungsnummer')).toHaveValue('R-2025-042');
+    expect(positionButton(1)).toHaveTextContent('Beratung');
+    expect(queryButton('Positionen neu einlesen')).not.toBeInTheDocument();
   });
 
-  it('pre-fills the header fields from the bound props', () => {
-    render(InvoiceReviewTestHarness, {
-      props: {
-        mode: 'edit',
-        initialProviderName: 'Dr. Mustermann',
-        initialInvoiceNumber: 'R-2025-042',
-      },
-    });
-    expect(screen.getByDisplayValue('Dr. Mustermann')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('R-2025-042')).toBeInTheDocument();
+  it('validates by itself, and again when Ziffer, Faktor, Anzahl or Betrag change', async () => {
+    const user = edit();
+    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
+    const dialog = await openPosition(user, 1);
+
+    for (const [field, value, expected] of [
+      ['Ziffer', '5', { ziffer: '5' }],
+      ['Faktor', '1.8', { multiplier: 1.8 }],
+      ['Anzahl', '3', { quantity: 3 }],
+      ['Betrag (€)', '15', { chargedAmount: 15 }],
+    ] as const) {
+      await retype(user, dialog.getByLabelText(field), value);
+      await waitFor(() =>
+        expect(lookupPosition).toHaveBeenLastCalledWith(
+          expect.objectContaining(expected),
+          expect.anything(),
+          expect.anything(),
+        ),
+      );
+    }
   });
 
-  it('pre-fills position rows from the bound props', () => {
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-    expect(screen.queryByText(/Noch keine Positionen/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Position 1 entfernen/i })).toBeInTheDocument();
+  it('does not validate again when an unrelated field like Beschreibung changes', async () => {
+    const user = edit();
+    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
+    const dialog = await openPosition(user, 1);
+    await user.click(dialog.getByRole('button', { name: /^Datum, Beschreibung/ }));
+    await user.type(dialog.getByLabelText('Beschreibung'), ' zusätzlich');
+
+    await waitPastDebounce();
+    expect(lookupPosition).toHaveBeenCalledOnce();
   });
 
-  it('does not collapse positions on initial mount, even when already valid (issue #207)', () => {
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-    expect(screen.getByRole('textbox', { name: 'Ziffer' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Position 1 minimieren' })).toBeInTheDocument();
-  });
-
-  it('minimizes and re-expands a position via its toggle button (issue #207)', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-
-    await user.click(screen.getByRole('button', { name: 'Position 1 minimieren' }));
-    // bits-ui's presence manager unmounts the collapsed content asynchronously.
-    await waitFor(() =>
-      expect(screen.queryByRole('textbox', { name: 'Ziffer' })).not.toBeInTheDocument(),
-    );
-    // Header stays visible while collapsed.
-    expect(screen.getByText('Position 1')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Position 1 entfernen/i })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Position 1 einblenden' }));
-    expect(screen.getByRole('textbox', { name: 'Ziffer' })).toBeInTheDocument();
-  });
-
-  it('collapses positions found valid after "Positionen neu einlesen", keeps flagged ones expanded (issue #207)', async () => {
-    const user = userEvent.setup();
-    vi.mocked(parseInvoice).mockReturnValueOnce({
-      positions: [
-        {
-          ziffer: '1',
-          feeSchedule: 'GOÄ',
-          quantity: 1,
-          treatmentDate: '2025-03-14',
-          description: 'Beratung',
-          multiplier: 2.3,
-          baseAmount: 4.66,
-          chargedAmount: 10.73,
-          isValid: true,
-          flags: [],
-        },
-        {
-          ziffer: '605',
-          feeSchedule: 'GOÄ',
-          quantity: 1,
-          treatmentDate: '2025-03-14',
-          description: 'Sonographie',
-          multiplier: 1.8,
-          baseAmount: 20,
-          chargedAmount: 36,
-          isValid: false,
-          flags: [{ code: 'constraint_violation', reason: EXCLUDES_605_612_REASON }],
-        },
-      ],
+  it('shows a whole-invoice violation on every position it involves, until it is solved', async () => {
+    const reason = 'Die Ziffern 605 und 612 sind nicht nebeneinander berechnungsfähig.';
+    vi.mocked(validatePositions).mockImplementation((positions) => ({
+      positions:
+        positions.length === 2
+          ? positions.map((p) => ({ ...p, ...flagged(reason) }) as ParsedPosition)
+          : positions,
       violations: [],
-      printedTotal: null,
-    } as never);
-
-    render(InvoiceReviewTestHarness, {
-      props: {
-        mode: 'edit',
-        initialPositions: [{ ...SAMPLE_POSITION }],
-        reparseOcrRaw: SAMPLE_OCR_TEXT,
-      },
+    }));
+    const user = edit({
+      initialPositions: ['605', '612'].map((goae_number) => ({ ...SAMPLE_POSITION, goae_number })),
     });
+    await waitFor(() => expect(screen.getAllByText(reason)).toHaveLength(2));
 
-    await user.click(screen.getByRole('button', { name: 'Positionen neu einlesen' }));
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Position 1 einblenden' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Position 2 minimieren' })).toBeInTheDocument();
-    });
-    await waitFor(() => expect(screen.getAllByRole('textbox', { name: 'Ziffer' })).toHaveLength(1));
+    await removePosition(user, 1);
+    await waitFor(() => expect(screen.queryByText(reason)).not.toBeInTheDocument());
+    expect(positionButton(1)).toHaveTextContent('612');
   });
 
-  it('"Alle einklappen"/"Alle ausklappen" toggle every position at once, including flagged ones (issue #207)', async () => {
-    mockExcludesViolation();
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: EXCLUDES_POSITIONS.map((p) => ({ ...p })) },
+  it('says so when the validation fails', async () => {
+    vi.mocked(lookupPosition).mockImplementation(() => {
+      throw new Error('Tabelle fehlt');
     });
-    await waitFor(() => expect(screen.getAllByText(EXCLUDES_605_612_MESSAGE)).toHaveLength(2));
+    edit();
+    expect(await screen.findByText('Tabelle fehlt')).toBeInTheDocument();
+  });
 
-    await user.click(screen.getByRole('button', { name: 'Alle einklappen' }));
-    await waitFor(() =>
-      expect(screen.queryAllByRole('textbox', { name: 'Ziffer' })).toHaveLength(0),
+  it('reads the positions anew from the stored text', async () => {
+    const user = edit({ reparseOcrRaw: SAMPLE_OCR_TEXT });
+    vi.mocked(parseInvoice).mockReturnValueOnce(
+      parsedInvoice({ positions: [parsedPosition(80, { description: 'Neu gelesen' })] }),
     );
+    await user.click(button('Positionen neu einlesen'));
+    await waitFor(() => expect(positionButton(1)).toHaveTextContent('Neu gelesen'));
 
-    await user.click(screen.getByRole('button', { name: 'Alle ausklappen' }));
-    expect(screen.getAllByRole('textbox', { name: 'Ziffer' })).toHaveLength(2);
-  });
-
-  it('automatically revalidates positions after mount, without needing a button', async () => {
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
+    vi.mocked(parseInvoice).mockImplementationOnce(() => {
+      throw new Error('Text nicht lesbar');
     });
-    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-    expect(screen.queryByRole('button', { name: 'Positionen prüfen' })).not.toBeInTheDocument();
-  });
-
-  it('re-validates again when the Ziffer of a position changes', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-    vi.mocked(lookupPosition).mockClear();
-
-    const zifferInput = screen.getByRole('textbox', { name: 'Ziffer' });
-    await user.clear(zifferInput);
-    await user.type(zifferInput, '5');
-
-    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-  });
-
-  it('re-validates again when Anzahl changes (feeds the maxAmount/Höchstwert check)', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-    vi.mocked(lookupPosition).mockClear();
-
-    const anzahlInput = screen.getByRole('spinbutton', { name: 'Anz.' });
-    await user.clear(anzahlInput);
-    await user.type(anzahlInput, '3');
-
-    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-  });
-
-  it('does not re-validate when an unrelated field like Beschreibung changes', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-    vi.mocked(lookupPosition).mockClear();
-
-    await user.type(screen.getByRole('textbox', { name: 'Beschreibung' }), ' zusätzlich');
-
-    await waitPastDebounce();
-    expect(lookupPosition).not.toHaveBeenCalled();
-  });
-
-  it('shows a whole-invoice constraint violation inline (e.g. GOÄ 605+612)', async () => {
-    mockExcludesViolation();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: EXCLUDES_POSITIONS.map((p) => ({ ...p })) },
-    });
-
-    // The violation is shown inline on every position it involves — here both
-    // rows, since 605 and 612 are mutually excluding each other.
-    await waitFor(() => expect(screen.getAllByText(EXCLUDES_605_612_MESSAGE)).toHaveLength(2));
-  });
-
-  it('highlights a position card that has a whole-invoice constraint violation', async () => {
-    mockExcludesViolation();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: EXCLUDES_POSITIONS.map((p) => ({ ...p })) },
-    });
-
-    await waitFor(() => {
-      const removeButtons = screen.getAllByRole('button', { name: /entfernen/i });
-      for (const btn of removeButtons) {
-        expect(btn.closest('[data-slot="card"]')).toHaveClass('bg-warning/10', 'ring-warning/50');
-      }
-    });
-  });
-
-  it('clears a shown violation once removing a position triggers a fresh revalidation', async () => {
-    mockExcludesViolation();
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: EXCLUDES_POSITIONS.map((p) => ({ ...p })) },
-    });
-    await waitFor(() => expect(screen.getAllByText(EXCLUDES_605_612_MESSAGE)).toHaveLength(2));
-
-    await user.click(screen.getByRole('button', { name: 'Position 1 entfernen' }));
-
-    // Removing a position changes the position set, so the debounced
-    // auto-revalidation effect fires again — validatePositions (back to its
-    // no-violation default mock) clears the now-stale flag.
-    await waitFor(() =>
-      expect(screen.queryByText(EXCLUDES_605_612_MESSAGE)).not.toBeInTheDocument(),
-    );
-  });
-
-  it('offers "Auslagenersatz" in the Kat.-dropdown and skips lookupPosition for it', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-    // Let the initial mount's own auto-revalidation (still GOÄ) settle first.
-    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-    vi.mocked(lookupPosition).mockClear();
-
-    // The Kategorie field is a shadcn (bits-ui) Select: a trigger button that opens a
-    // floating-ui listbox. jsdom always reports zero-size geometry, so role-based queries
-    // can't find the option — select it by its stable data-value attribute instead.
-    const categoryTrigger = document.getElementById('pos-0-kategorie') as HTMLElement;
-    expect(categoryTrigger).toBeInTheDocument();
-    await user.click(categoryTrigger);
-    const auslagenersatzOption = document.querySelector(
-      '[data-value="Auslagenersatz"]',
-    ) as HTMLElement;
-    expect(auslagenersatzOption).toBeInTheDocument();
-    await user.click(auslagenersatzOption);
-    await waitFor(() => expect(categoryTrigger).toHaveTextContent('Auslagenersatz (§10 GOÄ)'));
-    // Selecting the item closes the listbox asynchronously; wait for the body's
-    // scroll-lock (pointer-events: none) to lift before interacting with anything else.
-    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'));
-
-    // Wait past the debounce window: the auto-revalidation the category change
-    // triggers must skip lookupPosition entirely for an Auslagenersatz row.
-    await waitPastDebounce();
-    expect(lookupPosition).not.toHaveBeenCalled();
-  });
-
-  it('does not offer "GOT" in the Kategorie dropdown (issues #183/#224)', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-
-    const categoryTrigger = document.getElementById('pos-0-kategorie') as HTMLElement;
-    await user.click(categoryTrigger);
-    expect(document.querySelector('[data-value="GOÄ"]')).toBeInTheDocument();
-    expect(document.querySelector('[data-value="GOZ"]')).toBeInTheDocument();
-    expect(document.querySelector('[data-value="GOT"]')).not.toBeInTheDocument();
-
-    // Close the listbox instead of leaving it open: bits-ui's body scroll-lock
-    // clears `pointer-events: none` on a real (non-fake) 24ms timer, so a
-    // subsequent test's click can otherwise flake if it fires just before it.
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'));
-  });
-
-  it('still displays and keeps a legacy "GOT" row instead of blanking it', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: {
-        mode: 'edit',
-        initialPositions: [{ ...SAMPLE_POSITION, goae_category: 'GOT' }],
-      },
-    });
-    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-
-    const categoryTrigger = document.getElementById('pos-0-kategorie') as HTMLElement;
-    // The row's own (otherwise unofferred) value must still render, not a blank placeholder.
-    expect(categoryTrigger).toHaveTextContent('GOT');
-
-    await user.click(categoryTrigger);
-    expect(document.querySelector('[data-value="GOT"]')).toBeInTheDocument();
-    expect(document.querySelector('[data-value="GOÄ"]')).toBeInTheDocument();
-    expect(document.querySelector('[data-value="GOZ"]')).toBeInTheDocument();
-
-    // Close the listbox instead of leaving it open: bits-ui's body scroll-lock
-    // clears `pointer-events: none` on a real (non-fake) 24ms timer, so a
-    // subsequent test's click can otherwise flake if it fires just before it.
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'));
-  });
-
-  it('shows "Positionen neu einlesen" when reparseOcrRaw is provided', () => {
-    render(InvoiceReviewTestHarness, {
-      props: {
-        mode: 'edit',
-        initialPositions: [{ ...SAMPLE_POSITION }],
-        reparseOcrRaw: SAMPLE_OCR_TEXT,
-      },
-    });
-    expect(screen.getByRole('button', { name: 'Positionen neu einlesen' })).toBeInTheDocument();
-  });
-
-  it('does not show "Positionen neu einlesen" when reparseOcrRaw is null', () => {
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-    expect(
-      screen.queryByRole('button', { name: 'Positionen neu einlesen' }),
-    ).not.toBeInTheDocument();
-  });
-
-  it('calls parseInvoice when "Positionen neu einlesen" is clicked', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: {
-        mode: 'edit',
-        initialPositions: [{ ...SAMPLE_POSITION }],
-        reparseOcrRaw: SAMPLE_OCR_TEXT,
-      },
-    });
-
-    await user.click(screen.getByRole('button', { name: 'Positionen neu einlesen' }));
-
-    await waitFor(() => expect(parseInvoice).toHaveBeenCalledOnce());
-  });
-
-  it('looks up the fee entry when the fee info icon is clicked on a position', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-
-    await user.click(screen.getByTitle('Gebührenverzeichnis-Eintrag anzeigen'));
-
-    await waitFor(() => expect(lookupFeeEntry).toHaveBeenCalledWith('GOÄ', '1'));
-  });
-
-  it('recalculates Betrag when Faktor changes, and Rechnungsbetrag with it', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-
-    const faktorInput = screen.getByRole('spinbutton', { name: 'Faktor' });
-    await user.clear(faktorInput);
-    await user.type(faktorInput, '3');
-
-    // base_amount (4.66) × multiplier (3) × quantity (2) = 27.96
-    const betragInput = screen.getByRole('spinbutton', { name: 'Betrag (€)' });
-    await waitFor(() => expect(betragInput).toHaveValue(27.96));
-    const totalInput = screen.getByRole('spinbutton', { name: /Rechnungsbetrag/i });
-    await waitFor(() => expect(totalInput).toHaveValue(27.96));
-  });
-
-  it('recalculates Rechnungsbetrag when a position Betrag is edited directly', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-
-    const betragInput = screen.getByRole('spinbutton', { name: 'Betrag (€)' });
-    await user.clear(betragInput);
-    await user.type(betragInput, '15');
-
-    const totalInput = screen.getByRole('spinbutton', { name: /Rechnungsbetrag/i });
-    await waitFor(() => expect(totalInput).toHaveValue(15));
-  });
-
-  it('recalculates Rechnungsbetrag when a position is removed (issue #287)', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: {
-        mode: 'edit',
-        initialPositions: [{ ...SAMPLE_POSITION }, { ...SAMPLE_POSITION }],
-        initialTotalAmount: 21.46,
-      },
-    });
-
-    const totalInput = screen.getByRole('spinbutton', { name: /Rechnungsbetrag/i });
-    expect(totalInput).toHaveValue(21.46);
-
-    await user.click(screen.getByRole('button', { name: 'Position 1 entfernen' }));
-
-    // Only one position (charged_amount 10.73) remains.
-    await waitFor(() => expect(totalInput).toHaveValue(10.73));
-  });
-
-  it('re-validates again when Betrag changes (checked against Basis × Faktor × Anzahl)', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-    vi.mocked(lookupPosition).mockClear();
-
-    const betragInput = screen.getByRole('spinbutton', { name: 'Betrag (€)' });
-    await user.clear(betragInput);
-    await user.type(betragInput, '15');
-
-    await waitFor(() =>
-      expect(lookupPosition).toHaveBeenCalledWith(
-        expect.objectContaining({ chargedAmount: 15 }),
-        expect.anything(),
-        expect.anything(),
-      ),
-    );
+    await user.click(button('Positionen neu einlesen'));
+    expect(await screen.findByText('Text nicht lesbar')).toBeInTheDocument();
   });
 
   it('offers the calculated amount on a flagged position whose Betrag deviates', async () => {
-    const user = userEvent.setup();
     vi.mocked(lookupPosition).mockReturnValueOnce({
-      isValid: false,
-      flags: [{ code: 'amount_mismatch', reason: 'Betrag passt nicht zur Ziffer.' }],
-      feeSchedule: 'GOÄ',
-    } as never);
-    render(InvoiceReviewTestHarness, {
-      props: {
-        mode: 'edit',
-        initialPositions: [
-          { ...SAMPLE_POSITION, base_amount: 5.83, quantity: 1, charged_amount: 18.41 },
-        ],
-        initialTotalAmount: 18.41,
-      },
+      ...VALID,
+      ...flagged('Betrag passt nicht zur Ziffer.'),
+    } as ParsedPosition);
+    const user = edit({
+      initialPositions: [{ ...SAMPLE_POSITION, base_amount: 5.83, charged_amount: 18.41 }],
+      initialTotalAmount: 18.41,
     });
 
     await user.click(await screen.findByRole('button', { name: /13,41.€ übernehmen/ }));
 
-    expect(screen.getByRole('spinbutton', { name: 'Betrag (€)' })).toHaveValue(13.41);
-    expect(screen.getByRole('spinbutton', { name: /Rechnungsbetrag/i })).toHaveValue(13.41);
+    expect(totalInput()).toHaveValue(13.41);
     await waitFor(() =>
       expect(screen.queryByText('Betrag passt nicht zur Ziffer.')).not.toBeInTheDocument(),
     );
-    expect(screen.queryByRole('button', { name: /13,41.€ übernehmen/ })).not.toBeInTheDocument();
-  });
-
-  it('looks up the fee entry when Ziffer changes, to recalculate Basis', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-
-    const zifferInput = screen.getByRole('textbox', { name: 'Ziffer' });
-    await user.clear(zifferInput);
-    await user.type(zifferInput, '5');
-    await user.tab();
-
-    await waitFor(() => expect(lookupFeeEntry).toHaveBeenCalledWith('GOÄ', '5'));
-  });
-
-  it('hides Ziffer/Faktor but keeps Basis and a read-only Gesamtbetrag for Auslagenersatz', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-
-    expect(screen.getByRole('textbox', { name: 'Ziffer' })).toBeInTheDocument();
-    expect(screen.getByRole('spinbutton', { name: 'Faktor' })).toBeInTheDocument();
-    expect(screen.getByRole('spinbutton', { name: 'Basis (€)' })).toBeInTheDocument();
-    // GOÄ rows have a directly-editable "Betrag (€)".
-    expect(screen.getByRole('spinbutton', { name: 'Betrag (€)' })).toBeInTheDocument();
-
-    const categoryTrigger = document.getElementById('pos-0-kategorie') as HTMLElement;
-    await user.click(categoryTrigger);
-    const auslagenersatzOption = document.querySelector(
-      '[data-value="Auslagenersatz"]',
-    ) as HTMLElement;
-    await user.click(auslagenersatzOption);
-    await waitFor(() => expect(categoryTrigger).toHaveTextContent('Auslagenersatz (§10 GOÄ)'));
-    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'));
-
-    expect(screen.queryByRole('textbox', { name: 'Ziffer' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('spinbutton', { name: 'Faktor' })).not.toBeInTheDocument();
-    // Basis stays visible (amount = Anzahl × Basis); the total is now a read-only Gesamtbetrag.
-    expect(screen.getByRole('spinbutton', { name: 'Basis (€)' })).toBeInTheDocument();
-    expect(screen.getByRole('spinbutton', { name: 'Anz.' })).toBeInTheDocument();
-    expect(screen.queryByRole('spinbutton', { name: 'Betrag (€)' })).not.toBeInTheDocument();
-    const gesamt = screen.getByRole('spinbutton', { name: 'Gesamtbetrag (€)' });
-    expect(gesamt).toHaveAttribute('readonly');
-  });
-
-  it('offers "Arznei-/Hilfsmittel" and computes Gesamtbetrag = Anzahl × Basis', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-    vi.mocked(lookupPosition).mockClear();
-
-    const categoryTrigger = document.getElementById('pos-0-kategorie') as HTMLElement;
-    await user.click(categoryTrigger);
-    const arzneiOption = document.querySelector(
-      '[data-value="Arznei-/Hilfsmittel"]',
-    ) as HTMLElement;
-    expect(arzneiOption).toBeInTheDocument();
-    await user.click(arzneiOption);
-    await waitFor(() => expect(categoryTrigger).toHaveTextContent('Arznei-/Hilfsmittel'));
-    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'));
-
-    // No Ziffer to look up for a non-fee-schedule category.
-    await waitPastDebounce();
-    expect(lookupPosition).not.toHaveBeenCalled();
-
-    // Gesamtbetrag is read-only and recomputed from Anzahl × Basis.
-    const basis = screen.getByRole('spinbutton', { name: 'Basis (€)' });
-    const gesamt = screen.getByRole('spinbutton', { name: 'Gesamtbetrag (€)' });
-    expect(gesamt).toHaveAttribute('readonly');
-    await user.clear(basis);
-    await user.type(basis, '15');
-    // SAMPLE_POSITION.quantity is 2 → 2 × 15 = 30.
-    await waitFor(() => expect(gesamt).toHaveValue(30));
+    expect(queryButton(/13,41.€ übernehmen/)).not.toBeInTheDocument();
   });
 });
 
-describe('InvoiceReview — Leistungsbereich picker (benefit_category)', () => {
-  const LEISTUNGSBEREICH_LABEL = 'Leistungsbereich (Erstattung)';
-
-  it('is hidden by default (tariff-agnostic, e.g. GOÄ-Wächter demo)', async () => {
-    render(InvoiceReviewTestHarness, {
-      props: { mode: 'edit', initialPositions: [{ ...SAMPLE_POSITION }] },
-    });
-    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
-    expect(screen.queryByText(LEISTUNGSBEREICH_LABEL)).not.toBeInTheDocument();
-  });
-
-  it('seeds the picker from the fee table when enabled', async () => {
-    vi.mocked(lookupPosition).mockReturnValue({
-      isValid: true,
-      flags: [],
-      feeSchedule: 'GOÄ',
-      benefitCategory: 'zahnbehandlung',
-    } as never);
+describe('InvoiceReview — the dialog of a position', () => {
+  function edit(position: Partial<ReviewPositionRow> = {}, host: Record<string, unknown> = {}) {
     render(InvoiceReviewTestHarness, {
       props: {
         mode: 'edit',
-        showBenefitCategory: true,
-        initialProviderType: 'kieferorthopaede',
-        initialPositions: [{ ...SAMPLE_POSITION }],
+        initialPositions: [{ ...SAMPLE_POSITION, ...position }],
+        initialTotalAmount: position.charged_amount ?? SAMPLE_POSITION.charged_amount,
+        ...host,
       },
     });
-    const trigger = document.getElementById('pos-0-leistungsbereich') as HTMLElement;
-    expect(trigger).toBeInTheDocument();
-    await waitFor(() => expect(trigger).toHaveTextContent('Zahnbehandlung'));
+    return userEvent.setup();
+  }
+  const more = (dialog: ReturnType<typeof within>) =>
+    dialog.getByRole('button', { name: /^Datum, Beschreibung/ });
+
+  it('recalculates Betrag and Rechnungsbetrag, and applies the change', async () => {
+    const user = edit({ quantity: 2, charged_amount: 21.44 });
+    const dialog = await openPosition(user, 1);
+    await retype(user, dialog.getByLabelText('Faktor'), '3');
+    // base_amount (4.66) × multiplier (3) × quantity (2) = 27.96
+    expect(dialog.getByLabelText('Betrag (€)')).toHaveValue(27.96);
+
+    await user.click(dialog.getByRole('button', { name: 'Übernehmen' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(positionButton(1)).toHaveTextContent(/4,66.€ × 3,00 × 2/);
+    expect(totalInput()).toHaveValue(27.96);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Positionen' })).toHaveFocus());
   });
 
-  it('falls back to the provider default when the fee table has no category', async () => {
-    // A prior test's mockReturnValue persists across clearAllMocks (it clears calls,
-    // not implementations), so set the no-benefitCategory return explicitly here.
-    vi.mocked(lookupPosition).mockReturnValue({
-      isValid: true,
-      flags: [],
-      feeSchedule: 'GOÄ',
-    } as never);
-    render(InvoiceReviewTestHarness, {
-      props: {
-        mode: 'edit',
-        showBenefitCategory: true,
-        initialProviderType: 'kieferorthopaede',
-        initialPositions: [{ ...SAMPLE_POSITION }],
-      },
-    });
-    const trigger = document.getElementById('pos-0-leistungsbereich') as HTMLElement;
-    await waitFor(() => expect(trigger).toHaveTextContent('Kieferorthopädie'));
+  it('puts everything back when it is closed without applying', async () => {
+    const user = edit();
+    const dialog = await openPosition(user, 1);
+    await retype(user, dialog.getByLabelText('Betrag (€)'), '15');
+    expect(totalInput()).toHaveValue(15);
+
+    await closeDialog(user);
+    expect(positionButton(1)).toHaveTextContent(/10,72.€/);
+    expect(totalInput()).toHaveValue(10.72);
   });
 
-  it('keeps a manual override across auto-revalidation', async () => {
-    // The fee-table lookup would say "ambulant", but the pinned override must win.
-    vi.mocked(lookupPosition).mockReturnValue({
-      isValid: true,
-      flags: [],
-      feeSchedule: 'GOÄ',
-      benefitCategory: 'ambulant',
-    } as never);
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: {
-        mode: 'edit',
-        showBenefitCategory: true,
-        initialProviderType: 'arzt',
-        initialPositions: [
-          { ...SAMPLE_POSITION, benefit_category: 'zahnersatz', benefit_category_overridden: true },
-        ],
-      },
-    });
-    const trigger = document.getElementById('pos-0-leistungsbereich') as HTMLElement;
-    await waitFor(() => expect(trigger).toHaveTextContent('Zahnersatz'));
+  it('discards a new position that is not added', async () => {
+    const user = edit();
+    await user.click(button('Position hinzufügen'));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Position hinzufügen' }));
+    await waitFor(() => expect(dialog.getByLabelText('Ziffer')).toHaveFocus());
+    expect(dialog.queryByRole('button', { name: 'Löschen' })).not.toBeInTheDocument();
+    await retype(user, dialog.getByLabelText('Betrag (€)'), '15');
 
-    // Force another revalidation via a Faktor change — the override still holds.
-    const faktor = screen.getByRole('spinbutton', { name: 'Faktor' });
-    await user.clear(faktor);
-    await user.type(faktor, '1.8');
-    await waitPastDebounce();
-    expect(trigger).toHaveTextContent('Zahnersatz');
+    await closeDialog(user);
+    expect(screen.queryByText('Ohne Ziffer')).not.toBeInTheDocument();
+    expect(totalInput()).toHaveValue(10.72);
   });
 
-  it('re-derives the automatic category when the override is reset', async () => {
-    const user = userEvent.setup();
-    render(InvoiceReviewTestHarness, {
-      props: {
-        mode: 'edit',
-        showBenefitCategory: true,
-        initialProviderType: 'arzt',
-        initialPositions: [
-          { ...SAMPLE_POSITION, benefit_category: 'zahnersatz', benefit_category_overridden: true },
-        ],
-      },
-    });
-    const trigger = document.getElementById('pos-0-leistungsbereich') as HTMLElement;
-    await waitFor(() => expect(trigger).toHaveTextContent('Zahnersatz'));
+  it('does not complain about a new position before there is a Ziffer', async () => {
+    const reason = 'Keine GOÄ-Ziffer erkannt.';
+    vi.mocked(lookupPosition).mockReturnValue({ ...VALID, ...flagged(reason) } as ParsedPosition);
+    const user = edit({}, { initialPositions: [] });
+    await user.click(button('Position hinzufügen'));
+    const dialog = within(await screen.findByRole('dialog'));
+    await waitFor(() => expect(lookupPosition).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByText(reason)).toBeInTheDocument());
+    expect(dialog.queryByText(reason)).not.toBeInTheDocument();
 
-    await user.click(
-      screen.getByRole('button', {
-        name: 'Leistungsbereich für Position 1 automatisch bestimmen',
-      }),
+    await user.type(dialog.getByLabelText('Ziffer'), '9999');
+    expect(dialog.getByText(reason)).toBeInTheDocument();
+  });
+
+  it('shows the official entry of the Ziffer and takes over its Einfachsatz', async () => {
+    vi.mocked(lookupFeeEntry).mockImplementation(async (_, code) =>
+      code === '5'
+        ? ({
+            description: 'Symptombezogene Untersuchung',
+            baseAmount: 4.66,
+            maxMultiplier: 2.3,
+            notes: ['Nicht neben Ziffer 6.'],
+          } as unknown as FeeEntry)
+        : undefined,
     );
-    // lookupFeeEntry is mocked empty → no fee entry → provider default (arzt → ambulant).
-    await waitFor(() => expect(trigger).toHaveTextContent('Ambulant'));
-    // Reset removes the pin, so the reset affordance disappears.
+    const user = edit({ base_amount: 10, charged_amount: 23 });
+    const dialog = await openPosition(user, 1);
     expect(
-      screen.queryByRole('button', {
-        name: 'Leistungsbereich für Position 1 automatisch bestimmen',
-      }),
-    ).not.toBeInTheDocument();
+      await dialog.findByText('GOÄ 1 steht nicht im Gebührenverzeichnis.'),
+    ).toBeInTheDocument();
+
+    await retype(user, dialog.getByLabelText('Ziffer'), '5');
+    expect(await dialog.findByText('Symptombezogene Untersuchung')).toBeInTheDocument();
+    expect(dialog.getByText(/einfach 4,66.€, höchstens 2,30-fach/)).toBeInTheDocument();
+    expect(dialog.getByText('Nicht neben Ziffer 6.')).toBeInTheDocument();
+
+    await user.tab();
+    await waitFor(() => expect(dialog.getByLabelText('Betrag (€)')).toHaveValue(10.72));
   });
 
-  it('offers the picker for an Arznei-/Hilfsmittel position too', async () => {
-    // The Leistungsbereich alone decides the reimbursement, for the non-fee-schedule
-    // categories as well — that is what lets a Sanitätshaus-Rechnung be booked as
-    // `hilfsmittel` and come out non-reimbursable under a tariff without that Baustein.
-    render(InvoiceReviewTestHarness, {
-      props: {
-        mode: 'edit',
-        showBenefitCategory: true,
-        initialPositions: [
-          { ...SAMPLE_POSITION, goae_category: 'Arznei-/Hilfsmittel', goae_number: '' },
-        ],
-      },
-    });
+  it('offers the calculated Betrag', async () => {
+    const user = edit({ charged_amount: 12 });
+    const dialog = await openPosition(user, 1);
+    await user.click(dialog.getByRole('button', { name: /10,72.€ übernehmen/ }));
+    expect(dialog.getByLabelText('Betrag (€)')).toHaveValue(10.72);
+  });
+
+  it.each([
+    ['Auslagenersatz', 'Auslagenersatz (§10 GOÄ)'],
+    ['Arznei-/Hilfsmittel', 'Arznei-/Hilfsmittel'],
+  ])('asks for Anzahl × Einzelpreis instead of a Ziffer for %s', async (value, label) => {
+    const user = edit();
+    // Let the initial mount's own auto-revalidation (still GOÄ) settle first.
+    await waitFor(() => expect(lookupPosition).toHaveBeenCalledOnce());
+    const dialog = await openPosition(user, 1);
+    await user.click(more(dialog));
+    await pick(user, dialog.getByLabelText('Kategorie'), value);
+    expect(dialog.getByLabelText('Kategorie')).toHaveTextContent(label);
+
+    expect(dialog.queryByLabelText('Ziffer')).not.toBeInTheDocument();
+    expect(dialog.queryByLabelText('Faktor')).not.toBeInTheDocument();
+    expect(dialog.getByLabelText('Gesamt (€)')).toHaveAttribute('readonly');
+    await retype(user, dialog.getByLabelText('Einzelpreis (€)'), '15');
+    await retype(user, dialog.getByLabelText('Anzahl'), '2');
+    expect(dialog.getByLabelText('Gesamt (€)')).toHaveValue(30);
+
+    // There is no Ziffer to look up.
     await waitPastDebounce();
-    expect(screen.getByText(LEISTUNGSBEREICH_LABEL)).toBeInTheDocument();
+    expect(lookupPosition).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['GOÄ', false],
+    // A stored row keeps its schedule instead of showing a blank picker.
+    ['GOT', true],
+  ] as const)('offers GOT for a %s position: %s (issues #183/#224)', async (category, offered) => {
+    const user = edit({ goae_category: category });
+    const dialog = await openPosition(user, 1);
+    await user.click(more(dialog));
+    const picker = dialog.getByLabelText('Kategorie');
+    expect(picker).toHaveTextContent(category);
+
+    await user.click(picker);
+    expect(document.querySelector('[data-value="GOZ"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-value="GOT"]') !== null).toBe(offered);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(picker).toHaveAttribute('aria-expanded', 'false'));
+  });
+
+  describe('Leistungsbereich (benefit_category)', () => {
+    const LABEL = 'Leistungsbereich (Erstattung)';
+    const RESET = 'Leistungsbereich automatisch bestimmen';
+
+    async function openPicker(
+      position: Partial<ReviewPositionRow> = {},
+      host: Record<string, unknown> = {},
+    ) {
+      const user = edit(position, { showBenefitCategory: true, ...host });
+      const dialog = await openPosition(user, 1);
+      await user.click(more(dialog));
+      return { user, dialog, picker: dialog.getByLabelText(LABEL) };
+    }
+
+    it('is left out by default (tariff-agnostic, e.g. GOÄ-Wächter demo)', async () => {
+      const user = edit();
+      const dialog = await openPosition(user, 1);
+      await user.click(more(dialog));
+      expect(dialog.queryByLabelText(LABEL)).not.toBeInTheDocument();
+    });
+
+    it('comes from the fee table', async () => {
+      vi.mocked(lookupPosition).mockReturnValue({ ...VALID, benefitCategory: 'zahnbehandlung' });
+      const { picker } = await openPicker({}, { initialProviderType: 'kieferorthopaede' });
+      await waitFor(() => expect(picker).toHaveTextContent('Zahnbehandlung'));
+    });
+
+    it('falls back to the default of the Art', async () => {
+      const { picker } = await openPicker({}, { initialProviderType: 'kieferorthopaede' });
+      await waitFor(() => expect(picker).toHaveTextContent('Kieferorthopädie'));
+    });
+
+    it('keeps the choice of the user until it is reset', async () => {
+      vi.mocked(lookupPosition).mockReturnValue({ ...VALID, benefitCategory: 'ambulant' });
+      const { user, dialog, picker } = await openPicker();
+      await pick(user, picker, 'zahnersatz');
+      await retype(user, dialog.getByLabelText('Faktor'), '1.8');
+      await waitPastDebounce();
+      expect(picker).toHaveTextContent('Zahnersatz');
+
+      await user.click(dialog.getByRole('button', { name: RESET }));
+      await waitFor(() => expect(picker).toHaveTextContent('Ambulant'));
+      expect(dialog.queryByRole('button', { name: RESET })).not.toBeInTheDocument();
+    });
+
+    it('is offered for a category without a fee schedule, too', async () => {
+      // It alone decides the reimbursement there: a Sanitätshaus-Rechnung is booked as
+      // `hilfsmittel` and comes out non-reimbursable under a tariff without that Baustein.
+      const { user, dialog, picker } = await openPicker({
+        goae_category: 'Arznei-/Hilfsmittel',
+        goae_number: '',
+        multiplier: 1,
+        base_amount: 10.72,
+      });
+      await pick(user, picker, 'hilfsmittel');
+      await user.click(dialog.getByRole('button', { name: RESET }));
+      await waitFor(() => expect(picker).toHaveTextContent('automatisch'));
+    });
   });
 });
