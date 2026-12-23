@@ -13,7 +13,7 @@ import {
   STEIGERUNG_FLAG_REASON,
 } from '@selbstbehalt/shared/testing';
 import { expect, type Locator, type Page } from '@playwright/test';
-import type { InvoiceStatus } from '@selbstbehalt/shared';
+import type { InsuredPerson, InvoiceStatus } from '@selbstbehalt/shared';
 
 export const NOW = '2026-01-01T00:00:00.000Z';
 export const PERSON_ID = '10000000-0000-4000-8000-000000000001';
@@ -45,7 +45,7 @@ export const CONTRACT = {
 };
 
 /** Where the pages of {@link HEALTH_COMPONENT} are. */
-export const COMPONENT_PATH = `/insured/${INSURED_ID}/components/10000000-0000-4000-8000-000000000012`;
+export const COMPONENT_PATH = `/family/persons/${PERSON_ID}/components/10000000-0000-4000-8000-000000000012`;
 
 export const HEALTH_COMPONENT = component({
   id: '10000000-0000-4000-8000-000000000012',
@@ -68,7 +68,7 @@ export const CARE_COMPONENT = component({
   created_at: NOW,
 });
 
-export const INSURED = {
+export const INSURED: InsuredPerson = {
   id: INSURED_ID,
   contract_id: CONTRACT_ID,
   person_id: PERSON_ID,
@@ -83,7 +83,7 @@ export const INSURED = {
 };
 
 /** A versicherte Person as `GET /api/insured` returns it: {@link INSURED} with `overrides`. */
-export function insured(overrides: Partial<typeof INSURED> = {}) {
+export function insured(overrides: Partial<InsuredPerson> = {}): InsuredPerson {
   return { ...INSURED, ...overrides };
 }
 
@@ -217,12 +217,14 @@ export interface MockBackendOptions {
   invoiceStatus?: Partial<InvoiceStatus>;
   /** Replaces the list of persons. */
   persons?: (typeof PERSON)[];
+  /** Replaces the list of contracts. */
+  contracts?: (typeof CONTRACT)[];
   /** Replaces the list of practices. */
   providers?: (typeof PROVIDER)[];
   /** Replaces the list of billing services. */
   billingServices?: (typeof BILLING_SERVICE)[];
   /** Replaces the list of versicherte Personen. */
-  insured?: (typeof INSURED)[];
+  insured?: InsuredPerson[];
   /**
    * Replaces the list of invoices. Their detail carries no positions, and the
    * detail of any other id is not mocked.
@@ -236,7 +238,7 @@ export interface MockBackendOptions {
 export async function mockBackend(page: Page, options: MockBackendOptions): Promise<void> {
   const { populated, onInvoicePost } = options;
   const persons = options.persons ?? (populated ? [PERSON] : []);
-  const contracts = populated ? [CONTRACT] : [];
+  const contracts = options.contracts ?? (populated ? [CONTRACT] : []);
   const providers = options.providers ?? (populated ? [PROVIDER] : []);
   const billingServices = options.billingServices ?? (populated ? [BILLING_SERVICE] : []);
   const insuredList = options.insured ?? (populated ? [INSURED] : []);
@@ -266,9 +268,6 @@ export async function mockBackend(page: Page, options: MockBackendOptions): Prom
   );
   await page.route('**/api/contracts/*', (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: CONTRACT }) : route.fallback(),
-  );
-  await page.route('**/api/contracts/*/insured', (route) =>
-    route.request().method() === 'GET' ? route.fulfill({ json: insuredList }) : route.fallback(),
   );
   await page.route('**/api/insured/*', (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
@@ -373,13 +372,6 @@ export async function mockBackend(page: Page, options: MockBackendOptions): Prom
         : route.fallback(),
     );
   }
-}
-
-/** On a contract's detail page: the form for a new versicherte Person with the BRE ladder. */
-export async function openInsuredForm(page: Page): Promise<void> {
-  await page.getByRole('button', { name: '+ Person hinzufügen' }).click();
-  await page.getByRole('checkbox', { name: 'BRE-Staffel konfigurieren' }).click();
-  await expect(page.getByRole('columnheader', { name: 'Leistungsfreie Jahre' })).toBeVisible();
 }
 
 /**

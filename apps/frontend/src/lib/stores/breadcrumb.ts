@@ -3,8 +3,8 @@
 //
 // Ephemeral UI state: the human-readable name of the entity a detail page is
 // currently showing, so the global Breadcrumbs component can render the real
-// object name (e.g. "Erika Mustermann") instead of a generic placeholder ("Versicherte
-// Person"). Detail pages set this once their data has loaded; it is keyed by the
+// object name (e.g. "Erika Mustermann") instead of a generic placeholder ("Person").
+// Detail pages set this once their data has loaded; it is keyed by the
 // route's `[id]` segment so a stale label from the previous page never leaks
 // onto the next one before that page has loaded its own entity.
 

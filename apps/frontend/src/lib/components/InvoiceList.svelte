@@ -2,9 +2,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
   Shared invoice list (docs/architecture.md §5.2) for `/invoices`, the column beside an
-  opened invoice, and the pages of a versicherte Person and of a practice: one section per state of affairs, one
-  link per invoice. The rules live in `#lib/utils/invoice-groups.ts`. The component only
-  shows: whoever embeds it owns the filter and says which part of the invoices to list.
+  opened invoice, and the page of a practice: one section per state of affairs, one link per
+  invoice. The rules live in `#lib/utils/invoice-groups.ts`. The component only shows:
+  whoever embeds it owns the filter and says which part of the invoices to list.
 -->
 <script lang="ts">
   import { SvelteSet } from 'svelte/reactivity';

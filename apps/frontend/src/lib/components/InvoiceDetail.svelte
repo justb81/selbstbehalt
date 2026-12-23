@@ -218,7 +218,10 @@
     </div>
     <p class="text-muted-foreground">
       {#if insuredPerson}
-        <a href={resolve('/insured/[id]', { id: insuredPerson.id })} class={textLinkClass}>
+        <a
+          href={resolve('/family/persons/[id]', { id: insuredPerson.person_id })}
+          class={textLinkClass}
+        >
           {insuredPersonLabel(insuredPerson)}
         </a>
         ·

@@ -152,18 +152,16 @@ describe('createResources', () => {
     const { request, calls } = stubRequester();
     const { insured } = createResources(request);
 
-    await insured.list(UUID);
     await insured.create(UUID, { person_id: UUID, components: [NEW_COMPONENT] });
     await insured.get(UUID);
     await insured.update(UUID, { notes: null });
     await insured.remove(UUID);
 
     expect(calls[0]!).toMatchObject({ path: `/api/contracts/${UUID}/insured` });
-    expect(calls[1]!).toMatchObject({ path: `/api/contracts/${UUID}/insured` });
-    expect(calls[1]!.opts).toMatchObject({ method: 'POST' });
-    expect(calls[2]!).toMatchObject({ path: `/api/insured/${UUID}` });
-    expect(calls[3]!.opts).toMatchObject({ method: 'PUT' });
-    expect(calls[4]!.opts).toMatchObject({ method: 'DELETE' });
+    expect(calls[0]!.opts).toMatchObject({ method: 'POST' });
+    expect(calls[1]!).toMatchObject({ path: `/api/insured/${UUID}` });
+    expect(calls[2]!.opts).toMatchObject({ method: 'PUT' });
+    expect(calls[3]!.opts).toMatchObject({ method: 'DELETE' });
   });
 
   it('lists every insured person flat, optionally narrowed to one contract (#463)', async () => {

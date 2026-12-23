@@ -20,12 +20,6 @@ import { differenceInYears } from 'date-fns';
 import type { BRELevel, BREStructure } from '../schemas/insured-person.js';
 import { roundCents } from './money.js';
 
-/** German display names for the two kinds of BRE ladder level (percentage or fixed amount). */
-export const BRE_UNIT_LABELS: Record<'pct' | 'eur', string> = {
-  pct: '% × Monate',
-  eur: 'Fixer €-Betrag',
-};
-
 /** A calendar day, accepted either as a `Date` or a `YYYY-MM-DD` string. */
 export type DateInput = Date | string;
 

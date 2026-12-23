@@ -6,15 +6,6 @@
 // patched (CLAUDE.md / issue #438), so a recurring look that shadcn has no
 // variant for lives here instead of being copy-pasted per call site.
 
-/**
- * A destructive action rendered as an outline button: `variant="outline"` plus
- * these classes. Used for the "Löschen" buttons on the contract and person
- * detail pages, where a filled `variant="destructive"` would shout too loudly
- * next to the neutral page actions.
- */
-export const destructiveOutlineClass =
-  'border-destructive text-destructive hover:bg-destructive/10';
-
 /** Status colours for an `outline` badge. */
 export const badgeTintClass = {
   blue: 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-300',

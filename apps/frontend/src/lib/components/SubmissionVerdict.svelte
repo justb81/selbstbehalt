@@ -3,7 +3,7 @@
 <!--
   „Lohnt sich Einreichen?" on top of the submission page (docs/architecture.md §5.2): the
   verdict of the Günstigerprüfung in one sentence, with the sum behind it where there is
-  something to weigh up. The full year stays on the page of the versicherte Person.
+  something to weigh up. The full year stays on the page of the person.
 -->
 <script lang="ts">
   import { resolve } from '$app/paths';
@@ -56,7 +56,7 @@
   {#if insuredPerson}
     <p>
       <a
-        href={resolve('/insured/[id]', { id: insuredPerson.id })}
+        href={resolve('/family/persons/[id]', { id: insuredPerson.person_id })}
         class="text-sm text-primary underline underline-offset-2"
       >
         Ganzes Jahr ansehen

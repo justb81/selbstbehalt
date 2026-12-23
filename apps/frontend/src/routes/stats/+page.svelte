@@ -360,7 +360,11 @@
         </h2>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {#each personRadars as { ip, label, radar } (ip.id)}
-            <SelbstbehaltRadar {radar} {label} href={resolve('/insured/[id]', { id: ip.id })} />
+            <SelbstbehaltRadar
+              {radar}
+              {label}
+              href={resolve('/family/persons/[id]', { id: ip.person_id })}
+            />
           {/each}
         </div>
       </section>

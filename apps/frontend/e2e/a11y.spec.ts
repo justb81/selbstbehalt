@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
 // Accessibility regression coverage (issues #29, #379): axe-core scans of every
-// route and the states it renders — empty, populated, form error, open dialog or
-// sheet — plus keyboard/focus tests for what axe structurally cannot see (focus
-// traps, Escape, focus return, tab order). Runs against the dev server like
+// route and the states it renders — empty, populated, form error, open dialog —
+// plus keyboard/focus tests for what axe structurally cannot see (focus traps,
+// Escape, focus return, tab order). Runs against the dev server like
 // smoke.spec.ts / scan.spec.ts, with the backend mocked (fixtures.ts) — there
 // is no live backend in this e2e project.
 import AxeBuilder from '@axe-core/playwright';
@@ -26,7 +26,6 @@ import {
   invoiceItem,
   mockBackend,
   mockCamera,
-  openInsuredForm,
   PERSON,
   PERSON_ID,
   PHONE,
@@ -84,18 +83,6 @@ async function expectNoViolations(page: Page): Promise<void> {
 /** Asserts that focus is on `container` or inside it. */
 async function expectFocusWithin(container: Locator, message?: string): Promise<void> {
   expect(await container.evaluate((el) => el.contains(document.activeElement)), message).toBe(true);
-}
-
-/**
- * Presses Tab until `target` holds focus — i.e. asserts it is reachable by
- * keyboard at all, without hard-coding how many stops precede it.
- */
-async function tabTo(page: Page, target: Locator, max = 40): Promise<void> {
-  for (let i = 0; i < max; i += 1) {
-    await page.keyboard.press('Tab');
-    if (await target.evaluate((el) => el === document.activeElement)) return;
-  }
-  throw new Error(`element did not receive focus within ${max} Tab presses`);
 }
 
 /**
@@ -198,22 +185,48 @@ const ROUTES: RouteState[] = [
     ready: (page) => [page.getByRole('link', { name: 'Zur Rechnung' })],
   },
   {
-    path: '/contracts',
+    path: '/family',
     populated: false,
-    ready: (page) => [page.getByText('Noch keine Verträge angelegt.')],
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: 'Familie' }),
+      page.getByText('Noch niemand aufgenommen.'),
+    ],
   },
   {
-    path: '/contracts',
+    path: '/family',
     populated: true,
-    ready: (page) => [page.getByText(CONTRACT.insurer_name)],
+    ready: (page) => [
+      page.getByRole('link', { name: /^Max Kranken, Pflege/ }),
+      page.getByRole('link', { name: new RegExp(`^${CONTRACT.insurer_name}`) }),
+    ],
   },
   {
-    path: `/contracts/${CONTRACT_ID}`,
+    path: `/family/persons/${PERSON_ID}`,
     populated: true,
-    ready: (page) => [page.getByRole('heading', { level: 1, name: CONTRACT.insurer_name })],
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: PERSON.name }),
+      page.getByRole('heading', { level: 3, name: /^Einreichen lohnt sich/ }),
+      page.getByRole('link', { name: /^Krankenversicherung/ }),
+    ],
   },
   {
-    path: '/contracts/new',
+    path: `/family/persons/${PERSON_ID}/bre/${INSURED_ID}`,
+    populated: true,
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: 'Rückerstattung' }),
+      page.getByRole('switch', { name: /^Die Kasse zahlt Beiträge zurück/ }),
+    ],
+  },
+  {
+    path: `/family/contracts/${CONTRACT_ID}`,
+    populated: true,
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: CONTRACT.insurer_name }),
+      page.getByRole('link', { name: new RegExp(`^${PERSON.name}`) }),
+    ],
+  },
+  {
+    path: '/family/contracts/new',
     populated: false,
     ready: (page) => [
       page.getByRole('heading', { level: 1, name: 'Neuer Vertrag' }),
@@ -221,50 +234,17 @@ const ROUTES: RouteState[] = [
     ],
   },
   {
-    path: '/contracts/new',
+    path: '/family/contracts/new',
     populated: true,
     ready: (page) => [page.getByLabel('Person auswählen *')],
   },
   {
-    path: '/persons',
-    populated: false,
-    ready: (page) => [page.getByText('Noch keine Personen angelegt.')],
-  },
-  { path: '/persons', populated: true, ready: (page) => [page.getByText(PERSON.name)] },
-  {
-    path: `/persons/${PERSON_ID}`,
-    populated: true,
-    ready: (page) => [page.getByRole('heading', { level: 1, name: PERSON.name })],
-  },
-  {
-    path: '/persons/new',
+    path: '/family/persons/new',
     populated: true,
     ready: (page) => [
       page.getByRole('heading', { level: 1, name: 'Neue Person' }),
       page.getByLabel('Name *'),
       page.getByLabel('Geburtsdatum'),
-    ],
-  },
-  {
-    path: '/insured',
-    populated: false,
-    ready: (page) => [page.getByText('Noch keine versicherten Personen vorhanden.')],
-  },
-  // The person is named by her name; the tariff is the secondary line (#358).
-  {
-    path: '/insured',
-    populated: true,
-    ready: (page) => [
-      page.getByText(PERSON.name).first(),
-      page.getByText('PrivatComfort, Pflege').first(),
-    ],
-  },
-  {
-    path: `/insured/${INSURED_ID}`,
-    populated: true,
-    ready: (page) => [
-      page.getByRole('heading', { level: 1, name: PERSON.name }),
-      page.getByRole('link', { name: /^Krankenversicherung/ }),
     ],
   },
   {
@@ -284,7 +264,7 @@ const ROUTES: RouteState[] = [
     ],
   },
   {
-    path: `/contracts/${CONTRACT_ID}/premiums`,
+    path: `/family/contracts/${CONTRACT_ID}/premiums`,
     populated: true,
     ready: (page) => [
       page.getByRole('heading', { level: 1, name: 'Neue Beiträge' }),
@@ -637,19 +617,46 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
   });
 
-  // The two forms behind the contract detail page (issue #465): the edit dialog
-  // and the insured-person form.
-  test('contract detail — edit dialog and insured-person form', async ({ page }) => {
+  test('person — the calculation and both dialogs', async ({ page }) => {
     await mockBackend(page, { populated: true });
-    await page.goto(`/contracts/${CONTRACT_ID}`);
+    await page.goto(`/family/persons/${PERSON_ID}`);
+    await page.getByRole('button', { name: 'Rechenweg' }).click();
+    await expect(page.getByText('Es fehlen')).toBeVisible();
+    await expectNoViolations(page);
 
-    await page.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
+    for (const [opener, title] of [
+      ['Person ändern', 'Person ändern'],
+      [`Versicherung bei ${CONTRACT.insurer_name} ändern`, 'Versicherung ändern'],
+    ] as const) {
+      await page.getByRole('button', { name: opener }).click();
+      await expect(page.getByRole('dialog', { name: title })).toBeVisible();
+      await expectNoViolations(page);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toBeHidden();
+    }
+  });
+
+  test('premium refund — the levels of the ladder', async ({ page }) => {
+    await mockBackend(page, { populated: true });
+    await page.goto(`/family/persons/${PERSON_ID}/bre/${INSURED_ID}`);
+    await page.getByRole('switch', { name: /^Die Kasse zahlt/ }).click();
+    await expect(page.getByLabel('Nach 1 Jahr', { exact: true })).toBeVisible();
+    await expectNoViolations(page);
+  });
+
+  // The two forms behind the contract page (issue #465).
+  test('contract — edit dialog and the form that takes a person in', async ({ page }) => {
+    await mockBackend(page, { populated: true });
+    await page.goto(`/family/contracts/${CONTRACT_ID}`);
+
+    await page.getByRole('button', { name: 'Vertrag ändern' }).click();
     await expect(page.getByRole('dialog', { name: 'Vertrag bearbeiten' })).toBeVisible();
     await expectNoViolations(page);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
 
-    await openInsuredForm(page);
+    await page.getByRole('button', { name: '+ Person aufnehmen' }).click();
+    await expect(page.getByRole('combobox', { name: /^Person/ })).toBeFocused();
     await expectNoViolations(page);
   });
 
@@ -678,7 +685,7 @@ test.describe('axe: core flows', () => {
   // labelled controls than the person picker the route table scans.
   test('contract new form — inline-new-person branch', async ({ page }) => {
     await mockBackend(page, { populated: true });
-    await page.goto('/contracts/new');
+    await page.goto('/family/contracts/new');
     await page.getByRole('checkbox', { name: 'Neue Person anlegen' }).check();
     await expect(page.getByLabel('Name *')).toBeVisible();
     await expectNoViolations(page);
@@ -692,27 +699,20 @@ test.describe('axe: core flows', () => {
   test('toasts meet contrast under an OS dark preference', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await mockBackend(page, { populated: true });
-    await abortApi(page, '/api/insured');
+    await abortApi(page);
 
-    await page.goto('/contracts');
+    await page.goto('/family');
     await expect(page.getByText('Server nicht erreichbar')).toBeVisible();
     await expectNoViolations(page);
   });
 
-  // Issue #396: same class of route state on the list pages — an unknown count
-  // and a contract whose persons could not be loaded.
-  test('contracts and insured — unvollständig geladen', async ({ page }) => {
+  // Issue #396: same class of route state on a list whose covers did not load.
+  test('family — unvollständig geladen', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await abortApi(page, '/api/insured');
 
-    await page.goto('/contracts');
-    await expect(page.getByText('Versicherte: —')).toBeVisible();
-    await expectNoViolations(page);
-
-    await page.goto('/insured');
-    await expect(
-      page.getByText('Die versicherten Personen konnten nicht geladen werden.'),
-    ).toBeVisible();
+    await page.goto('/family');
+    await expect(page.getByText(/^Die Versicherungen konnten nicht geladen werden/)).toBeVisible();
     await expectNoViolations(page);
   });
 
@@ -763,7 +763,7 @@ test.describe('axe: core flows', () => {
 test.describe('axe: form validation error states', () => {
   test('person new form rejects a blank name', async ({ page }) => {
     await mockBackend(page, { populated: true });
-    await page.goto('/persons/new');
+    await page.goto('/family/persons/new');
     // A single space satisfies the native `required` check, so submission
     // reaches the app's own `name.trim()` validation.
     await page.getByLabel('Name *').fill(' ');
@@ -775,7 +775,7 @@ test.describe('axe: form validation error states', () => {
 
   test('contract new form rejects a blank inline person name', async ({ page }) => {
     await mockBackend(page, { populated: true });
-    await page.goto('/contracts/new');
+    await page.goto('/family/contracts/new');
     await page.getByLabel('Versicherungsgesellschaft *').fill('DEVK');
     await page.getByRole('checkbox', { name: 'Neue Person anlegen' }).check();
     await page.getByRole('button', { name: 'Vertrag anlegen' }).click();
@@ -826,11 +826,15 @@ test.describe('axe: capturing on a phone', () => {
 test.describe('axe: mobile bottom navigation', () => {
   test.use({ viewport: MOBILE_VIEWPORT });
 
-  test('the open "Mehr" overflow sheet', async ({ page }) => {
+  test('below the family', async ({ page }) => {
     await mockBackend(page, { populated: true });
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Mehr' }).click();
-    await expect(page.getByRole('dialog', { name: 'Weitere Navigation' })).toBeVisible();
+    await page.goto('/family');
+    const nav = page.getByRole('navigation', { name: 'Mobile Navigation' });
+    await expect(nav.getByRole('link', { name: 'Familie' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(page.getByRole('link', { name: /^Max Kranken/ })).toBeVisible();
     await expectNoViolations(page);
   });
 });
@@ -901,32 +905,5 @@ test.describe('keyboard operability', () => {
     // Filtered, not compared wholesale: the controls of the positions sit between
     // the Rechnungskopf and the notes and are not this assertion's subject.
     expect(seen.filter((id) => formFields.includes(id))).toEqual(formFields);
-  });
-});
-
-test.describe('keyboard operability: mobile bottom navigation', () => {
-  test.use({ viewport: MOBILE_VIEWPORT });
-
-  test('"Mehr" sheet opens, is operable and closes by keyboard alone', async ({ page }) => {
-    await mockBackend(page, { populated: true });
-    await page.goto('/');
-    const more = page.getByRole('button', { name: 'Mehr' });
-    await expect(more).toBeVisible();
-
-    // Reachable by Tab at all — it is the last stop of the bottom nav.
-    await tabTo(page, more);
-    await page.keyboard.press('Enter');
-
-    const sheet = page.getByRole('dialog', { name: 'Weitere Navigation' });
-    await expect(sheet).toBeVisible();
-    await expectFocusWithin(sheet);
-
-    // Every overflow section is reachable from inside the sheet.
-    const settingsLink = sheet.getByRole('link', { name: 'Einstellungen' });
-    await tabTo(page, settingsLink);
-
-    await page.keyboard.press('Escape');
-    await expect(sheet).toBeHidden();
-    await expect(more).toBeFocused();
   });
 });

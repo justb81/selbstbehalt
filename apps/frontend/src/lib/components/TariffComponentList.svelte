@@ -2,9 +2,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
   The Tarifbausteine of one insured person with what they cost today, each leading to its
-  page (docs/architecture.md §5.2).
+  page (docs/architecture.md §5.2). Further rows about the same cover go into `children`.
 -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { resolve } from '$app/paths';
   import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import {
@@ -16,8 +17,10 @@
     type TariffComponent,
   } from '@selbstbehalt/shared';
   import { Card } from '@selbstbehalt/ui/card';
+  import { cn } from '@selbstbehalt/ui/utils';
 
-  let { person, asOf }: { person: InsuredPerson; asOf: Date } = $props();
+  let { person, asOf, children }: { person: InsuredPerson; asOf: Date; children?: Snippet } =
+    $props();
 
   const describe = ({ tariff_name, self_retention }: TariffComponent) =>
     [tariff_name, self_retention > 0 && `Selbstbehalt ${formatEur(self_retention)}`]
@@ -25,13 +28,13 @@
       .join(' · ');
 </script>
 
-<Card class="gap-0 py-0">
+<Card class="gap-0 overflow-hidden py-0">
   <ul>
     {#each person.components as component (component.id)}
-      <li class="border-b border-border last:border-b-0">
+      <li class={cn('border-b border-border', !children && 'last:border-b-0')}>
         <a
-          href={resolve('/insured/[id]/components/[componentId]', {
-            id: person.id,
+          href={resolve('/family/persons/[id]/components/[componentId]', {
+            id: person.person_id,
             componentId: component.id,
           })}
           class="flex min-h-14 items-center gap-3 px-4 py-3 text-foreground no-underline hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
@@ -55,4 +58,5 @@
       </li>
     {/each}
   </ul>
+  {@render children?.()}
 </Card>

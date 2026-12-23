@@ -18,6 +18,7 @@
     formatEur,
     insuredPersonLabel,
     leistungsjahrOf,
+    type Contract,
     type InsuredPerson,
     type Invoice,
     type InvoiceWithPositions,
@@ -55,7 +56,7 @@
   let invoices = $state<InvoiceWithPositions[]>([]);
   /** `null` = did not load, kept apart from "there are none" (issue #381). */
   let insuredPersons = $state<InsuredPerson[] | null>(null);
-  let contractCount = $state<number | null>(null);
+  let contracts = $state<Contract[] | null>(null);
   let loading = $state(true);
   let hasError = $state(false);
 
@@ -80,7 +81,7 @@
     hasError = loadedInvoices === null;
     invoices = loadedInvoices ?? [];
     insuredPersons = loadedPersons;
-    contractCount = loadedContracts?.length ?? null;
+    contracts = loadedContracts;
     loading = false;
   }
 
@@ -142,6 +143,13 @@
       })
       .sort((a, b) => ampelPriority(a.radar.state) - ampelPriority(b.radar.state)),
   );
+
+  /** The insurer, where someone is listed once per contract and the name says too little. */
+  function insurerOf({ person_id, contract_id }: InsuredPerson): string | null {
+    const isOnlyOne = outlooks.filter(({ person }) => person.person_id === person_id).length < 2;
+    if (isOnlyOne) return null;
+    return contracts?.find(({ id }) => id === contract_id)?.insurer_name ?? null;
+  }
 
   const personNames = $derived(
     new Map((insuredPersons ?? []).map((person) => [person.id, insuredPersonLabel(person)])),
@@ -253,20 +261,16 @@
       onRetry={load}
     />
   {:else if insuredPersons?.length === 0 && invoices.length === 0}
-    {#if contractCount === 0}
+    {#if contracts?.length === 0}
       <EmptyState message="Noch keine Verträge angelegt.">
         {#snippet action()}
-          <Button href={resolve('/contracts/new')}>Ersten Vertrag anlegen</Button>
+          <Button href={resolve('/family/contracts/new')}>Ersten Vertrag anlegen</Button>
         {/snippet}
       </EmptyState>
     {:else}
-      <EmptyState message="Noch keine versicherten Personen angelegt.">
+      <EmptyState message="Noch niemand mit einer Versicherung angelegt.">
         {#snippet action()}
-          <p class="text-sm text-muted-foreground">
-            Versicherte Personen werden im
-            <a href={resolve('/contracts')} class="underline hover:text-primary">Vertrag</a>
-            angelegt.
-          </p>
+          <Button href={resolve('/family')}>Zur Familie</Button>
         {/snippet}
       </EmptyState>
     {/if}
@@ -396,10 +400,19 @@
           <h2 id="today-outlook" class={sectionTitleClass}>Lohnt sich Einreichen {year}?</h2>
           <ul>
             {#each outlooks as { person, radar, awaiting } (person.id)}
+              {@const insurer = insurerOf(person)}
               <li>
-                <a href={resolve('/insured/[id]', { id: person.id })} class={personLinkClass}>
+                <a
+                  href={resolve('/family/persons/[id]', { id: person.person_id })}
+                  class={personLinkClass}
+                >
                   <span class="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <span class="font-semibold">{insuredPersonLabel(person)}</span>
+                    <span>
+                      <span class="font-semibold">{insuredPersonLabel(person)}</span>
+                      {#if insurer}
+                        <span class="text-sm text-muted-foreground">{insurer}</span>
+                      {/if}
+                    </span>
                     <span class="text-sm text-muted-foreground tabular-nums">
                       {submissionOutlook(radar, awaiting)}
                     </span>

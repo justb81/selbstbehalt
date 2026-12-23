@@ -2,6 +2,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { resolve } from '$app/paths';
+  import { page } from '$app/state';
+  import SettingsIcon from '@lucide/svelte/icons/settings';
   import type { Snippet } from 'svelte';
 
   import BottomNav from './BottomNav.svelte';
@@ -30,6 +32,14 @@
   >
     <a class="text-lg font-bold text-primary no-underline" href={resolve('/')}>selbstbehalt</a>
     <Nav />
+    <a
+      href={resolve('/settings')}
+      aria-label="Einstellungen"
+      aria-current={page.url.pathname === '/settings' ? 'page' : undefined}
+      class="-mr-2 ml-auto flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary aria-[current=page]:text-primary"
+    >
+      <SettingsIcon class="size-5" aria-hidden="true" />
+    </a>
   </header>
 
   <main

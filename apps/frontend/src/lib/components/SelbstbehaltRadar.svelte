@@ -6,9 +6,6 @@
   Selbstbehalt line S and the Einreich-Schwelle S + NPV) plus a traffic-light badge
   and plain-text hint. The parent computes the radar via `computeSelbstbehaltRadar`
   (owning data fetching, settings and `asOf`); this component only renders it.
-
-  `compact` renders a slim variant for the insured detail; an optional `href` turns the
-  compact card into a link to the full Günstigerprüfung verdict.
 -->
 <script lang="ts">
   import { formatEur } from '@selbstbehalt/shared';
@@ -20,22 +17,16 @@
   let {
     radar,
     label = undefined,
-    compact = false,
     href = undefined,
   }: {
     radar: SBRadar;
-    /** Optional heading (e.g. the insured person's name/tariff). */
+    /** Optional heading, the name of the person. */
     label?: string;
-    compact?: boolean;
-    /**
-     * Link to the full Günstigerprüfung verdict. When compact, wraps the whole card
-     * in the link; in the full variant it renders as a footer link.
-     */
+    /** Where the year is explained in full. */
     href?: string;
   } = $props();
 
-  // Ampel copy + colours, harmonised with GCPCard / BRETracker (muted = neutral,
-  // amber = caution, emerald = go).
+  // Ampel copy + colours (muted = neutral, amber = caution, emerald = go).
   const STATE_LABEL: Record<SBRadarState, string> = {
     unter_sb: 'Unter Selbstbehalt',
     sb_erreicht_unter_schwelle: 'SB erreicht',
@@ -87,23 +78,13 @@
   const thresholdPct = $derived(Math.min(100, (radar.gcpThreshold / barMax) * 100));
   // Only distinct once a BRE loss lifts the threshold above S (npvThreshold > 0).
   const showThresholdMarker = $derived(radar.gcpThreshold > radar.selbstbehalt);
-
-  // Compact card classes kept as consts so the link stays on one line — the
-  // eslint-disable for the pre-resolved href must sit directly above the <a>.
-  const compactCardClass =
-    'border-border bg-card text-card-foreground flex flex-col gap-1.5 rounded-xl border px-3 py-2';
-  const compactLinkClass = cn(
-    compactCardClass,
-    'hover:border-primary no-underline transition-colors',
-  );
 </script>
 
-{#snippet thermometer(trackHeight: string)}
+{#snippet thermometer()}
   <div
     class={cn(
-      'bg-muted relative w-full overflow-hidden rounded-full',
+      'bg-muted relative h-3 w-full overflow-hidden rounded-full',
       'forced-colors:border forced-colors:border-[color:CanvasText]',
-      trackHeight,
     )}
     role="progressbar"
     aria-label={`Selbstbehalt-Ausschöpfung ${radar.year}`}
@@ -145,84 +126,46 @@
   </span>
 {/snippet}
 
-{#snippet compactInner()}
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <span class="text-foreground text-sm font-semibold">
-      {label ?? `Selbstbehalt ${radar.year}`}
-    </span>
-    <Badge variant="outline" class={STATE_BADGE[radar.state]}>{STATE_LABEL[radar.state]}</Badge>
-  </div>
-  {@render thermometer('h-2')}
-  <!-- Compact markers have no room for the full legend — a minimal one-line
-       explanation still beats an undocumented dash/dashed marker (issue #261). -->
-  <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px]">
-    {@render legendDot(
-      cn('bg-foreground/70', FORCED_MARKER),
-      `Selbstbehalt ${formatEur(radar.selbstbehalt)}`,
-    )}
-    {#if showThresholdMarker}
-      {@render legendDot(
-        cn('bg-primary', FORCED_THRESHOLD_DOT),
-        `Einreichen ab ${formatEur(radar.gcpThreshold)}`,
-      )}
-    {/if}
-  </div>
-  <span class="text-muted-foreground text-xs">{statusText}</span>
-{/snippet}
-
-{#if compact}
-  {#if href}
-    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href is pre-resolved by caller -->
-    <a {href} class={compactLinkClass}>
-      {@render compactInner()}
-    </a>
-  {:else}
-    <div class={compactCardClass}>
-      {@render compactInner()}
-    </div>
-  {/if}
-{:else}
-  <Card>
-    <CardHeader>
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-col">
-          {#if label}
-            <span class="text-foreground text-base font-semibold">{label}</span>
-          {/if}
-          <span class="text-muted-foreground text-sm">Leistungsjahr {radar.year}</span>
-        </div>
-        <Badge variant="outline" class={STATE_BADGE[radar.state]}>{STATE_LABEL[radar.state]}</Badge>
-      </div>
-    </CardHeader>
-    <CardContent class="flex flex-col gap-3">
-      {@render thermometer('h-3')}
-
-      <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-        {@render legendDot(
-          cn(STATE_FILL[radar.state], FORCED_FILL),
-          `Erstattungsfähig: ${formatEur(radar.R_Y)}`,
-        )}
-        {@render legendDot(
-          cn('bg-foreground/70', FORCED_MARKER),
-          `Selbstbehalt: ${formatEur(radar.selbstbehalt)}`,
-        )}
-        {#if showThresholdMarker}
-          {@render legendDot(
-            cn('bg-primary', FORCED_THRESHOLD_DOT),
-            `Einreich-Schwelle: ${formatEur(radar.gcpThreshold)}`,
-          )}
+<Card>
+  <CardHeader>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-col">
+        {#if label}
+          <span class="text-foreground text-base font-semibold">{label}</span>
         {/if}
-        <span class="text-muted-foreground ml-auto tabular-nums">
-          {exhaustionPct} % ausgeschöpft
-        </span>
+        <span class="text-muted-foreground text-sm">Leistungsjahr {radar.year}</span>
       </div>
+      <Badge variant="outline" class={STATE_BADGE[radar.state]}>{STATE_LABEL[radar.state]}</Badge>
+    </div>
+  </CardHeader>
+  <CardContent class="flex flex-col gap-3">
+    {@render thermometer()}
 
-      <p class="text-muted-foreground text-sm leading-relaxed">{statusText}</p>
-
-      {#if href}
-        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href is pre-resolved by caller -->
-        <a {href} class="text-primary text-sm font-medium hover:underline">Zum vollen Verdikt →</a>
+    <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+      {@render legendDot(
+        cn(STATE_FILL[radar.state], FORCED_FILL),
+        `Erstattungsfähig: ${formatEur(radar.R_Y)}`,
+      )}
+      {@render legendDot(
+        cn('bg-foreground/70', FORCED_MARKER),
+        `Selbstbehalt: ${formatEur(radar.selbstbehalt)}`,
+      )}
+      {#if showThresholdMarker}
+        {@render legendDot(
+          cn('bg-primary', FORCED_THRESHOLD_DOT),
+          `Einreich-Schwelle: ${formatEur(radar.gcpThreshold)}`,
+        )}
       {/if}
-    </CardContent>
-  </Card>
-{/if}
+      <span class="text-muted-foreground ml-auto tabular-nums">
+        {exhaustionPct} % ausgeschöpft
+      </span>
+    </div>
+
+    <p class="text-muted-foreground text-sm leading-relaxed">{statusText}</p>
+
+    {#if href}
+      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- href is pre-resolved by caller -->
+      <a {href} class="text-primary text-sm font-medium hover:underline">Ganzes Jahr ansehen</a>
+    {/if}
+  </CardContent>
+</Card>

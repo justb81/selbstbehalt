@@ -47,7 +47,7 @@ for (const name of Object.keys(scenarios) as ScenarioName[]) {
     await expect(waitingLines).toHaveCount(today.waiting.length);
     for (const [i, entry] of today.waiting.entries()) await expectEntry(waitingLines.nth(i), entry);
 
-    const outlooks = main.locator('a[href^="/insured/"]');
+    const outlooks = main.locator('a[href^="/family/persons/"]');
     await expect(outlooks).toHaveCount(today.outlooks.length);
     for (const [i, { person, text }] of today.outlooks.entries()) {
       await expect(outlooks.nth(i)).toContainText(person);

@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Bastian Rang and contributors */
 /* SPDX-License-Identifier: Apache-2.0 */
 @import 'tailwindcss';
+@import '../../../packages/ui/src/variants.css';
 
 /*
  * @selbstbehalt/ui and @selbstbehalt/medic-invoice-check are pnpm workspace

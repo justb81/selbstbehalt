@@ -96,38 +96,30 @@ test.describe('Backend nicht erreichbar', () => {
   });
 
   // Issue #396 — dasselbe Muster außerhalb von /stats. Das Prefix trifft
-  // `GET /api/insured`, aber nicht `GET /api/contracts`: die Vertragsliste lädt,
-  // nur die versicherten Personen fallen aus (seit #463 ein Request statt N).
-  test('/contracts erfindet keinen Versicherten-Zähler', async ({ page }) => {
+  // `GET /api/insured`, aber weder die Personen noch die Verträge.
+  test('/family lässt niemanden verschwinden und erfindet nichts', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await abortApi(page, '/api/insured');
 
-    await page.goto('/contracts');
-    await expect(page.getByRole('heading', { level: 1, name: 'Verträge' })).toBeVisible();
+    await page.goto('/family');
+    await expect(page.getByText(/^Die Versicherungen konnten nicht geladen werden/)).toBeVisible();
 
-    // Die Karte ist da (der Vertrag lädt), aber der Zähler ist unbekannt.
-    await expect(page.getByText('AOK')).toBeVisible();
-    await expect(page.getByText('0 versicherte Personen')).toHaveCount(0);
-    await expect(page.getByText('Versicherte: —')).toBeVisible();
-    await expect(
-      page.getByText('Die Anzahl der versicherten Personen konnte nicht geladen werden.'),
-    ).toBeVisible();
+    // Person und Vertrag bleiben gelistet, aber wer womit versichert ist, ist unbekannt.
+    await expect(page.getByRole('link', { name: 'Max —', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'AOK —', exact: true })).toBeVisible();
+    await expect(page.getByText('Nicht versichert')).toHaveCount(0);
+    await expect(page.getByText('im Monat')).toHaveCount(0);
   });
 
-  test('/insured lässt keinen Vertrag verschwinden', async ({ page }) => {
+  test('/family behält die Beiträge, wenn nur die Rechnungen fehlen', async ({ page }) => {
     await mockBackend(page, { populated: true });
-    await abortApi(page, '/api/insured');
+    await abortApi(page, '/api/invoices');
 
-    await page.goto('/insured');
-    await expect(page.getByRole('heading', { level: 1, name: 'Versicherte' })).toBeVisible();
-
-    // Der Vertrag bleibt gelistet …
-    await expect(page.getByText('AOK')).toBeVisible();
-    await expect(
-      page.getByText('Die versicherten Personen konnten nicht geladen werden.'),
-    ).toBeVisible();
-    // … und die Seite behauptet nicht, es gäbe keine.
-    await expect(page.getByText('Noch keine versicherten Personen vorhanden.')).toHaveCount(0);
+    await page.goto('/family');
+    await expect(page.getByText(/^Die Rechnungen konnten nicht geladen werden/)).toBeVisible();
+    await expect(page.getByText(/^508,90\s€ im Monat$/)).toBeVisible();
+    // Ohne die Rechnungen gibt es kein Urteil über das Jahr.
+    await expect(page.getByText('gesammelt')).toHaveCount(0);
   });
 
   test('/invoices behält die Liste, wenn nur die Personen fehlen', async ({ page }) => {
