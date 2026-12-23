@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.18.0](https://github.com/justb81/selbstbehalt/compare/v1.17.0...v1.18.0) (2026-12-23)
+
+
+### Features
+
+* **frontend:** bring persons, covers and contracts together under "Familie" ([#652](https://github.com/justb81/selbstbehalt/issues/652)) ([104b607](https://github.com/justb81/selbstbehalt/commit/104b607e51273858c815bebaa196d3bcb08cf50c)), refs [#351](https://github.com/justb81/selbstbehalt/issues/351)
+* **frontend:** enter benefits one tariff area at a time ([#653](https://github.com/justb81/selbstbehalt/issues/653)) ([e196ed8](https://github.com/justb81/selbstbehalt/commit/e196ed893eaf3f0fd14755ae45b96a5c0a7e3826))
+* **frontend:** mail or call the practice from the clarification step ([#648](https://github.com/justb81/selbstbehalt/issues/648)) ([3006b9b](https://github.com/justb81/selbstbehalt/commit/3006b9b2782bdedca40194fb84482d1dd4e50c11))
+* **frontend:** take a person in with three short steps ([#655](https://github.com/justb81/selbstbehalt/issues/655)) ([dc4e40c](https://github.com/justb81/selbstbehalt/commit/dc4e40c2881b058d39ce58c71f90cb5f11e3b9f9)), refs [#468](https://github.com/justb81/selbstbehalt/issues/468)
+* keep premium, deductible and benefits per tariff component ([#651](https://github.com/justb81/selbstbehalt/issues/651)) ([ed916c1](https://github.com/justb81/selbstbehalt/commit/ed916c1e1004185f74f5a6a11207d56f87d6bf8b)), refs [#363](https://github.com/justb81/selbstbehalt/issues/363) [#365](https://github.com/justb81/selbstbehalt/issues/365)
+* manage billing services with phone and portal ([#650](https://github.com/justb81/selbstbehalt/issues/650)) ([68e1499](https://github.com/justb81/selbstbehalt/commit/68e14999f1de9f1d3e2305e07733a562ff3c8cf4))
+* manage practices and recognise them on invoices ([#646](https://github.com/justb81/selbstbehalt/issues/646)) ([ca2c204](https://github.com/justb81/selbstbehalt/commit/ca2c204f007859be2d0167444c0831ec67a68e8e)), refs [#361](https://github.com/justb81/selbstbehalt/issues/361)
+* pay an invoice with a girocode ([#649](https://github.com/justb81/selbstbehalt/issues/649)) ([86491f5](https://github.com/justb81/selbstbehalt/commit/86491f5ae3f5ca511c43ed207960603b5748ec2e))
+
+
+### Bug Fixes
+
+* **frontend:** write the csp header file when the generator runs on windows ([#654](https://github.com/justb81/selbstbehalt/issues/654)) ([a7de480](https://github.com/justb81/selbstbehalt/commit/a7de480b0527fb507ab093f4f875d02221ecf22e))
+
 ## [1.17.0](https://github.com/justb81/selbstbehalt/compare/v1.16.9...v1.17.0) (2026-12-23)
 
 ### Features
