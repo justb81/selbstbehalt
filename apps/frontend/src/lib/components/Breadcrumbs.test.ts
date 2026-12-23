@@ -62,6 +62,17 @@ describe('Breadcrumbs', () => {
     expect(screen.getByText('Dr. Müller')).toBeInTheDocument();
   });
 
+  it('leads from a practice back to the invoices by practice', () => {
+    nav.pathname = '/providers/abc-123';
+    setBreadcrumbEntity('abc-123', 'Klinik am Park');
+    render(Breadcrumbs);
+    expect(screen.getByRole('link', { name: 'Rechnungen' })).toHaveAttribute(
+      'href',
+      '/invoices?group=provider',
+    );
+    expect(screen.getByText('Klinik am Park')).toBeInTheDocument();
+  });
+
   it('ignores a stored label that belongs to a different route id', () => {
     nav.pathname = '/insured/abc-123';
     setBreadcrumbEntity('other-id', 'Stale Name');

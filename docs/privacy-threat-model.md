@@ -63,7 +63,8 @@ file that by construction contains no image data.
 `invoiceCreateSchema` (`packages/shared/src/schemas/invoice.ts`) is `.strict()`
 and whitelists exactly: `insured_person_id`, `invoice_date`, `payment_due_date`,
 `invoice_number`, `provider_name`, `provider_type`, `total_amount`, `file_path`,
-`ocr_raw`, `notes`, plus `positions`. There is no status field — the lifecycle is
+`ocr_raw`, `notes`; the create payload adds `positions` and `provider_alias`, the
+spelling a practice was read under. There is no status field — the lifecycle is
 derived from `invoice_status_events` (§6.2 of the architecture doc). `.strict()`
 rejects any field outside this list. The client builders agree:
 
@@ -325,8 +326,8 @@ nowhere at all.
 
 1. **Invoice images** (most sensitive; Art. 9) — raw scans/photos, may contain
    diagnoses/free text.
-2. **Structured health-adjacent data** (Art. 9) — provider, GOÄ codes,
-   `ocr_raw`, amounts, submission/refund history.
+2. **Structured health-adjacent data** (Art. 9) — practices with their contact
+   details and notes, GOÄ codes, `ocr_raw`, amounts, submission/refund history.
 3. **Contract & identity data** — person names, birth dates, KVNR, insurer,
    tariff, premium.
 4. **The database at rest** — the aggregate of all of the above, plus exported

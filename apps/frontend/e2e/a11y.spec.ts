@@ -24,6 +24,8 @@ import {
   PERSON,
   PERSON_ID,
   PHONE,
+  PROVIDER,
+  PROVIDER_ID,
   pointCameraAt,
   stubScan,
   uploadInvoice,
@@ -145,6 +147,19 @@ const ROUTES: RouteState[] = [
     path: '/invoices',
     populated: true,
     ready: (page) => [page.getByRole('region', { name: 'Zu tun' })],
+  },
+  {
+    path: '/invoices?group=provider',
+    populated: true,
+    ready: (page) => [page.getByRole('link', { name: PROVIDER.name })],
+  },
+  {
+    path: `/providers/${PROVIDER_ID}`,
+    populated: true,
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: PROVIDER.name }),
+      page.getByRole('region', { name: 'Zu tun' }),
+    ],
   },
   // The choice how to capture; the form behind it is in the core flows below.
   {
@@ -366,10 +381,10 @@ test.describe('axe: core flows', () => {
       invoiceStatus: { review: 'geprüft', payment: 'bezahlt', paid_on: '2026-03-20' },
     });
     await page.goto(`/invoices/${INVOICE_ID}`);
-    const pencil = page.getByRole('button', { name: 'Name und Notizen ändern' });
+    const pencil = page.getByRole('button', { name: 'Praxis und Notizen ändern' });
     await pencil.click();
     const dialog = page.getByRole('dialog', { name: 'Rechnung ändern' });
-    await expect(dialog.getByLabel('Name')).toHaveValue(INVOICE.provider_name);
+    await expect(dialog.getByLabel('Praxis')).toHaveValue(INVOICE.provider_name);
     await expectNoViolations(page);
     await expectFocusWithin(dialog);
 
@@ -416,7 +431,7 @@ test.describe('axe: core flows', () => {
     await page.getByRole('button', { name: 'Andere Person' }).click();
     await expect(page.getByLabel('Versicherte Person')).toBeFocused();
     await page.getByRole('button', { name: 'Rechnungsangaben ändern' }).click();
-    await expect(page.getByLabel('Leistungserbringer')).toBeVisible();
+    await expect(page.getByLabel('Praxis *')).toBeVisible();
     await expectNoViolations(page);
 
     const change = page.getByRole('button', { name: 'Position 2 ändern' });
@@ -429,6 +444,46 @@ test.describe('axe: core flows', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(change).toBeFocused();
+  });
+
+  test('invoice new form asking which practice it is', async ({ page }) => {
+    await mockBackend(page, { populated: true });
+    await page.goto('/invoices/new');
+    await stubScan(
+      page,
+      'Praxis Dr. med. Mustermonn\nRechnungsdatum: 15.03.2026\n250 Blutentnahme 2,3 5,36',
+    );
+    await uploadInvoice(page);
+    await expect(page.getByText(`Ist das „${PROVIDER.name}“?`)).toBeVisible();
+    await expectNoViolations(page);
+
+    await page.getByRole('button', { name: 'Andere Praxis' }).click();
+    await expect(page.getByLabel('Praxis *')).toBeFocused();
+    await expect(page.getByRole('group', { name: 'Bekannte Praxen' })).toBeVisible();
+    await expectNoViolations(page);
+  });
+
+  test('practice — changing it and merging it with another one', async ({ page }) => {
+    const other = {
+      ...PROVIDER,
+      id: '30000000-0000-4000-8000-000000000001',
+      name: 'Klinik am Park',
+    };
+    await mockBackend(page, { populated: true, providers: [PROVIDER, other] });
+    await page.goto(`/providers/${PROVIDER_ID}`);
+    const pencil = page.getByRole('button', { name: 'Praxis ändern' });
+    await pencil.click();
+    const dialog = page.getByRole('dialog', { name: 'Praxis ändern' });
+    await expectFocusWithin(dialog);
+    await expectNoViolations(page);
+
+    await dialog.getByLabel('Name').fill(other.name);
+    await expect(dialog.getByRole('button', { name: 'Zusammenlegen' })).toBeVisible();
+    await expectNoViolations(page);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(pencil).toBeFocused();
   });
 
   test('invoice new form after a scan that is hardly readable', async ({ page }) => {
@@ -614,14 +669,14 @@ test.describe('axe: form validation error states', () => {
     await expectNoViolations(page);
   });
 
-  test('invoice new form rejects a missing Leistungserbringer', async ({ page }) => {
+  test('invoice new form rejects a missing practice', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await page.goto('/invoices/new');
     await page.getByRole('button', { name: 'Von Hand eintragen' }).click();
     // The form is `novalidate`, so its own checks run on an untouched form.
     await page.getByRole('button', { name: 'Rechnung speichern' }).click();
 
-    await expect(page.getByRole('alert')).toHaveText('Bitte den Leistungserbringer eingeben.');
+    await expect(page.getByRole('alert')).toHaveText('Bitte den Namen der Praxis eingeben.');
     await expectNoViolations(page);
   });
 });

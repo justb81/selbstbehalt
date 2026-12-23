@@ -28,6 +28,7 @@
     positions = $bindable<ReviewPositionRow[]>([]),
     scanResult = $bindable<ScanResult | null>(null),
     beforeHeader = undefined,
+    providerHint = undefined,
     footer = undefined,
   }: {
     invoiceDate?: string;
@@ -39,10 +40,23 @@
     positions?: ReviewPositionRow[];
     scanResult?: ScanResult | null;
     beforeHeader?: Snippet;
+    providerHint?: Snippet<[editing: boolean]>;
     footer?: Snippet;
   } = $props();
 
   let ocrText = $state('');
+  let providerInput = $state<HTMLInputElement | null>(null);
+
+  /** The first line passes for the name of the practice. */
+  function scan() {
+    const readName = ocrText.split('\n')[0] || null;
+    if (readName) providerName = readName;
+    scanResult = { ocrText, parsed: { providerName: readName } } as ScanResult;
+  }
+
+  export async function editProvider(): Promise<void> {
+    providerInput?.focus();
+  }
 </script>
 
 <div data-testid="invoice-review-stub" data-provider-type={providerType}>
@@ -50,12 +64,13 @@
     Scan-Text
     <textarea bind:value={ocrText}></textarea>
   </label>
-  <button type="button" onclick={() => (scanResult = { ocrText } as ScanResult)}>Scannen</button>
+  <button type="button" onclick={scan}>Scannen</button>
   {@render beforeHeader?.()}
   <label>
-    Leistungserbringer
-    <input type="text" bind:value={providerName} />
+    Praxis
+    <input type="text" bind:this={providerInput} bind:value={providerName} />
   </label>
+  {@render providerHint?.(true)}
   <label>
     Rechnungsbetrag (€)
     <input type="number" bind:value={totalAmount} />

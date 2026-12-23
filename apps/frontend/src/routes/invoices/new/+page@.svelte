@@ -9,10 +9,12 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
+  import type { Provider } from '@selbstbehalt/shared';
   import { api, ApiError } from '#lib/api/index.js';
   import {
     loadInsuredOptions,
     loadInvoiceHistory,
+    loadKnownProviders,
     type InsuredOption,
   } from '#lib/api/invoice-form-data.js';
   import InvoiceForm from '#lib/components/InvoiceForm.svelte';
@@ -23,6 +25,7 @@
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
 
   let insuredOptions = $state<InsuredOption[]>([]);
+  let providers = $state.raw<Provider[] | null>(null);
   let loadingPersons = $state(true);
   let loadError = $state<string | null>(null);
 
@@ -30,7 +33,7 @@
     loadingPersons = true;
     loadError = null;
     try {
-      insuredOptions = await loadInsuredOptions();
+      [insuredOptions, providers] = await Promise.all([loadInsuredOptions(), loadKnownProviders()]);
     } catch {
       loadError = 'Versicherte Personen konnten nicht geladen werden.';
     } finally {
@@ -73,6 +76,7 @@
         invoice_number: payload.invoice_number,
         provider_name: payload.provider_name,
         provider_type: payload.provider_type ?? undefined,
+        provider_alias: payload.provider_alias,
         total_amount: payload.total_amount,
         notes: payload.notes,
         ocr_raw: payload.ocr_raw,
@@ -110,6 +114,7 @@
     <InvoiceForm
       mode="create"
       {insuredOptions}
+      {providers}
       {saving}
       {formError}
       {sharedFile}

@@ -119,7 +119,7 @@ export function describeUnreadable({ parsed }: Pick<ScanResult, 'parsed'>): stri
 /** The parts of the Rechnungskopf that have to be filled in and were not read. */
 export function missingHeaderFields({ parsed }: Pick<ScanResult, 'parsed'>): string[] {
   const missing: string[] = [];
-  if (!parsed.providerName) missing.push('Leistungserbringer');
+  if (!parsed.providerName) missing.push('Praxis');
   if (!parsed.invoiceDate) missing.push('Rechnungsdatum');
   if (parsed.printedTotal === null && parsed.positions.length === 0) {
     missing.push('Rechnungsbetrag');

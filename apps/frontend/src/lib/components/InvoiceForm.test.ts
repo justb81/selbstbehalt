@@ -4,7 +4,7 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { invoice, position } from '@selbstbehalt/shared/testing';
+import { invoice, position, provider } from '@selbstbehalt/shared/testing';
 
 // InvoiceForm is a thin wrapper around @selbstbehalt/medic-invoice-check's
 // <InvoiceReview>; stub the review so these tests exercise only the wrapper's
@@ -113,7 +113,7 @@ describe('InvoiceForm — create mode (wrapper)', () => {
       props: { mode: 'create', insuredOptions: ONE_PERSON, onSave },
     });
 
-    await user.type(screen.getByRole('textbox', { name: /Leistungserbringer/i }), 'Praxis Test');
+    await user.type(screen.getByRole('textbox', { name: /^Praxis/ }), 'Praxis Test');
     const totalInput = screen.getByRole('spinbutton', { name: /Rechnungsbetrag/i });
     await user.clear(totalInput);
     await user.type(totalInput, '50.00');
@@ -135,7 +135,7 @@ describe('InvoiceForm — create mode (wrapper)', () => {
       props: { mode: 'create', insuredOptions: ONE_PERSON, onSave },
     });
 
-    await user.type(screen.getByRole('textbox', { name: /Leistungserbringer/i }), 'Praxis Test');
+    await user.type(screen.getByRole('textbox', { name: /^Praxis/ }), 'Praxis Test');
     const totalInput = screen.getByRole('spinbutton', { name: /Rechnungsbetrag/i });
     await user.clear(totalInput);
     await user.type(totalInput, '50');
@@ -155,7 +155,7 @@ describe('InvoiceForm — create mode (wrapper)', () => {
       props: { mode: 'create', insuredOptions: ONE_PERSON, onSave },
     });
 
-    await user.type(screen.getByRole('textbox', { name: /Leistungserbringer/i }), 'Praxis Test');
+    await user.type(screen.getByRole('textbox', { name: /^Praxis/ }), 'Praxis Test');
     const totalInput = screen.getByRole('spinbutton', { name: /Rechnungsbetrag/i });
     await user.clear(totalInput);
     await user.type(totalInput, '50');
@@ -178,7 +178,7 @@ describe('InvoiceForm — create mode (wrapper)', () => {
     await user.click(screen.getByRole('button', { name: 'Rechnung speichern' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Bitte den Leistungserbringer eingeben.',
+      'Bitte den Namen der Praxis eingeben.',
     );
   });
 
@@ -188,7 +188,7 @@ describe('InvoiceForm — create mode (wrapper)', () => {
       props: { mode: 'create', insuredOptions: ONE_PERSON, onSave: vi.fn() },
     });
 
-    await user.type(screen.getByRole('textbox', { name: /Leistungserbringer/i }), 'Praxis');
+    await user.type(screen.getByRole('textbox', { name: /^Praxis/ }), 'Praxis');
     await user.click(screen.getByRole('button', { name: 'Rechnung speichern' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -201,7 +201,7 @@ describe('InvoiceForm — create mode (wrapper)', () => {
     const onSave = vi.fn();
     render(InvoiceForm, { props: { mode: 'create', insuredOptions: ONE_PERSON, onSave } });
 
-    await user.type(screen.getByRole('textbox', { name: /Leistungserbringer/i }), 'Praxis');
+    await user.type(screen.getByRole('textbox', { name: /^Praxis/ }), 'Praxis');
     await user.clear(screen.getByLabelText('Rechnungsdatum'));
     await user.click(screen.getByRole('button', { name: 'Rechnung speichern' }));
 
@@ -265,8 +265,8 @@ describe('InvoiceForm — who the invoice is for', () => {
         await user.click(screen.getByRole('button', { name: 'Scannen' }));
       },
       save: async () => {
-        await user.clear(screen.getByLabelText('Leistungserbringer'));
-        await user.type(screen.getByLabelText('Leistungserbringer'), 'Dr. Test');
+        await user.clear(screen.getByLabelText('Praxis'));
+        await user.type(screen.getByLabelText('Praxis'), 'Dr. Test');
         await user.clear(screen.getByLabelText('Rechnungsbetrag (€)'));
         await user.type(screen.getByLabelText('Rechnungsbetrag (€)'), '50');
         await user.click(screen.getByRole('button', { name: 'Rechnung speichern' }));
@@ -652,5 +652,136 @@ describe('InvoiceForm — caps that span invoices (issue #370)', () => {
     // Patient was 9 on 2025-03-15, so the age_max: 18 cap of 20 € binds — without the
     // birth date the engine would have skipped it and reimbursed the full 250 €.
     expect(onSave.mock.calls[0]![0].positions[0]!.eligible_amount).toBe(20);
+  });
+});
+
+describe('InvoiceForm — the practice', () => {
+  const PARK = provider({
+    id: 'park',
+    name: 'Klinik am Park',
+    provider_type: 'krankenhaus',
+    invoice_count: 3,
+  });
+  const nameField = () => screen.getByRole('textbox', { name: /^Praxis/ });
+
+  function setup(overrides: Partial<ComponentProps<typeof InvoiceForm>> = {}) {
+    const onSave = vi.fn<(p: FormPayload) => void>();
+    render(InvoiceForm, {
+      props: {
+        mode: 'create',
+        insuredOptions: ONE_PERSON,
+        providers: [PARK, provider({ id: 'ring', name: 'Augenzentrum am Ring' })],
+        onSave,
+        ...overrides,
+      },
+    });
+    const user = userEvent.setup();
+    const scan = async (text: string) => {
+      await user.type(screen.getByLabelText('Scan-Text'), text);
+      await user.click(screen.getByRole('button', { name: 'Scannen' }));
+      const amount = screen.getByLabelText('Rechnungsbetrag (€)');
+      await user.clear(amount);
+      await user.type(amount, '20');
+    };
+    /** What saving hands over, `undefined` while the form still asks for something. */
+    const save = async () => {
+      onSave.mockClear();
+      await user.click(screen.getByRole('button', { name: /speichern$/ }));
+      return onSave.mock.lastCall?.[0];
+    };
+    return { user, scan, save };
+  }
+
+  it('presets name and kind of a practice it knows', async () => {
+    const { scan } = setup();
+    await scan('KLINIK AM PARK');
+    expect(nameField()).toHaveValue('Klinik am Park');
+    expect(screen.getByText('Bekannte Praxis')).toBeVisible();
+    expect(screen.getByTestId('invoice-review-stub')).toHaveAttribute(
+      'data-provider-type',
+      'krankenhaus',
+    );
+  });
+
+  it('asks about a misread name before saving, and learns it with „Ja"', async () => {
+    const { user, scan, save } = setup();
+    await scan('Kllnik am Pork');
+    expect(screen.getByText('Ist das „Klinik am Park“?')).toBeVisible();
+    expect(await save()).toBeUndefined();
+    expect(screen.getByText('Bitte zuerst diese Frage beantworten.')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Ja' }));
+    expect(screen.queryByText(/^Ist das/)).not.toBeInTheDocument();
+    expect(await save()).toMatchObject({
+      provider_name: 'Klinik am Park',
+      provider_type: 'krankenhaus',
+      provider_alias: 'Kllnik am Pork',
+    });
+  });
+
+  it('leads to the name field with „Andere Praxis"', async () => {
+    const { user, scan, save } = setup();
+    await scan('Kllnik am Pork');
+    await user.click(screen.getByRole('button', { name: 'Andere Praxis' }));
+    expect(nameField()).toHaveFocus();
+    await user.clear(nameField());
+    await user.type(nameField(), 'Hautarzt im Forst');
+    expect(screen.getByText('Neue Praxis. Beim nächsten Mal ist sie bekannt.')).toBeVisible();
+    const payload = await save();
+    expect(payload?.provider_name).toBe('Hautarzt im Forst');
+    // „Kllnik am Pork" is not how this practice is spelled.
+    expect(payload?.provider_alias).toBeUndefined();
+  });
+
+  it('finds the practice in the text below a letterhead of someone else', async () => {
+    const { user, scan, save } = setup();
+    await scan('Muster-Abrechnung GmbH{enter}Leistung: Klinik am Park');
+    expect(screen.getByText(/Gelesen wurde „Muster-Abrechnung GmbH“/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Ja' }));
+    const payload = await save();
+    expect(payload?.provider_name).toBe('Klinik am Park');
+    // The next invoice of the billing service may be from another practice.
+    expect(payload?.provider_alias).toBeUndefined();
+  });
+
+  it('offers known practices while typing', async () => {
+    const { user } = setup();
+    await user.type(nameField(), 'aug');
+    expect(screen.getByText('Sonst wird eine neue Praxis angelegt.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Augenzentrum am Ring' }));
+    expect(nameField()).toHaveValue('Augenzentrum am Ring');
+    expect(screen.queryByRole('group', { name: 'Bekannte Praxen' })).not.toBeInTheDocument();
+  });
+
+  it('says nothing about the practice when the list did not load', async () => {
+    const { scan, save } = setup({ providers: null });
+    await scan('Kllnik am Pork');
+    expect(screen.queryByText(/Neue Praxis|Bekannte Praxis|^Ist das/)).not.toBeInTheDocument();
+    expect((await save())?.provider_name).toBe('Kllnik am Pork');
+  });
+
+  it('keeps the stored kind while editing, whatever the practice has by now', () => {
+    setup({
+      mode: 'edit',
+      initialData: { ...SAMPLE_INVOICE, provider_id: 'park', provider_name: 'Klinik am Park' },
+    });
+    expect(screen.getByTestId('invoice-review-stub')).toHaveAttribute('data-provider-type', 'arzt');
+  });
+
+  it('takes a wholly different name for another practice, unless told otherwise', async () => {
+    const { user, save } = setup({
+      mode: 'edit',
+      initialData: { ...SAMPLE_INVOICE, provider_id: 'park', provider_name: 'Klinik am Park' },
+    });
+    await user.clear(nameField());
+    await user.type(nameField(), 'Dr. Lindner');
+    expect(screen.getByRole('button', { name: 'Nur hier' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect((await save())?.rename_provider).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Überall ändern' }));
+    expect(screen.getByText('Die Praxis „Klinik am Park“ wird umbenannt.')).toBeVisible();
+    expect((await save())?.rename_provider).toBe(true);
   });
 });

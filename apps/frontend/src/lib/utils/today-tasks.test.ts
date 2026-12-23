@@ -54,6 +54,7 @@ function invoice(id: string, { status, ...over }: InvoiceOver = {}): InvoiceWith
     invoice_date: '2026-06-01',
     payment_due_date: '2026-07-01',
     invoice_number: null,
+    provider_id: `prov-${id}`,
     provider_name: `Praxis ${id}`,
     provider_type: 'arzt',
     total_amount: 100,

@@ -33,6 +33,7 @@ function invoice(
     invoice_date: '2025-03-15',
     payment_due_date: '2099-01-01',
     invoice_number: null,
+    provider_id: `prov-${id}`,
     provider_name: `Praxis ${id}`,
     provider_type: 'arzt',
     total_amount: 100,
@@ -120,6 +121,16 @@ describe('InvoiceList', () => {
     expect(screen.queryByRole('link', { name: /Praxis 1/ })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Praxis 2/ })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('1 Rechnung');
+  });
+
+  it('tells the invoices of one practice apart by their date', () => {
+    renderList({
+      invoices: [invoice('1'), invoice('2')],
+      filter: { ...NO_FILTER, providerId: 'prov-2' },
+    });
+    const link = screen.getByRole('link', { name: /^15\.03\.2025/ });
+    expect(link).toHaveAttribute('href', '/invoices/2');
+    expect(link).not.toHaveTextContent('Praxis 2');
   });
 
   it('says so when the filter lets nothing through', () => {

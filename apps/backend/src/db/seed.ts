@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Development seed data. Wipes the tables and inserts representative invoice
-// chains (Person → Vertrag → versicherte Person → Rechnung → Positionen →
+// chains (Person → Vertrag → versicherte Person → Praxis → Rechnung → Positionen →
 // Statusereignisse → Einreichung → BRE-Periode) so the API has something to
 // serve locally. Run via `pnpm --filter backend db:seed`.
 //
@@ -37,6 +37,8 @@ import {
   invoiceStatusEvents,
   invoices,
   persons,
+  providerAliases,
+  providers,
   schema,
   submissions,
 } from './schema.js';
@@ -100,6 +102,25 @@ export function seed(handle: DbHandle): void {
     })
     .run();
 
+  const doctor = db
+    .insert(providers)
+    .values({
+      name: 'Dr. med. Müller',
+      provider_type: 'arzt',
+      phone: '030 23125 410',
+      email: 'praxis@mueller.example',
+    })
+    .returning()
+    .get();
+  db.insert(providerAliases)
+    .values({ alias_key: 'dr mod muller', provider_id: doctor.id, alias: 'Dr. mod. Müller' })
+    .run();
+  const dentist = db
+    .insert(providers)
+    .values({ name: 'Zahnarztpraxis Dr. Weber', provider_type: 'zahnarzt' })
+    .returning()
+    .get();
+
   // ── Invoice 1: geprüft, nicht eingereicht ──────────────────────────────────
   // Gemischte Rechnung: zwei GOÄ-Positionen (eine regelkonform, eine überschreitend)
   // plus eine Arznei-/Hilfsmittel-Position (Anzahl × Basis, pauschal 100 % erstattet).
@@ -112,7 +133,8 @@ export function seed(handle: DbHandle): void {
       // Zahlungsziel laut Rechnung ("zahlbar innerhalb 14 Tagen") statt der 30-Tage-Regel.
       payment_due_date: '2026-06-15',
       invoice_number: 'R-2026-0042',
-      provider_name: 'Dr. med. Müller',
+      provider_id: doctor.id,
+      provider_name: doctor.name,
       provider_type: 'arzt',
       total_amount: 131.01,
       eligible_amount: 60.62,
@@ -183,7 +205,8 @@ export function seed(handle: DbHandle): void {
       invoice_date: '2025-11-15',
       payment_due_date: '2025-12-15',
       invoice_number: 'R-2025-0089',
-      provider_name: 'Zahnarztpraxis Dr. Weber',
+      provider_id: dentist.id,
+      provider_name: dentist.name,
       provider_type: 'zahnarzt',
       total_amount: 620.0,
       eligible_amount: 536.92,

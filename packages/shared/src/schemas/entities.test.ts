@@ -17,6 +17,7 @@ import {
 } from './insured-person.js';
 import { invoiceCreateSchema, invoiceSchema } from './invoice.js';
 import { invoicePositionInputSchema, invoicePositionSchema } from './invoice-position.js';
+import { providerCreateSchema, providerUpdateSchema } from './provider.js';
 
 const UUID = '3f9a8c2e-1d4b-4c6a-9e2f-7b1c0d5e6a7f';
 
@@ -193,6 +194,7 @@ describe('invoiceCreateSchema', () => {
         ...base,
         id: UUID,
         created_at: '2026-06-01T10:00:00Z',
+        provider_id: UUID,
         self_paid_amount: 0,
         status: 'neu',
       }).success,
@@ -202,6 +204,7 @@ describe('invoiceCreateSchema', () => {
         ...base,
         id: UUID,
         created_at: '2026-06-01T10:00:00Z',
+        provider_id: UUID,
         self_paid_amount: 0,
         status: {
           review: 'neu',
@@ -213,6 +216,24 @@ describe('invoiceCreateSchema', () => {
         },
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('provider schemas', () => {
+  it('trim the name and need one', () => {
+    expect(providerCreateSchema.parse({ name: ' Klinik am Park ' }).name).toBe('Klinik am Park');
+    expect(providerCreateSchema.safeParse({ name: '  ' }).success).toBe(false);
+  });
+
+  it('only take an e-mail address one can write to', () => {
+    expect(providerUpdateSchema.safeParse({ email: 'praxis' }).success).toBe(false);
+    expect(providerUpdateSchema.safeParse({ email: 'praxis@example.org' }).success).toBe(true);
+    expect(providerUpdateSchema.safeParse({ email: null }).success).toBe(true);
+  });
+
+  it('only take other spellings when updating', () => {
+    expect(providerUpdateSchema.safeParse({ aliases: ['Kllnik am Pork'] }).success).toBe(true);
+    expect(providerCreateSchema.safeParse({ name: 'A', aliases: [] }).success).toBe(false);
   });
 });
 

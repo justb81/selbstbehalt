@@ -191,7 +191,7 @@
     menu?.takeBack(step);
   }
 
-  const personLinkClass = 'text-foreground underline underline-offset-2 hover:text-primary';
+  const textLinkClass = 'text-foreground underline underline-offset-2 hover:text-primary';
 </script>
 
 <div class="space-y-5">
@@ -204,13 +204,13 @@
       >
         {invoice.provider_name}
       </h1>
-      <!-- Never disappears: on a locked invoice it still edits the name and the notes. -->
+      <!-- Never disappears: on a locked invoice it still edits the practice and the notes. -->
       <Button
         variant="ghost"
         class="size-11"
         href={lock ? undefined : resolve('/invoices/[id]/edit', { id: invoice.id })}
         onclick={lock ? () => (editingTexts = true) : undefined}
-        aria-label={lock ? 'Name und Notizen ändern' : 'Rechnung bearbeiten'}
+        aria-label={lock ? 'Praxis und Notizen ändern' : 'Rechnung bearbeiten'}
       >
         <PencilIcon class="size-5" />
       </Button>
@@ -218,13 +218,19 @@
     </div>
     <p class="text-muted-foreground">
       {#if insuredPerson}
-        <a href={resolve('/insured/[id]', { id: insuredPerson.id })} class={personLinkClass}>
+        <a href={resolve('/insured/[id]', { id: insuredPerson.id })} class={textLinkClass}>
           {insuredPersonLabel(insuredPerson)}
         </a>
         ·
       {/if}
       <span class="tabular-nums">{formatDate(invoice.invoice_date)}</span>
       {#if invoice.invoice_number}· Nr. {invoice.invoice_number}{/if}
+      {#if invoice.provider_id}
+        ·
+        <a href={resolve('/providers/[id]', { id: invoice.provider_id })} class={textLinkClass}>
+          Zur Praxis
+        </a>
+      {/if}
     </p>
     <p class="text-3xl font-bold tabular-nums">{formatEur(invoice.total_amount)}</p>
   </div>

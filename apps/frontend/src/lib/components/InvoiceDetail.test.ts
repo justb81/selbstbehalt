@@ -7,6 +7,7 @@ import {
   invoice as baseInvoice,
   invoiceStatus,
   position,
+  provider,
   STEIGERUNG_FLAG_REASON,
 } from '@selbstbehalt/shared/testing';
 import type {
@@ -30,6 +31,7 @@ vi.mock('#lib/api/index.js', () => ({
     },
     contracts: { get: vi.fn() },
     persons: { get: vi.fn() },
+    providers: { list: vi.fn() },
   },
 }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -50,6 +52,7 @@ import type { QueuedWrite } from '#lib/offline/queue.js';
 import InvoiceDetail from './InvoiceDetail.svelte';
 
 const invoices = vi.mocked(api.invoices);
+const providers = vi.mocked(api.providers);
 
 const PERSON = {
   id: 'ip-1',
@@ -164,17 +167,17 @@ describe('InvoiceDetail — a locked invoice', () => {
   const openTexts = async (inv: InvoiceWithPositions) => {
     const result = setup(inv);
     expect(screen.queryByRole('link', { name: 'Rechnung bearbeiten' })).not.toBeInTheDocument();
-    await result.user.click(button('Name und Notizen ändern'));
+    await result.user.click(button('Praxis und Notizen ändern'));
     expect(await screen.findByRole('dialog', { name: 'Rechnung ändern' })).toBeVisible();
     return result;
   };
 
-  it('still corrects the name and the notes', async () => {
+  it('still corrects the practice and the notes', async () => {
     const { user, onChanged } = await openTexts(
       invoice({ provider_name: 'Kllnik am Pork', notes: 'alt', status: PAID }),
     );
-    await user.clear(screen.getByLabelText('Name'));
-    await user.type(screen.getByLabelText('Name'), ' Klinik am Park ');
+    await user.clear(screen.getByLabelText('Praxis'));
+    await user.type(screen.getByLabelText('Praxis'), ' Klinik am Park ');
     await user.clear(screen.getByRole('textbox', { name: 'Notizen' }));
     await user.click(button('Speichern'));
 
@@ -187,18 +190,37 @@ describe('InvoiceDetail — a locked invoice', () => {
     expect(await screen.findByText('Rechnung geändert.')).toBeInTheDocument();
   });
 
+  it('asks whether a new name is meant for the other invoices of the practice too', async () => {
+    providers.list.mockResolvedValue([provider({ name: 'Kllnik am Pork', invoice_count: 3 })]);
+    const { user } = await openTexts(invoice({ provider_name: 'Kllnik am Pork', status: PAID }));
+    await user.clear(screen.getByLabelText('Praxis'));
+    await user.type(screen.getByLabelText('Praxis'), 'Klinik am Park');
+    expect(await screen.findByText(/steht noch auf 2 anderen Rechnungen/)).toBeVisible();
+    // Only misread, so the correction most likely goes for all of them.
+    expect(button('Überall ändern')).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(button('Nur hier'));
+    expect(screen.getByText('„Klinik am Park“ wird als neue Praxis angelegt.')).toBeVisible();
+    await user.click(button('Speichern'));
+    expect(invoices.update).toHaveBeenCalledWith('inv-1', {
+      provider_name: 'Klinik am Park',
+      rename_provider: false,
+      notes: null,
+    });
+  });
+
   it('does not save an empty name, and keeps the texts when saving fails', async () => {
     const { user, onChanged } = await openTexts(invoice({ status: PAID }));
-    await user.clear(screen.getByLabelText('Name'));
+    await user.clear(screen.getByLabelText('Praxis'));
     await user.click(button('Speichern'));
-    expect(screen.getByRole('alert')).toHaveTextContent('Bitte einen Namen eingeben.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Bitte den Namen der Praxis eingeben.');
     expect(invoices.update).not.toHaveBeenCalled();
 
     invoices.update.mockRejectedValue(new Error('Serverfehler'));
-    await user.type(screen.getByLabelText('Name'), 'Praxis Nord');
+    await user.type(screen.getByLabelText('Praxis'), 'Praxis Nord');
     await user.click(button('Speichern'));
     expect(await screen.findByText('Serverfehler')).toBeVisible();
-    expect(screen.getByLabelText('Name')).toHaveValue('Praxis Nord');
+    expect(screen.getByLabelText('Praxis')).toHaveValue('Praxis Nord');
     expect(onChanged).not.toHaveBeenCalled();
   });
 

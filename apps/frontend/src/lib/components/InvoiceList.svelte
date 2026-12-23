@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
   Shared invoice list (docs/architecture.md §5.2) for `/invoices`, the column beside an
-  opened invoice and the versicherte-Person page: one section per state of affairs, one
+  opened invoice, and the pages of a versicherte Person and of a practice: one section per state of affairs, one
   link per invoice. The rules live in `#lib/utils/invoice-groups.ts`. The component only
   shows: whoever embeds it owns the filter and says which part of the invoices to list.
 -->
@@ -80,6 +80,8 @@
   );
   const count = $derived(groups.reduce((n, group) => n + group.entries.length, 0));
   const filtered = $derived(isFiltered(filter));
+  /** All from the same practice: the date tells them apart, its name does not. */
+  const ofOnePractice = $derived(filter.providerId !== null);
 
   // Whose invoice it is only matters in a household with more than one insured person.
   const persons = $derived(listPersons(insuredPersons));
@@ -155,7 +157,7 @@
                   {/if}
                   <span class="min-w-0 flex-1 space-y-0.5">
                     <span class="line-clamp-2 text-base font-semibold break-words">
-                      {invoice.provider_name}
+                      {ofOnePractice ? formatDate(invoice.invoice_date) : invoice.provider_name}
                     </span>
                     {#if note}
                       <span class={cn('block text-sm', REASON_CLASS[note.tone])}>{note.text}</span>
@@ -165,9 +167,11 @@
                     <span class="block text-base font-semibold">
                       {formatEur(invoice.total_amount)}
                     </span>
-                    <span class="block text-sm text-muted-foreground">
-                      {formatDate(invoice.invoice_date)}
-                    </span>
+                    {#if !ofOnePractice}
+                      <span class="block text-sm text-muted-foreground">
+                        {formatDate(invoice.invoice_date)}
+                      </span>
+                    {/if}
                   </span>
                 </a>
               </li>

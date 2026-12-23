@@ -137,6 +137,8 @@
     leaveHref = undefined,
     /** The host app's own fields, between the answer and the Rechnungskopf. */
     beforeHeader = undefined,
+    /** What the host app knows about the practice, shown below its name. */
+    providerHint = undefined,
     /** What the host app shows below the positions, its buttons included. */
     footer = undefined,
   }: {
@@ -157,6 +159,8 @@
     openCamera?: boolean;
     leaveHref?: string;
     beforeHeader?: Snippet;
+    /** `editing`: the name is in its field, not just text. */
+    providerHint?: Snippet<[editing: boolean]>;
     footer?: Snippet;
   } = $props();
 
@@ -252,6 +256,7 @@
   let unreadFields = $state.raw<string[]>([]);
   let headerHeading = $state<HTMLElement | null>(null);
   let headerPencil = $state<HTMLElement | null>(null);
+  let providerInput = $state<HTMLInputElement | null>(null);
 
   const headerComplete = $derived(
     providerName.trim() !== '' && invoiceDate !== '' && totalAmount > 0,
@@ -272,6 +277,14 @@
     if (!open) unreadFields = [];
     await tick();
     (open ? headerHeading : headerPencil)?.focus();
+  }
+
+  /** Brings the user into the field with the name of the practice. */
+  export async function editProvider(): Promise<void> {
+    headerOpen = true;
+    await tick();
+    providerInput?.focus();
+    providerInput?.select();
   }
 
   // ---------------------------------------------------------------------------
@@ -625,9 +638,10 @@
     </div>
     <div class="space-y-1.5">
       <Label for="field-provider">
-        Leistungserbringer <span class="text-destructive">*</span>
+        Praxis <span class="text-destructive">*</span>
       </Label>
       <Input
+        bind:ref={providerInput}
         id="field-provider"
         type="text"
         bind:value={providerName}
@@ -635,6 +649,7 @@
         {disabled}
         class="h-11"
       />
+      {@render providerHint?.(true)}
     </div>
     <div class="space-y-1.5">
       <Label for="field-type">Art</Label>
@@ -713,6 +728,7 @@
         <p class="text-lg font-semibold break-words">{providerName}</p>
         <p class="text-3xl font-bold tracking-tight tabular-nums">{formatEur(totalAmount)}</p>
         <p class="text-sm text-muted-foreground">{headerLine}</p>
+        {@render providerHint?.(false)}
       </div>
       <Button
         bind:ref={headerPencil}

@@ -10,6 +10,7 @@ import {
   insured,
   mockBackend,
   NOW,
+  PROVIDER_ID,
   stubScan,
   uploadInvoice,
 } from './fixtures';
@@ -49,6 +50,7 @@ test('scan → parse → save files a metadata-only invoice', async ({ page }) =
           id: CREATED_ID,
           insured_person_id: body.insured_person_id as string,
           invoice_date: body.invoice_date as string,
+          provider_id: PROVIDER_ID,
           provider_name: body.provider_name as string,
           total_amount: body.total_amount as number,
           created_at: NOW,

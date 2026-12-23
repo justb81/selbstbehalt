@@ -7,6 +7,7 @@ import {
   invoice,
   MUSTERMANN_MAX,
   position,
+  provider,
   STEIGERUNG_FLAG_REASON,
 } from '@selbstbehalt/shared/testing';
 import { expect, type Locator, type Page } from '@playwright/test';
@@ -17,6 +18,7 @@ export const PERSON_ID = '10000000-0000-4000-8000-000000000001';
 export const CONTRACT_ID = '10000000-0000-4000-8000-000000000002';
 export const INSURED_ID = '10000000-0000-4000-8000-000000000003';
 export const INVOICE_ID = '10000000-0000-4000-8000-000000000004';
+export const PROVIDER_ID = '10000000-0000-4000-8000-000000000008';
 const POSITION_OK_ID = '10000000-0000-4000-8000-000000000005';
 const POSITION_FLAGGED_ID = '10000000-0000-4000-8000-000000000006';
 const SUBMISSION_ID = '10000000-0000-4000-8000-000000000007';
@@ -61,6 +63,16 @@ export function insured(overrides: Partial<typeof INSURED> = {}) {
   return { ...INSURED, ...overrides };
 }
 
+export const PROVIDER = provider({
+  id: PROVIDER_ID,
+  name: 'Praxis Dr. med. Mustermann',
+  phone: '030 23125 410',
+  email: 'praxis@mustermann.example',
+  notes: null,
+  aliases: ['Praxis Dr. rned. Mustermann'],
+  created_at: NOW,
+});
+
 const POSITIONS = [
   position({
     id: POSITION_OK_ID,
@@ -103,7 +115,8 @@ export const INVOICE_LIST_ITEM = invoice({
   invoice_date: '2026-03-15',
   payment_due_date: '2026-04-14',
   invoice_number: 'R-2026-001',
-  provider_name: 'Praxis Dr. med. Mustermann',
+  provider_id: PROVIDER_ID,
+  provider_name: PROVIDER.name,
   provider_type: null,
   total_amount: 58,
   file_path: null,
@@ -170,6 +183,8 @@ export interface MockBackendOptions {
   invoiceStatus?: Partial<InvoiceStatus>;
   /** Replaces the list of persons. */
   persons?: (typeof PERSON)[];
+  /** Replaces the list of practices. */
+  providers?: (typeof PROVIDER)[];
   /** Replaces the list of versicherte Personen. */
   insured?: (typeof INSURED)[];
   /**
@@ -186,6 +201,7 @@ export async function mockBackend(page: Page, options: MockBackendOptions): Prom
   const { populated, onInvoicePost } = options;
   const persons = options.persons ?? (populated ? [PERSON] : []);
   const contracts = populated ? [CONTRACT] : [];
+  const providers = options.providers ?? (populated ? [PROVIDER] : []);
   const insuredList = options.insured ?? (populated ? [INSURED] : []);
   const status = { ...INVOICE.status, ...options.invoiceStatus };
   const invoice = { ...INVOICE, status };
@@ -220,6 +236,15 @@ export async function mockBackend(page: Page, options: MockBackendOptions): Prom
   await page.route('**/api/insured/*', (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: INSURED }) : route.fallback(),
   );
+  await page.route('**/api/providers', (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: providers }) : route.fallback(),
+  );
+  await page.route('**/api/providers/*', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const id = new URL(route.request().url()).pathname.split('/').pop();
+    const found = providers.find((item) => item.id === id);
+    return found ? route.fulfill({ json: found }) : route.fallback();
+  });
   // Flat list across all contracts (#463). Registered *after* `**/api/insured/*`
   // so it wins for the bare path; `*` never matches a `/`, so the two do not
   // overlap and no fallback juggling is needed.

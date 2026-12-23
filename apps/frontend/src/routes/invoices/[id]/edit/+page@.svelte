@@ -6,7 +6,7 @@
   locked once money has moved — i.e. as soon as the invoice is paid
   (`payment = bezahlt`) or submitted (`submission ≠ nicht_eingereicht`). Those
   steps can still be undone or corrected on the invoice page (issue #230), where the
-  name and the notes also stay editable (InvoiceTextDialog).
+  practice and the notes also stay editable (InvoiceTextDialog).
 
   With `?replace=1` the page takes in the corrected invoice the practice sent
   (§6.2): it starts with the capture like a new invoice and is saved into this one. The
@@ -23,9 +23,15 @@
   import {
     loadInsuredOptions,
     loadInvoiceHistory,
+    loadKnownProviders,
     type InsuredOption,
   } from '#lib/api/invoice-form-data.js';
-  import { formatEur, isInvoiceLocked, type InvoiceWithPositions } from '@selbstbehalt/shared';
+  import {
+    formatEur,
+    isInvoiceLocked,
+    type InvoiceWithPositions,
+    type Provider,
+  } from '@selbstbehalt/shared';
   import { readParam } from '#lib/utils/url-state.js';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
   import InvoiceForm from '#lib/components/InvoiceForm.svelte';
@@ -40,6 +46,7 @@
 
   let invoice = $state<InvoiceWithPositions | null>(null);
   let insuredOptions = $state<InsuredOption[]>([]);
+  let providers = $state.raw<Provider[] | null>(null);
   let loading = $state(true);
   let loadError = $state<string | null>(null);
 
@@ -47,9 +54,14 @@
     loading = true;
     loadError = null;
     try {
-      const [inv, options] = await Promise.all([api.invoices.get(invoiceId), loadInsuredOptions()]);
+      const [inv, options, known] = await Promise.all([
+        api.invoices.get(invoiceId),
+        loadInsuredOptions(),
+        loadKnownProviders(),
+      ]);
       invoice = inv;
       insuredOptions = options;
+      providers = known;
     } catch (e) {
       loadError = e instanceof ApiError || e instanceof Error ? e.message : 'Laden fehlgeschlagen.';
     } finally {
@@ -100,6 +112,8 @@
         invoice_number: payload.invoice_number,
         provider_name: payload.provider_name,
         provider_type: payload.provider_type ?? undefined,
+        provider_alias: payload.provider_alias,
+        rename_provider: payload.rename_provider,
         total_amount: payload.total_amount,
         notes: payload.notes,
         positions: payload.positions,
@@ -140,8 +154,8 @@
       <CardContent class="pt-4 space-y-3">
         <p class="text-sm text-muted-foreground">
           Diese Rechnung ist schon bezahlt oder eingereicht. Auf der Rechnungsseite kannst du mit
-          dem Stift Name und Notizen ändern. Alles andere geht erst wieder, wenn du dort den letzten
-          Schritt zurücknimmst.
+          dem Stift Praxis und Notizen ändern. Alles andere geht erst wieder, wenn du dort den
+          letzten Schritt zurücknimmst.
         </p>
         <Button variant="outline" href={resolve('/invoices/[id]', { id: invoice.id })}>
           Zur Rechnung
@@ -161,6 +175,7 @@
       mode={isReplacement ? 'create' : 'edit'}
       initialData={isReplacement ? replacementDraft(invoice) : invoice}
       {insuredOptions}
+      {providers}
       {saving}
       {formError}
       invoiceHistory={loadInvoiceHistory}

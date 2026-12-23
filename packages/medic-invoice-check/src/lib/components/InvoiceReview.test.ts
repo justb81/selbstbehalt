@@ -215,12 +215,12 @@ describe('InvoiceReview — capturing', () => {
     const user = userEvent.setup();
     render(InvoiceReviewTestHarness, { props: { mode: 'create' } });
     await user.click(button('Von Hand eintragen'));
-    await user.type(screen.getByLabelText(/Leistungserbringer/), 'Praxis Muster');
+    await user.type(screen.getByLabelText(/^Praxis/), 'Praxis Muster');
 
     await user.click(button('Rechnung aufnehmen'));
     await user.click(button('Zurück zur Rechnung'));
 
-    expect(screen.getByLabelText(/Leistungserbringer/)).toHaveValue('Praxis Muster');
+    expect(screen.getByLabelText(/^Praxis/)).toHaveValue('Praxis Muster');
   });
 
   it('scans a shared file at once, and only once (issue #158)', async () => {
@@ -247,7 +247,7 @@ describe('InvoiceReview — capturing', () => {
 
     // By hand it goes on with the little that was read.
     await user.click(button('Von Hand eintragen'));
-    expect(screen.getByLabelText(/Leistungserbringer/)).toHaveValue('Praxis Muster');
+    expect(screen.getByLabelText(/^Praxis/)).toHaveValue('Praxis Muster');
     expect(screen.getByText('Nicht erkannt: Rechnungsbetrag. Bitte ergänzen.')).toBeInTheDocument();
   });
 
@@ -378,7 +378,7 @@ describe('InvoiceReview — after a scan', () => {
 
     await user.click(button('Rechnungsangaben ändern'));
     expect(screen.getByRole('heading', { name: 'Rechnung' })).toHaveFocus();
-    await retype(user, screen.getByLabelText(/Leistungserbringer/), 'Praxis Beispiel');
+    await retype(user, screen.getByLabelText(/^Praxis/), 'Praxis Beispiel');
     await user.click(button('Fertig'));
 
     expect(screen.getByText('Praxis Beispiel')).toBeInTheDocument();
@@ -616,7 +616,7 @@ describe('InvoiceReview — edit mode', () => {
   it('shows the filled form without the capture', () => {
     edit({ initialProviderName: 'Dr. Mustermann', initialInvoiceNumber: 'R-2025-042' });
     expect(fileInput()).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/Leistungserbringer/)).toHaveValue('Dr. Mustermann');
+    expect(screen.getByLabelText(/^Praxis/)).toHaveValue('Dr. Mustermann');
     expect(screen.getByLabelText('Rechnungsnummer')).toHaveValue('R-2025-042');
     expect(positionButton(1)).toHaveTextContent('Beratung');
     expect(queryButton('Positionen neu einlesen')).not.toBeInTheDocument();

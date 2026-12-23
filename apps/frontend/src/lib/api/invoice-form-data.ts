@@ -11,6 +11,8 @@
 //   - the person's already-captured invoices *with positions*, the volume a tariff
 //     cap that spans invoices is measured against (issue #370).
 //
+// The forms also ask for the practices known so far, to recognise the one on the invoice.
+//
 // Kept next to the typed client rather than in lib/utils, which holds pure domain
 // helpers with no I/O.
 
@@ -18,6 +20,7 @@ import {
   insuredPersonLabel,
   type InsuredPerson,
   type InvoiceWithPositions,
+  type Provider,
 } from '@selbstbehalt/shared';
 
 import { api } from './index.js';
@@ -51,6 +54,18 @@ export async function loadInsuredOptions(): Promise<InsuredOption[]> {
       birthDate: birthDates.get(ip.person_id) ?? null,
     };
   });
+}
+
+/**
+ * The practices known so far, `null` when they cannot be loaded. That must not stop
+ * anyone from capturing: the server links an invoice by the name in any case.
+ */
+export async function loadKnownProviders(): Promise<Provider[] | null> {
+  try {
+    return await api.providers.list();
+  } catch {
+    return null;
+  }
 }
 
 /**

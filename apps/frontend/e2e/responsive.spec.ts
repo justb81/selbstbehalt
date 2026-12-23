@@ -5,7 +5,14 @@
 // stays reachable at the narrowest supported width.
 import { expect, test } from '@playwright/test';
 
-import { CONTRACT_ID, INVOICE_ID, mockBackend, openFullyExpandedInsuredForm } from './fixtures';
+import {
+  CONTRACT_ID,
+  INVOICE_ID,
+  mockBackend,
+  openFullyExpandedInsuredForm,
+  PROVIDER,
+  PROVIDER_ID,
+} from './fixtures';
 
 const VIEWPORTS = [
   { name: '360×800 (small Android)', width: 360, height: 800 },
@@ -53,6 +60,30 @@ for (const viewport of VIEWPORTS) {
       // Bottom nav and its center capture FAB remain visible and reachable.
       const bottomNav = page.getByRole('navigation', { name: 'Mobile Navigation' });
       await expect(bottomNav.getByRole('link', { name: 'Rechnung erfassen' })).toBeVisible();
+    });
+
+    test('the practices and the page of one have no horizontal overflow', async ({ page }) => {
+      const name = 'Gemeinschaftspraxis Dr. med. Annegret Beispielhuber-Mustermann und Kollegen';
+      const long = {
+        ...PROVIDER,
+        name,
+        phone: '030 / 23125-410',
+        email: 'abrechnung.und.verwaltung@gemeinschaftspraxis-beispielhuber.example',
+        aliases: ['GemeinschaftspraxisDrmedAnnegretBeispielhuberMustermannundKollegen'],
+      };
+      await mockBackend(page, { populated: true, providers: [long] });
+      await page.goto('/invoices?group=provider');
+      await expect(page.getByRole('link', { name })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+
+      await page.goto(`/providers/${PROVIDER_ID}`);
+      await expect(page.getByRole('region', { name: 'Zu tun' })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await page.getByRole('button', { name: 'Praxis ändern' }).click();
+      const dialog = (await page.getByRole('dialog').boundingBox())!;
+      expect(dialog.x).toBeGreaterThanOrEqual(0);
+      expect(dialog.x + dialog.width).toBeLessThanOrEqual(viewport.width);
+      await expectNoHorizontalOverflow(page);
     });
 
     test('invoice detail and its forms have no horizontal overflow', async ({ page }) => {

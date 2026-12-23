@@ -6,7 +6,10 @@
   the left column beside an opened invoice. The form pages below `/invoices` opt out of it
   (`+page@.svelte`).
 
-  Person and year are part of the URL and stay in it from one invoice to the next. The
+  „Nach Praxis" sums the same invoices up per practice instead (ProviderList). It only
+  exists on `/invoices` itself: beside an opened invoice the list says where that one is.
+
+  View, person and year are part of the URL and stay in it from one invoice to the next. The
   search text is not: it names practices, and a URL ends up in the browser history, which
   many people sync.
 -->
@@ -19,7 +22,7 @@
   import { page } from '$app/state';
   import SearchIcon from '@lucide/svelte/icons/search';
   import XIcon from '@lucide/svelte/icons/x';
-  import type { InsuredPerson, InvoiceWithPositions } from '@selbstbehalt/shared';
+  import type { InsuredPerson, InvoiceWithPositions, Provider } from '@selbstbehalt/shared';
   import { Button } from '@selbstbehalt/ui/button';
   import { Input } from '@selbstbehalt/ui/input';
   import { cn } from '@selbstbehalt/ui/utils';
@@ -32,6 +35,7 @@
   import InvoiceList from '#lib/components/InvoiceList.svelte';
   import LoadingState from '#lib/components/LoadingState.svelte';
   import OptionSelect from '#lib/components/OptionSelect.svelte';
+  import ProviderList from '#lib/components/ProviderList.svelte';
 
   /** Select value for "no year" — bits-ui treats the empty string as "nothing chosen". */
   const ALL_YEARS = 'all';
@@ -47,6 +51,7 @@
   let invoices = $state.raw<InvoiceWithPositions[] | null>(null);
   /** `null` = did not load, kept apart from "there are none" (issue #381). */
   let insuredPersons = $state.raw<InsuredPerson[] | null>(null);
+  let providers = $state.raw<Provider[] | null>(null);
   let hasError = $state(false);
 
   let query = $state('');
@@ -67,17 +72,19 @@
     const revision = $invoiceRevision;
     loadedRevision = revision;
     hasError = false;
-    const [loadedInvoices, loadedPersons] = settledTuple(
+    const [loadedInvoices, loadedPersons, loadedProviders] = settledTuple(
       await Promise.allSettled([
         // With positions: they decide which section an invoice belongs to (#463).
         api.invoices.listWithPositions(),
         api.insured.listAll(),
+        api.providers.list(),
       ]),
     );
     if (revision !== loadedRevision) return; // Changed again, a newer load is running.
     hasError = loadedInvoices === null;
     invoices = loadedInvoices;
     insuredPersons = loadedPersons;
+    providers = loadedProviders;
   }
 
   // Loads what is seen: on a phone not before the list itself is opened.
@@ -93,7 +100,11 @@
     { value: ALL_YEARS, label: 'Alle Jahre' },
     ...years.map((year) => ({ value: String(year), label: String(year) })),
   ]);
+  const byProvider = $derived(
+    openId === null && readParam(page.url, 'group', ['provider']) !== null,
+  );
   const filter = $derived<InvoiceFilter>({
+    providerId: null,
     personId: readParam(
       page.url,
       'person',
@@ -103,8 +114,8 @@
     query,
   });
 
-  // `replaceState`: a changed filter is no history entry, "back" leaves the page (ADR-0019).
-  function setFilter(key: 'person' | 'year', value: string | null) {
+  // `replaceState`: a changed view is no history entry, "back" leaves the page (ADR-0019).
+  function setParam(key: 'group' | 'person' | 'year', value: string | null) {
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- same-page query-string update
     void goto(withParam(page.url, key, value), { replaceState: true, reset: false });
   }
@@ -144,7 +155,19 @@
     class={cn('h-11 rounded-full px-4', active && 'border-primary bg-primary/10 font-semibold')}
     aria-pressed={active}
     aria-label={name}
-    onclick={() => setFilter('person', id)}
+    onclick={() => setParam('person', id)}
+  >
+    {label}
+  </Button>
+{/snippet}
+
+{#snippet viewButton(group: 'provider' | null, label: string)}
+  {@const active = byProvider === (group !== null)}
+  <Button
+    variant="ghost"
+    class={cn('h-11 flex-1', active && 'bg-background font-semibold shadow-sm hover:bg-background')}
+    aria-pressed={active}
+    onclick={() => setParam('group', group)}
   >
     {label}
   </Button>
@@ -165,7 +188,7 @@
           aria-label="Rechnungsjahr"
           triggerClass="h-11! rounded-full px-4"
           value={filter.year === null ? ALL_YEARS : String(filter.year)}
-          onValueChange={(value) => setFilter('year', value === ALL_YEARS ? null : value)}
+          onValueChange={(value) => setParam('year', value === ALL_YEARS ? null : value)}
           items={yearItems}
         />
       {/if}
@@ -194,6 +217,13 @@
       />
     {/if}
 
+    {#if openId === null && invoices.length > 0}
+      <div class="flex gap-1 rounded-lg bg-muted p-1 sm:max-w-sm" role="group" aria-label="Ansicht">
+        {@render viewButton(null, 'Nach Stand')}
+        {@render viewButton('provider', 'Nach Praxis')}
+      </div>
+    {/if}
+
     {#if searchOpen}
       <Input
         bind:ref={searchInput}
@@ -214,15 +244,21 @@
       </div>
     {/if}
 
-    <InvoiceList
-      {invoices}
-      insuredPersons={insuredPersons ?? []}
-      {filter}
-      {openId}
-      search={page.url.search}
-      headingLevel={openId === null ? 2 : 3}
-      newInvoiceHref={resolve('/invoices/new')}
-    />
+    {#if !byProvider}
+      <InvoiceList
+        {invoices}
+        insuredPersons={insuredPersons ?? []}
+        {filter}
+        {openId}
+        search={page.url.search}
+        headingLevel={openId === null ? 2 : 3}
+        newInvoiceHref={resolve('/invoices/new')}
+      />
+    {:else if providers}
+      <ProviderList {providers} {invoices} insuredPersons={insuredPersons ?? []} {filter} />
+    {:else}
+      <ErrorState message="Die Praxen konnten nicht geladen werden." onRetry={load} />
+    {/if}
   {/if}
 {/snippet}
 

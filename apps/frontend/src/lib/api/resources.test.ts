@@ -41,6 +41,27 @@ describe('createResources', () => {
     expect(calls[4]!.opts).toMatchObject({ method: 'DELETE' });
   });
 
+  it('maps the practices to their endpoints', async () => {
+    const { request, calls } = stubRequester();
+    const { providers } = createResources(request);
+
+    await providers.list();
+    await providers.get(UUID);
+    await providers.create({ name: 'Klinik am Park' });
+    await providers.update(UUID, { phone: null });
+    await providers.merge(UUID, 'other');
+    await providers.remove(UUID);
+
+    expect(calls.map(({ path, opts }) => [opts.method ?? 'GET', path])).toEqual([
+      ['GET', '/api/providers'],
+      ['GET', `/api/providers/${UUID}`],
+      ['POST', '/api/providers'],
+      ['PUT', `/api/providers/${UUID}`],
+      ['POST', `/api/providers/${UUID}/merge`],
+      ['DELETE', `/api/providers/${UUID}`],
+    ]);
+  });
+
   it('maps invoice methods including submit and refund', async () => {
     const { request, calls } = stubRequester();
     const { invoices } = createResources(request);

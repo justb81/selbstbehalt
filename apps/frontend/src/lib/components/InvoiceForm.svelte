@@ -8,6 +8,7 @@
   tariff-/backend-specific, through the review's snippets, so that none of it shows while
   capturing:
     - versicherte Person, recognised from the scanned text (person-recognition.ts),
+    - the practice, recognised by its name (provider-recognition.ts),
     - Notizen,
     - the per-position reimbursement (`eligible_amount`) via erstattungs-engine,
       plus the summary line that explains a reduced or zero result before saving,
@@ -23,10 +24,12 @@
     BENEFIT_CATEGORY_LABELS,
     formatEur,
     isNonScheduleCategory,
+    isSimilarProvider,
     roundCents,
     todayIso,
     type InvoicePositionInput,
     type InvoiceWithPositions,
+    type Provider,
     type ProviderType,
   } from '@selbstbehalt/shared';
   import {
@@ -42,7 +45,15 @@
   import { Label } from '@selbstbehalt/ui/label';
   import { Textarea } from '@selbstbehalt/ui/textarea';
   import InvoicePersonField from '#lib/components/InvoicePersonField.svelte';
+  import InvoiceProviderQuestion from '#lib/components/InvoiceProviderQuestion.svelte';
+  import ProviderHint from '#lib/components/ProviderHint.svelte';
   import { suggestPerson, type PersonOption } from '#lib/utils/person-recognition.js';
+  import {
+    findProvider,
+    noteOnProvider,
+    suggestProvider,
+    type ProviderSuggestion,
+  } from '#lib/utils/provider-recognition.js';
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
   import { Checkbox } from '#lib/components/ui/checkbox/index.js';
   import ErrorState from '#lib/components/ErrorState.svelte';
@@ -59,6 +70,10 @@
     invoice_number: string | null;
     provider_name: string;
     provider_type: ProviderType | null;
+    /** What the scan read instead of the name, so the practice is recognised next time. */
+    provider_alias: string | undefined;
+    /** The name is the right spelling for all invoices of the practice so far. */
+    rename_provider: boolean | undefined;
     total_amount: number;
     notes: string | null;
     ocr_raw: string | null;
@@ -73,6 +88,7 @@
     mode,
     initialData = undefined,
     insuredOptions,
+    providers = null,
     cancel,
     disabled = false,
     saving = false,
@@ -91,6 +107,11 @@
      * may legitimately be absent (the engine then skips them with a note).
      */
     insuredOptions: PersonOption[];
+    /**
+     * Practices known so far. `null` when they did not load: saving still links by the
+     * name, the form only cannot say so.
+     */
+    providers?: Provider[] | null;
     /** Snippet rendered next to the submit button — typically a cancel link from the parent. */
     cancel?: Snippet;
     disabled?: boolean;
@@ -176,6 +197,62 @@
   const insuredPersonId = $derived(
     chosenPersonId ?? (personSuggestion.kind === 'preselect' ? personSuggestion.optionId : ''),
   );
+
+  // ---------------------------------------------------------------------------
+  // Practice — a known name brings its kind along; a name that only looks like a known
+  // one becomes a question (§6.1).
+  // ---------------------------------------------------------------------------
+
+  const readProvider = $derived(scanResult?.parsed.providerName ?? '');
+  const providerSuggestion = $derived(
+    scanResult && providers
+      ? suggestProvider(providers, scanResult.parsed.providerName, scanResult.ocrText)
+      : null,
+  );
+  /** The question answered with „Andere Praxis"; the next scan may ask again. */
+  let declinedProvider = $state.raw<ProviderSuggestion | null>(null);
+  /** Goes away by itself as soon as the user types another name. */
+  const providerQuestion = $derived(
+    providerSuggestion?.kind === 'ask' &&
+      providerSuggestion !== declinedProvider &&
+      providerName.trim() === readProvider
+      ? providerSuggestion
+      : null,
+  );
+  const knownProvider = $derived(providers ? findProvider(providers, providerName) : null);
+  /** The practice the stored invoice belongs to. */
+  const currentProvider = $derived(
+    providers?.find((provider) => provider.id === initialData?.provider_id) ?? null,
+  );
+  /** Whether a new name is meant for all invoices of the practice; `null` = not said. */
+  let renameProvider = $state<boolean | null>(null);
+
+  $effect(() => {
+    if (providerSuggestion?.kind === 'known') providerName = providerSuggestion.provider.name;
+  });
+  $effect(() => {
+    // What the stored invoice was billed as counts until something new is read or typed.
+    if (scanResult === null && knownProvider?.id === initialData?.provider_id) return;
+    if (knownProvider?.provider_type) providerType = knownProvider.provider_type;
+  });
+
+  function answerProvider(provider: Provider | null) {
+    if (provider) providerName = provider.name;
+    else {
+      declinedProvider = providerSuggestion;
+      void review?.editProvider();
+    }
+  }
+
+  function providerHints(): Pick<FormPayload, 'provider_alias' | 'rename_provider'> {
+    const note = noteOnProvider(providers ?? [], providerName, currentProvider);
+    return {
+      // Something wholly different is no misreading, but maybe a billing service.
+      provider_alias:
+        readProvider && isSimilarProvider(readProvider, providerName) ? readProvider : undefined,
+      rename_provider: note?.kind === 'rename' ? (renameProvider ?? note.likely) : undefined,
+    };
+  }
 
   // Edit-mode re-parse source: the review shows "Positionen neu einlesen" only
   // when there is stored raw OCR and the invoice is still 'neu'.
@@ -304,7 +381,9 @@
   // Submit
   // ---------------------------------------------------------------------------
 
+  let review = $state<InvoiceReview | null>(null);
   let personField = $state<InvoicePersonField | null>(null);
+  let providerField = $state<InvoiceProviderQuestion | null>(null);
   let internalError = $state<string | null>(null);
   const displayError = $derived(internalError ?? formError);
 
@@ -314,8 +393,12 @@
       personField?.demandChoice();
       return;
     }
+    if (providerQuestion) {
+      providerField?.demandChoice();
+      return;
+    }
     if (!providerName.trim()) {
-      internalError = 'Bitte den Leistungserbringer eingeben.';
+      internalError = 'Bitte den Namen der Praxis eingeben.';
       return;
     }
     if (!invoiceDate) {
@@ -357,6 +440,7 @@
       invoice_number: invoiceNumber.trim() || null,
       provider_name: providerName.trim(),
       provider_type: providerType,
+      ...providerHints(),
       total_amount: totalAmount,
       notes: notes.trim() || null,
       ocr_raw: mode === 'create' && hasScan && saveOcrRaw ? (scanResult?.ocrText ?? null) : null,
@@ -375,6 +459,7 @@
 >
   <!-- Rechnungskopf + Positionen + OCR scan (shared review component) -->
   <InvoiceReview
+    bind:this={review}
     {mode}
     {disabled}
     {sharedFile}
@@ -402,6 +487,28 @@
         {disabled}
         onChoose={(id) => (chosenPersonId = id || null)}
       />
+      {#if providerQuestion}
+        <InvoiceProviderQuestion
+          bind:this={providerField}
+          suggestion={providerQuestion}
+          readName={readProvider}
+          {disabled}
+          onAnswer={answerProvider}
+        />
+      {/if}
+    {/snippet}
+    {#snippet providerHint(editing)}
+      {#if providers && !providerQuestion}
+        <ProviderHint
+          {providers}
+          name={providerName}
+          current={currentProvider}
+          {editing}
+          bind:rename={renameProvider}
+          {disabled}
+          onPick={(provider) => (providerName = provider.name)}
+        />
+      {/if}
     {/snippet}
     {#snippet footer()}
       <div class="flex flex-col gap-5">
