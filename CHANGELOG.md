@@ -2,48 +2,43 @@
 
 ## [1.17.0](https://github.com/justb81/selbstbehalt/compare/v1.16.9...v1.17.0) (2026-12-23)
 
-
 ### Features
 
-* **backend:** add streamable http mcp server ([#621](https://github.com/justb81/selbstbehalt/issues/621)) ([3850b50](https://github.com/justb81/selbstbehalt/commit/3850b50a60b58e2c8f1b6fe54fc1e3c0fa762945))
-* **frontend:** group the invoice list by what happens next ([#636](https://github.com/justb81/selbstbehalt/issues/636)) ([c3de169](https://github.com/justb81/selbstbehalt/commit/c3de169f08d165571ae66e87b49ed7963924d79e))
-* **frontend:** recognise the patient and keep the name editable ([#643](https://github.com/justb81/selbstbehalt/issues/643)) ([06256f9](https://github.com/justb81/selbstbehalt/commit/06256f9a861a89c23264b058a3ef38f065173c87))
-* **frontend:** replace the dashboard with the "Heute" start page ([#635](https://github.com/justb81/selbstbehalt/issues/635)) ([7a4c471](https://github.com/justb81/selbstbehalt/commit/7a4c47159191e3607ea7595e016ac80e055e3e83))
-* **frontend:** turn the invoice page into one step after another ([#641](https://github.com/justb81/selbstbehalt/issues/641)) ([86b414e](https://github.com/justb81/selbstbehalt/commit/86b414ea4e0c336f9d67e21d17d23279dff9493d))
-* **invoices:** ask the practice about flagged positions ([#627](https://github.com/justb81/selbstbehalt/issues/627)) ([951089d](https://github.com/justb81/selbstbehalt/commit/951089d26492a66319a732a3e3a5c92aeed04088))
-* **invoices:** check amounts against the fee and the printed total ([#623](https://github.com/justb81/selbstbehalt/issues/623)) ([15dfa6b](https://github.com/justb81/selbstbehalt/commit/15dfa6bb18662f18499ee8fdba31d83d1bd7a71e))
-* **scan:** open the camera at once and retake only the bad page ([#644](https://github.com/justb81/selbstbehalt/issues/644)) ([dfdcae3](https://github.com/justb81/selbstbehalt/commit/dfdcae3c5b3655afe4debb7cf5ade2eb31f6ff46)), refs [#380](https://github.com/justb81/selbstbehalt/issues/380)
-* **scan:** show first what stands out after reading an invoice ([#645](https://github.com/justb81/selbstbehalt/issues/645)) ([8c6d92b](https://github.com/justb81/selbstbehalt/commit/8c6d92b2df1adf5fd7be0879c71ce071d0edf0e6))
-
+- **backend:** add streamable http mcp server ([#621](https://github.com/justb81/selbstbehalt/issues/621)) ([3850b50](https://github.com/justb81/selbstbehalt/commit/3850b50a60b58e2c8f1b6fe54fc1e3c0fa762945))
+- **frontend:** group the invoice list by what happens next ([#636](https://github.com/justb81/selbstbehalt/issues/636)) ([c3de169](https://github.com/justb81/selbstbehalt/commit/c3de169f08d165571ae66e87b49ed7963924d79e))
+- **frontend:** recognise the patient and keep the name editable ([#643](https://github.com/justb81/selbstbehalt/issues/643)) ([06256f9](https://github.com/justb81/selbstbehalt/commit/06256f9a861a89c23264b058a3ef38f065173c87))
+- **frontend:** replace the dashboard with the "Heute" start page ([#635](https://github.com/justb81/selbstbehalt/issues/635)) ([7a4c471](https://github.com/justb81/selbstbehalt/commit/7a4c47159191e3607ea7595e016ac80e055e3e83))
+- **frontend:** turn the invoice page into one step after another ([#641](https://github.com/justb81/selbstbehalt/issues/641)) ([86b414e](https://github.com/justb81/selbstbehalt/commit/86b414ea4e0c336f9d67e21d17d23279dff9493d))
+- **invoices:** ask the practice about flagged positions ([#627](https://github.com/justb81/selbstbehalt/issues/627)) ([951089d](https://github.com/justb81/selbstbehalt/commit/951089d26492a66319a732a3e3a5c92aeed04088))
+- **invoices:** check amounts against the fee and the printed total ([#623](https://github.com/justb81/selbstbehalt/issues/623)) ([15dfa6b](https://github.com/justb81/selbstbehalt/commit/15dfa6bb18662f18499ee8fdba31d83d1bd7a71e))
+- **scan:** open the camera at once and retake only the bad page ([#644](https://github.com/justb81/selbstbehalt/issues/644)) ([dfdcae3](https://github.com/justb81/selbstbehalt/commit/dfdcae3c5b3655afe4debb7cf5ade2eb31f6ff46)), refs [#380](https://github.com/justb81/selbstbehalt/issues/380)
+- **scan:** show first what stands out after reading an invoice ([#645](https://github.com/justb81/selbstbehalt/issues/645)) ([8c6d92b](https://github.com/justb81/selbstbehalt/commit/8c6d92b2df1adf5fd7be0879c71ce071d0edf0e6))
 
 ### Bug Fixes
 
-* **docker:** remove fixable vulnerabilities from the runtime images ([#622](https://github.com/justb81/selbstbehalt/issues/622)) ([6e437be](https://github.com/justb81/selbstbehalt/commit/6e437be222fde8cb444c7814ca7527acf3fe0d20))
-* **frontend:** measure tariff caps at the treatment date ([#640](https://github.com/justb81/selbstbehalt/issues/640)) ([2e464e0](https://github.com/justb81/selbstbehalt/commit/2e464e0e45576ace91d654ac0344d4cee17d4b87))
-* **invoices:** derive self-paid amount and yearly refund after the deductible ([#620](https://github.com/justb81/selbstbehalt/issues/620)) ([c8e3d5e](https://github.com/justb81/selbstbehalt/commit/c8e3d5ef8ec9065048a7b0c2bbee549d951c94aa))
-* **scan:** keep reading an invoice when one date is misread ([#642](https://github.com/justb81/selbstbehalt/issues/642)) ([a759ba1](https://github.com/justb81/selbstbehalt/commit/a759ba168c95c17567af617f840acfb6cb66ddb2))
-
+- **docker:** remove fixable vulnerabilities from the runtime images ([#622](https://github.com/justb81/selbstbehalt/issues/622)) ([6e437be](https://github.com/justb81/selbstbehalt/commit/6e437be222fde8cb444c7814ca7527acf3fe0d20))
+- **frontend:** measure tariff caps at the treatment date ([#640](https://github.com/justb81/selbstbehalt/issues/640)) ([2e464e0](https://github.com/justb81/selbstbehalt/commit/2e464e0e45576ace91d654ac0344d4cee17d4b87))
+- **invoices:** derive self-paid amount and yearly refund after the deductible ([#620](https://github.com/justb81/selbstbehalt/issues/620)) ([c8e3d5e](https://github.com/justb81/selbstbehalt/commit/c8e3d5ef8ec9065048a7b0c2bbee549d951c94aa))
+- **scan:** keep reading an invoice when one date is misread ([#642](https://github.com/justb81/selbstbehalt/issues/642)) ([a759ba1](https://github.com/justb81/selbstbehalt/commit/a759ba168c95c17567af617f840acfb6cb66ddb2))
 
 ### Miscellaneous
 
-* **tooling:** share script helpers and test configuration ([#628](https://github.com/justb81/selbstbehalt/issues/628)) ([08bc5ad](https://github.com/justb81/selbstbehalt/commit/08bc5ad99f1ee2588443a09f979c92236654c4a4))
-
+- **tooling:** share script helpers and test configuration ([#628](https://github.com/justb81/selbstbehalt/issues/628)) ([08bc5ad](https://github.com/justb81/selbstbehalt/commit/08bc5ad99f1ee2588443a09f979c92236654c4a4))
 
 ### Refactoring
 
-* **backend:** drop the mapping layer and share route helpers ([#625](https://github.com/justb81/selbstbehalt/issues/625)) ([67ef41c](https://github.com/justb81/selbstbehalt/commit/67ef41cba15bea4680f54177ec66309e99dada3b))
-* **frontend:** define shared code once and remove dead code ([#633](https://github.com/justb81/selbstbehalt/issues/633)) ([1a7c712](https://github.com/justb81/selbstbehalt/commit/1a7c71260573daa56182e14d14ac7fd026c9bbbb))
-* **medic-invoice-check:** trim the scan package and deduplicate the parser ([#629](https://github.com/justb81/selbstbehalt/issues/629)) ([a1b83e4](https://github.com/justb81/selbstbehalt/commit/a1b83e404f0f1e5c682263a288870012df627784))
-
+- **backend:** drop the mapping layer and share route helpers ([#625](https://github.com/justb81/selbstbehalt/issues/625)) ([67ef41c](https://github.com/justb81/selbstbehalt/commit/67ef41cba15bea4680f54177ec66309e99dada3b))
+- **frontend:** define shared code once and remove dead code ([#633](https://github.com/justb81/selbstbehalt/issues/633)) ([1a7c712](https://github.com/justb81/selbstbehalt/commit/1a7c71260573daa56182e14d14ac7fd026c9bbbb))
+- **medic-invoice-check:** trim the scan package and deduplicate the parser ([#629](https://github.com/justb81/selbstbehalt/issues/629)) ([a1b83e4](https://github.com/justb81/selbstbehalt/commit/a1b83e404f0f1e5c682263a288870012df627784))
 
 ### Build System
 
-* check out text files with lf line endings ([#624](https://github.com/justb81/selbstbehalt/issues/624)) ([e9e47e0](https://github.com/justb81/selbstbehalt/commit/e9e47e060870cab27c21a403884f5d3013e41e2d))
-* **deps:** bump hono from 4.13.23 to 5.0.3 in the npm-major group ([#632](https://github.com/justb81/selbstbehalt/issues/632)) ([ade91af](https://github.com/justb81/selbstbehalt/commit/ade91af7279e6b3ab9a809aacf88795c94aedafe))
-* **deps:** bump the actions-all group across 1 directory with 4 updates ([#616](https://github.com/justb81/selbstbehalt/issues/616)) ([61c22cf](https://github.com/justb81/selbstbehalt/commit/61c22cf666e4893c4e8021865cf87e44a6996fe2))
-* **deps:** bump the actions-all group across 2 directories with 5 updates ([#630](https://github.com/justb81/selbstbehalt/issues/630)) ([a0f1a28](https://github.com/justb81/selbstbehalt/commit/a0f1a2820273b4dd8af604cd53ab55b64d7febfb))
-* **deps:** bump the npm-minor-patch group across 1 directory with 10 updates ([#631](https://github.com/justb81/selbstbehalt/issues/631)) ([6941dcc](https://github.com/justb81/selbstbehalt/commit/6941dccb1498e2f0ea573263c4d3a69d9b74e95d))
-* **deps:** bump the npm-minor-patch group with 22 updates ([#619](https://github.com/justb81/selbstbehalt/issues/619)) ([6aeec05](https://github.com/justb81/selbstbehalt/commit/6aeec0535a3181b1450594bacaa80d234963bcc7))
+- check out text files with lf line endings ([#624](https://github.com/justb81/selbstbehalt/issues/624)) ([e9e47e0](https://github.com/justb81/selbstbehalt/commit/e9e47e060870cab27c21a403884f5d3013e41e2d))
+- **deps:** bump hono from 4.13.23 to 5.0.3 in the npm-major group ([#632](https://github.com/justb81/selbstbehalt/issues/632)) ([ade91af](https://github.com/justb81/selbstbehalt/commit/ade91af7279e6b3ab9a809aacf88795c94aedafe))
+- **deps:** bump the actions-all group across 1 directory with 4 updates ([#616](https://github.com/justb81/selbstbehalt/issues/616)) ([61c22cf](https://github.com/justb81/selbstbehalt/commit/61c22cf666e4893c4e8021865cf87e44a6996fe2))
+- **deps:** bump the actions-all group across 2 directories with 5 updates ([#630](https://github.com/justb81/selbstbehalt/issues/630)) ([a0f1a28](https://github.com/justb81/selbstbehalt/commit/a0f1a2820273b4dd8af604cd53ab55b64d7febfb))
+- **deps:** bump the npm-minor-patch group across 1 directory with 10 updates ([#631](https://github.com/justb81/selbstbehalt/issues/631)) ([6941dcc](https://github.com/justb81/selbstbehalt/commit/6941dccb1498e2f0ea573263c4d3a69d9b74e95d))
+- **deps:** bump the npm-minor-patch group with 22 updates ([#619](https://github.com/justb81/selbstbehalt/issues/619)) ([6aeec05](https://github.com/justb81/selbstbehalt/commit/6aeec0535a3181b1450594bacaa80d234963bcc7))
 
 ## [1.16.9](https://github.com/justb81/selbstbehalt/compare/v1.16.8...v1.16.9) (2026-12-07)
 
