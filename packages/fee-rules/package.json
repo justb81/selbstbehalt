@@ -1,6 +1,6 @@
 {
   "name": "@selbstbehalt/fee-rules",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "private": true,
   "description": "GOÄ/GOZ/GOT fee-schedule tables, invoice text parser and rule validation. Pure TypeScript without DOM or UI dependencies, shared by the client-side check engine and the backend's MCP check tool.",
   "license": "Apache-2.0",
