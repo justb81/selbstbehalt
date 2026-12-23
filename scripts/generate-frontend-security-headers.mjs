@@ -15,6 +15,7 @@
 
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export const PLACEHOLDER = '__SVELTEKIT_INIT_SCRIPT_CSP_HASHES__';
 
@@ -55,6 +56,6 @@ function main() {
 }
 
 // Only run as a CLI, not when imported (e.g. by the e2e test).
-if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').href) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   main();
 }
