@@ -3,11 +3,13 @@
 // Responsive checks on common small Android/mobile viewports (issue #29): no
 // page-level horizontal overflow, and the mobile bottom nav's overflow sheet
 // stays reachable at the narrowest supported width.
+import { invoiceStatus } from '@selbstbehalt/shared/testing';
 import { expect, test } from '@playwright/test';
 
 import {
   CONTRACT_ID,
   INVOICE_ID,
+  invoiceItem,
   mockBackend,
   openFullyExpandedInsuredForm,
   PROVIDER,
@@ -44,6 +46,26 @@ for (const viewport of VIEWPORTS) {
 
       await pay.click();
       await expect(page.getByRole('dialog', { name: 'Wann bezahlt?' })).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+    });
+
+    test('the transfer fits the screen, also with long names', async ({ page }) => {
+      const open = invoiceItem({
+        iban: 'MT84MALT011000012345MTLCAST001S',
+        payee_name: 'PrivatärztlicheVerrechnungsstelleMusterlandBeispielhausenGmbH&CoKG',
+        payment_reference: '4711'.repeat(35),
+        status: invoiceStatus({ review: 'geprüft' }),
+      });
+      await mockBackend(page, { populated: true, invoices: [open] });
+      await page.goto('/');
+      await page.getByRole('button', { name: /^Überweisen: / }).click();
+      const dialog = page.getByRole('dialog', { name: 'Überweisen' });
+      const overflowsDialog = () =>
+        dialog.evaluate((element) => element.scrollWidth - element.clientWidth);
+      await expect(dialog.getByRole('img', { name: 'GiroCode' })).toBeInViewport({ ratio: 1 });
+      expect(await overflowsDialog()).toBeLessThanOrEqual(1);
+      await dialog.getByRole('button', { name: 'Daten kopieren' }).click();
+      expect(await overflowsDialog()).toBeLessThanOrEqual(1);
       await expectNoHorizontalOverflow(page);
     });
 

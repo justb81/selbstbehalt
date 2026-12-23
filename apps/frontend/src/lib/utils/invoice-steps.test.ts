@@ -109,6 +109,13 @@ describe('buildInvoiceSteps — the way of an invoice', () => {
     expect(step('zahlung')!.button).toBeNull();
   });
 
+  it('starts with the transfer once the account is known', () => {
+    const iban = 'DE89370400440532013000';
+    expect(build(invoice({ iban })).primary).toEqual({ action: 'bezahlen', label: 'Überweisen' });
+    const { step } = build(invoice({ iban, positions: [flagged] }));
+    expect(step('zahlung')!.button).toEqual({ action: 'bezahlen', label: 'Überweisen' });
+  });
+
   it('says when the deadline is only assumed', () => {
     const { step } = build(invoice({ payment_due_date: null, invoice_date: '2026-05-20' }));
     expect(step('zahlung')!.detail.text).toBe('fällig am 19.06.2026 (Standardfrist)');

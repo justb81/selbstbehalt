@@ -87,7 +87,7 @@ function primaryButton(
           ? answer
           : { action: 'fragen', label: 'Praxis fragen' };
       case 'bezahlen':
-        return { action: 'bezahlen', label: 'Als bezahlt markieren' };
+        return { action: 'bezahlen', label: invoice.iban ? 'Überweisen' : 'Als bezahlt markieren' };
       case 'einreichen':
         return { action: 'einreichen', label: 'Einreichen' };
     }
@@ -162,7 +162,10 @@ function paymentStep(invoice: InvoiceWithPositions, dueOptions: PaymentDueOption
     title,
     done,
     detail,
-    button: done || status.review === 'neu' ? null : { action: 'bezahlen', label: 'Ist bezahlt' },
+    button:
+      done || status.review === 'neu'
+        ? null
+        : { action: 'bezahlen', label: invoice.iban ? 'Überweisen' : 'Ist bezahlt' },
   });
   switch (due.state) {
     case 'bezahlt':

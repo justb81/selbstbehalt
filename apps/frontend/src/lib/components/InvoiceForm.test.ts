@@ -785,3 +785,131 @@ describe('InvoiceForm — the practice', () => {
     expect((await save())?.rename_provider).toBe(true);
   });
 });
+
+describe('InvoiceForm — where the money goes', () => {
+  const IBAN = 'DE89370400440532013000';
+  const PARK = provider({ id: 'park', name: 'Klinik am Park' });
+
+  function setup(overrides: Partial<ComponentProps<typeof InvoiceForm>> = {}) {
+    const onSave = vi.fn<(p: FormPayload) => void>();
+    render(InvoiceForm, {
+      props: {
+        mode: 'create',
+        insuredOptions: ONE_PERSON,
+        providers: [PARK],
+        onSave,
+        ...overrides,
+      },
+    });
+    const user = userEvent.setup();
+    const scan = async (...lines: string[]) => {
+      await user.clear(screen.getByLabelText('Scan-Text'));
+      await user.type(screen.getByLabelText('Scan-Text'), lines.join('{enter}'));
+      await user.click(screen.getByRole('button', { name: 'Scannen' }));
+      const amount = screen.getByLabelText('Rechnungsbetrag (€)');
+      await user.clear(amount);
+      await user.type(amount, '20');
+    };
+    /** The transfer data saving hands over, `undefined` while the form asks for something. */
+    const save = async () => {
+      onSave.mockClear();
+      await user.click(screen.getByRole('button', { name: /speichern$/ }));
+      return onSave.mock.lastCall?.[0].transfer;
+    };
+    return { user, scan, save };
+  }
+  const section = () => screen.getByRole('region', { name: 'Überweisung' });
+  const ibanField = () => screen.getByLabelText('IBAN');
+
+  it('shows and saves what the scan read', async () => {
+    const { scan, save } = setup();
+    await scan(
+      'Klinik am Park',
+      'Kontoinhaber: Muster-Abrechnung GmbH',
+      'IBAN DE89 3704 0044 0532 0130 00',
+      'Verwendungszweck: 99 1234',
+    );
+    expect(section()).toHaveTextContent(
+      /Muster-Abrechnung GmbH.*DE89 3704 0044 0532 0130 00.*99 1234/,
+    );
+    expect(await save()).toEqual({
+      iban: IBAN,
+      payee_name: 'Muster-Abrechnung GmbH',
+      payment_reference: '99 1234',
+    });
+  });
+
+  it('names no payee when it is the practice itself', async () => {
+    const { scan, save } = setup();
+    await scan('Klinik am Park', 'Kontoinhaber: KLINIK AM PARK', `IBAN ${IBAN}`);
+    expect(await save()).toEqual({ iban: IBAN, payee_name: null, payment_reference: null });
+  });
+
+  it('takes the letterhead for the payee when the practice stands in the text', async () => {
+    const { user, scan, save } = setup();
+    await scan('Muster-Abrechnung', 'Leistung: Klinik am Park', `IBAN ${IBAN}`);
+    await user.click(screen.getByRole('button', { name: 'Ja' }));
+    expect(await save()).toMatchObject({ iban: IBAN, payee_name: 'Muster-Abrechnung' });
+  });
+
+  it('knows the holder of an account from an earlier invoice', async () => {
+    const { scan, save } = setup({
+      accounts: [{ iban: IBAN, payee: 'Muster-Abrechnung GmbH' }],
+    });
+    await scan('Klinik am Park', 'IBAN DE89 3704 0044 0532 0130 01');
+    expect(await save()).toMatchObject({ iban: IBAN, payee_name: 'Muster-Abrechnung GmbH' });
+  });
+
+  it('offers a misread IBAN for correction without holding up the invoice', async () => {
+    const { user, scan, save } = setup();
+    await scan('Klinik am Park', 'IBAN DE89 3704 0044 0532 0130 01');
+    expect(section()).toHaveTextContent('Die IBAN wurde nicht sicher gelesen.');
+    expect(await save()).toMatchObject({ iban: null });
+
+    await user.click(screen.getByRole('button', { name: 'IBAN prüfen' }));
+    // In groups, so that it can be compared with the paper.
+    expect(ibanField()).toHaveValue('DE89 3704 0044 0532 0130 01');
+    await user.click(screen.getByRole('button', { name: 'Fertig' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Diese IBAN stimmt nicht.');
+    expect(ibanField()).toHaveFocus();
+    expect(await save()).toBeUndefined();
+
+    await user.type(ibanField(), '{backspace}0');
+    await user.click(screen.getByRole('button', { name: 'Fertig' }));
+    expect(screen.queryByLabelText('IBAN')).not.toBeInTheDocument();
+    expect(await save()).toMatchObject({ iban: IBAN });
+  });
+
+  it('can be entered by hand, and a second scan does not take that back', async () => {
+    const { user, scan, save } = setup();
+    await scan('Klinik am Park');
+    expect(section()).toHaveTextContent('Keine IBAN erkannt.');
+    await user.click(screen.getByRole('button', { name: 'IBAN eingeben' }));
+    await user.type(ibanField(), 'de02 1203 0000 0000 2020 51');
+    await user.type(screen.getByLabelText('Empfänger'), 'Labor Nord');
+    await user.type(screen.getByLabelText('Verwendungszweck'), '4711');
+    await scan('Klinik am Park', `IBAN ${IBAN}`);
+    expect(await save()).toEqual({
+      iban: 'DE02120300000000202051',
+      payee_name: 'Labor Nord',
+      payment_reference: '4711',
+    });
+  });
+
+  it('keeps what is stored', async () => {
+    const stored = { iban: IBAN, payee_name: 'Labor Nord', payment_reference: null };
+    const { save } = setup({
+      mode: 'edit',
+      initialData: { ...SAMPLE_INVOICE, ...stored, ocr_raw: 'IBAN DE02120300000000202051' },
+    });
+    expect(await save()).toEqual(stored);
+  });
+
+  it('reads the stored text of an invoice from before', async () => {
+    const { save } = setup({
+      mode: 'edit',
+      initialData: { ...SAMPLE_INVOICE, ocr_raw: `IBAN ${IBAN}` },
+    });
+    expect(await save()).toMatchObject({ iban: IBAN });
+  });
+});

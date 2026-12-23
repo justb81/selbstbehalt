@@ -411,6 +411,28 @@ describe('PUT /api/invoices/:id', () => {
     expect(res.status).toBe(422);
   });
 
+  it('takes the transfer data of a submitted invoice, which still has to be paid', async () => {
+    const { body } = await createInvoice();
+    await review(body.id);
+    await ctx.json('POST', `/api/invoices/${body.id}/submit`, { submitted_via: 'email' });
+    const transfer = (iban: string) =>
+      ctx.json('PUT', `/api/invoices/${body.id}`, {
+        iban,
+        payee_name: 'Muster-Abrechnung GmbH',
+        payment_reference: 'KP-7104',
+      });
+
+    const res = await transfer('DE89 3704 0044 0532 0130 00');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      iban: 'DE89370400440532013000',
+      payee_name: 'Muster-Abrechnung GmbH',
+      payment_reference: 'KP-7104',
+    });
+
+    expect((await transfer('DE89 3704 0044 0532 0130 01')).status).toBe(400);
+  });
+
   it('still changes the name and the notes of a paid and submitted invoice', async () => {
     const { body } = await createInvoice();
     await review(body.id);

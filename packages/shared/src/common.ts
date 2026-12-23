@@ -7,6 +7,8 @@
 
 import { z } from 'zod';
 
+import { isValidIban, normalizeIban } from './utils/iban.js';
+
 /** Entity identifier — a UUID stored as TEXT (see §5.5). */
 export const uuid = z.string().uuid({ message: 'Muss eine gültige UUID sein' });
 
@@ -26,6 +28,12 @@ export const money = z
 export const isoDate = z
   .string()
   .date('Datum muss ein gültiges Kalenderdatum im Format JJJJ-MM-TT sein');
+
+/** A bank account in the SEPA area. Blanks and lower case are fine, wrong digits are not. */
+export const iban = z
+  .string()
+  .overwrite(normalizeIban)
+  .refine(isValidIban, 'IBAN stimmt nicht, bitte mit der Rechnung vergleichen');
 
 /** A timestamp formatted as an ISO-8601 datetime string (SQLite `DATETIME`). */
 export const isoDateTime = z

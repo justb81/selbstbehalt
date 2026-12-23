@@ -22,6 +22,7 @@ vi.mock('#lib/api/index.js', () => ({
   api: {
     invoices: {
       events: vi.fn(),
+      list: vi.fn(),
       update: vi.fn(),
       remove: vi.fn(),
       changeReview: vi.fn(),
@@ -269,6 +270,19 @@ describe('InvoiceDetail — next step', () => {
 
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
     expect(goto).not.toHaveBeenCalled();
+  });
+
+  it('starts paying with the transfer once the IBAN is known, and reloads when it changes', async () => {
+    const inv = invoice({ iban: 'DE89370400440532013000' });
+    invoices.list.mockResolvedValue([inv]);
+    invoices.update.mockResolvedValue(inv);
+    const { user, onChanged } = setup(inv);
+    await user.click(button('Überweisen'));
+    await user.click(await screen.findByRole('button', { name: 'Überweisungsdaten ändern' }));
+    await user.click(await screen.findByRole('button', { name: 'Speichern' }));
+
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(await screen.findByRole('img', { name: 'GiroCode' })).toBeInTheDocument();
   });
 
   it('leads on from the payment to submitting', async () => {

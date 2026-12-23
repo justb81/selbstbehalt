@@ -9,6 +9,7 @@
   capturing:
     - versicherte Person, recognised from the scanned text (person-recognition.ts),
     - the practice, recognised by its name (provider-recognition.ts),
+    - where the money goes, read from the text (transfer-recognition.ts),
     - Notizen,
     - the per-position reimbursement (`eligible_amount`) via erstattungs-engine,
       plus the summary line that explains a reduced or zero result before saving,
@@ -46,6 +47,7 @@
   import { Textarea } from '@selbstbehalt/ui/textarea';
   import InvoicePersonField from '#lib/components/InvoicePersonField.svelte';
   import InvoiceProviderQuestion from '#lib/components/InvoiceProviderQuestion.svelte';
+  import InvoiceTransfer from '#lib/components/InvoiceTransfer.svelte';
   import ProviderHint from '#lib/components/ProviderHint.svelte';
   import { suggestPerson, type PersonOption } from '#lib/utils/person-recognition.js';
   import {
@@ -54,6 +56,13 @@
     suggestProvider,
     type ProviderSuggestion,
   } from '#lib/utils/provider-recognition.js';
+  import {
+    compactTransfer,
+    defaultReference,
+    type KnownAccount,
+    type TransferData,
+  } from '#lib/utils/transfer.js';
+  import { recogniseTransfer } from '#lib/utils/transfer-recognition.js';
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
   import { Checkbox } from '#lib/components/ui/checkbox/index.js';
   import ErrorState from '#lib/components/ErrorState.svelte';
@@ -75,6 +84,8 @@
     /** The name is the right spelling for all invoices of the practice so far. */
     rename_provider: boolean | undefined;
     total_amount: number;
+    /** IBAN, payee and reference; `null` = unknown, the practice, the invoice number. */
+    transfer: TransferData;
     notes: string | null;
     ocr_raw: string | null;
     positions: InvoicePositionInput[];
@@ -89,6 +100,7 @@
     initialData = undefined,
     insuredOptions,
     providers = null,
+    accounts = [],
     cancel,
     disabled = false,
     saving = false,
@@ -112,6 +124,8 @@
      * name, the form only cannot say so.
      */
     providers?: Provider[] | null;
+    /** Accounts of earlier invoices: they settle a misread IBAN and name its holder. */
+    accounts?: KnownAccount[];
     /** Snippet rendered next to the submit button — typically a cancel link from the parent. */
     cancel?: Snippet;
     disabled?: boolean;
@@ -254,6 +268,44 @@
     };
   }
 
+  // ---------------------------------------------------------------------------
+  // Transfer — read from the text until the user changes it (§6.1).
+  // ---------------------------------------------------------------------------
+
+  /** What the user (or the stored invoice) says; it always beats what was read. */
+  let chosenTransfer = $state.raw<TransferData | null>(
+    untrack(() =>
+      initialData?.iban
+        ? {
+            iban: initialData.iban,
+            payee_name: initialData.payee_name ?? null,
+            payment_reference: initialData.payment_reference ?? null,
+          }
+        : null,
+    ),
+  );
+  const readTransfer = $derived(
+    recogniseTransfer(scanResult?.ocrText ?? initialData?.ocr_raw ?? '', accounts),
+  );
+  /**
+   * Read as the sender, while the text names a practice as well: then it is the billing
+   * service that gets the money.
+   */
+  const readBillingService = $derived(
+    providerSuggestion?.kind === 'ask' &&
+      providerSuggestion.reason === 'named' &&
+      providerName.trim() !== readProvider
+      ? readProvider || null
+      : null,
+  );
+  const transfer = $derived<TransferData>(
+    chosenTransfer ?? {
+      iban: readTransfer.iban,
+      payee_name: readTransfer.payee_name ?? (readTransfer.iban ? readBillingService : null),
+      payment_reference: readTransfer.payment_reference,
+    },
+  );
+
   // Edit-mode re-parse source: the review shows "Positionen neu einlesen" only
   // when there is stored raw OCR and the invoice is still 'neu'.
   const reparseOcrRaw = $derived(
@@ -384,6 +436,7 @@
   let review = $state<InvoiceReview | null>(null);
   let personField = $state<InvoicePersonField | null>(null);
   let providerField = $state<InvoiceProviderQuestion | null>(null);
+  let transferField = $state<InvoiceTransfer | null>(null);
   let internalError = $state<string | null>(null);
   const displayError = $derived(internalError ?? formError);
 
@@ -409,6 +462,7 @@
       internalError = 'Bitte einen Rechnungsbetrag über 0 € eingeben.';
       return;
     }
+    if (transferField?.demandValid() === false) return;
     const positionInputs: InvoicePositionInput[] = positions.map((p, i) => {
       // Non-fee-schedule categories (Auslagenersatz, Arznei-/Hilfsmittel) have no
       // Ziffer/Steigerungsfaktor: clear the Ziffer and fix the Faktor at 1. The
@@ -442,6 +496,7 @@
       provider_type: providerType,
       ...providerHints(),
       total_amount: totalAmount,
+      transfer: compactTransfer(transfer, { providerName, invoiceNumber }),
       notes: notes.trim() || null,
       ocr_raw: mode === 'create' && hasScan && saveOcrRaw ? (scanResult?.ocrText ?? null) : null,
       positions: positionInputs,
@@ -544,6 +599,16 @@
             </p>
           </div>
         {/if}
+
+        <InvoiceTransfer
+          bind:this={transferField}
+          value={transfer}
+          misread={chosenTransfer ? null : readTransfer.misread}
+          practice={providerName.trim() || 'Praxis'}
+          reference={defaultReference(invoiceNumber, invoiceDate)}
+          {disabled}
+          onChange={(value) => (chosenTransfer = value)}
+        />
 
         <!-- Notizen -->
         <div class="space-y-1.5">

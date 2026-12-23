@@ -23,6 +23,7 @@
   import {
     loadInsuredOptions,
     loadInvoiceHistory,
+    loadKnownAccounts,
     loadKnownProviders,
     type InsuredOption,
   } from '#lib/api/invoice-form-data.js';
@@ -32,6 +33,7 @@
     type InvoiceWithPositions,
     type Provider,
   } from '@selbstbehalt/shared';
+  import type { KnownAccount } from '#lib/utils/transfer.js';
   import { readParam } from '#lib/utils/url-state.js';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
   import InvoiceForm from '#lib/components/InvoiceForm.svelte';
@@ -47,6 +49,7 @@
   let invoice = $state<InvoiceWithPositions | null>(null);
   let insuredOptions = $state<InsuredOption[]>([]);
   let providers = $state.raw<Provider[] | null>(null);
+  let accounts = $state.raw<KnownAccount[]>([]);
   let loading = $state(true);
   let loadError = $state<string | null>(null);
 
@@ -54,14 +57,16 @@
     loading = true;
     loadError = null;
     try {
-      const [inv, options, known] = await Promise.all([
+      const [inv, options, knownProviders, knownAccounts] = await Promise.all([
         api.invoices.get(invoiceId),
         loadInsuredOptions(),
         loadKnownProviders(),
+        loadKnownAccounts(),
       ]);
       invoice = inv;
       insuredOptions = options;
-      providers = known;
+      providers = knownProviders;
+      accounts = knownAccounts;
     } catch (e) {
       loadError = e instanceof ApiError || e instanceof Error ? e.message : 'Laden fehlgeschlagen.';
     } finally {
@@ -87,6 +92,9 @@
       payment_due_date: null,
       invoice_number: null,
       total_amount: 0,
+      iban: null,
+      payee_name: null,
+      payment_reference: null,
       ocr_raw: null,
       positions: [],
     };
@@ -115,6 +123,7 @@
         provider_alias: payload.provider_alias,
         rename_provider: payload.rename_provider,
         total_amount: payload.total_amount,
+        ...payload.transfer,
         notes: payload.notes,
         positions: payload.positions,
         // The stored raw text belongs to the replaced paper.
@@ -176,6 +185,7 @@
       initialData={isReplacement ? replacementDraft(invoice) : invoice}
       {insuredOptions}
       {providers}
+      {accounts}
       {saving}
       {formError}
       invoiceHistory={loadInvoiceHistory}

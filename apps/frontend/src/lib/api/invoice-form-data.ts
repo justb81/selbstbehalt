@@ -11,7 +11,8 @@
 //   - the person's already-captured invoices *with positions*, the volume a tariff
 //     cap that spans invoices is measured against (issue #370).
 //
-// The forms also ask for the practices known so far, to recognise the one on the invoice.
+// The forms also ask for the practices and the accounts known so far, to recognise the ones
+// on the invoice.
 //
 // Kept next to the typed client rather than in lib/utils, which holds pure domain
 // helpers with no I/O.
@@ -23,6 +24,7 @@ import {
   type Provider,
 } from '@selbstbehalt/shared';
 
+import { knownAccounts, type KnownAccount } from '#lib/utils/transfer.js';
 import { api } from './index.js';
 
 /** One entry of `InvoiceForm`'s `insuredOptions`. */
@@ -65,6 +67,18 @@ export async function loadKnownProviders(): Promise<Provider[] | null> {
     return await api.providers.list();
   } catch {
     return null;
+  }
+}
+
+/**
+ * The accounts earlier invoices were to be paid to; none when they cannot be loaded. Only
+ * the holder of a known account is missing then, the IBAN is read all the same.
+ */
+export async function loadKnownAccounts(): Promise<KnownAccount[]> {
+  try {
+    return knownAccounts(await api.invoices.list());
+  } catch {
+    return [];
   }
 }
 

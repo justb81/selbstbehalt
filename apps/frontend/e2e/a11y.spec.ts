@@ -7,6 +7,7 @@
 // smoke.spec.ts / scan.spec.ts, with the backend mocked (fixtures.ts) — there
 // is no live backend in this e2e project.
 import AxeBuilder from '@axe-core/playwright';
+import { invoiceStatus } from '@selbstbehalt/shared/testing';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
@@ -18,6 +19,7 @@ import {
   INVOICE_ID,
   abortApi,
   insured,
+  invoiceItem,
   mockBackend,
   mockCamera,
   openFullyExpandedInsuredForm,
@@ -312,6 +314,34 @@ test.describe('axe: core flows', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(pay).toBeFocused();
+  });
+
+  test('start page — the transfer as a code, as data and with a new account', async ({ page }) => {
+    const status = invoiceStatus({ review: 'geprüft' });
+    const open = invoiceItem({ iban: 'DE89370400440532013000', status });
+    const paid = invoiceItem({
+      id: '20000000-0000-4000-8000-000000000005',
+      iban: 'DE02120300000000202051',
+      status: { ...status, payment: 'bezahlt', paid_on: '2026-02-01' },
+    });
+    await mockBackend(page, { populated: true, invoices: [open, paid] });
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Überweisen: / }).click();
+    const dialog = page.getByRole('dialog', { name: 'Überweisen' });
+    await expect(dialog.getByText('Die IBAN ist neu')).toBeVisible();
+    await expectNoViolations(page);
+    await dialog.getByRole('button', { name: 'Stimmt so' }).click();
+    await expect(dialog.getByRole('img', { name: 'GiroCode' })).toBeVisible();
+    await expectNoViolations(page);
+    await dialog.getByRole('button', { name: 'Daten kopieren' }).click();
+    await expect(dialog.getByRole('button', { name: 'IBAN kopieren' })).toBeVisible();
+    await expectNoViolations(page);
+    await dialog.getByRole('button', { name: 'GiroCode zeigen' }).click();
+    await dialog.getByRole('button', { name: 'Überweisungsdaten ändern' }).click();
+    const fields = page.getByRole('dialog', { name: 'Überweisungsdaten' });
+    await expect(fields.getByLabel('IBAN')).toBeVisible();
+    await expectNoViolations(page);
+    await expectFocusWithin(fields);
   });
 
   test('invoices list — with person filter and the search field open', async ({ page }) => {

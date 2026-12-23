@@ -166,7 +166,7 @@
           href: invoiceHref(invoice),
         };
       case 'bezahlen':
-        return { label: 'Ist bezahlt' };
+        return { label: invoice.iban ? 'Überweisen' : 'Ist bezahlt' };
       case 'einreichen':
         return { label: 'Einreichen', href: submitHref(invoice) };
     }
@@ -427,6 +427,7 @@
     invoice={paying}
     offerSubmission={leadsToSubmission(paying, radarOf)}
     onSaved={paymentSaved}
+    onTransferChanged={replaceInvoice}
     onQueued={(message) => toast(message)}
     onClose={() => (paying = null)}
   />

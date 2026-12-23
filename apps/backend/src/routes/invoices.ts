@@ -14,8 +14,8 @@
 // Payment and submission run in parallel — the insurer's refund often arrives before
 // the doctor is paid — and both may only leave their ground state once review = geprüft.
 // The clarification track is informative: it depends on no other track and locks none.
-// Once an invoice is paid or submitted, only its practice and its notes can still be
-// edited (`isAllowedOnLockedInvoice`). `eligible_amount` is recomputed from the
+// Once an invoice is paid or submitted, only its practice, its notes and the transfer data
+// can still be edited (`isAllowedOnLockedInvoice`). `eligible_amount` is recomputed from the
 // positions on every write; `self_paid_amount` is derived on read, because the
 // Selbstbehalt spans all invoices of a Leistungsjahr (lib/invoice-amounts.ts).
 //
@@ -303,7 +303,7 @@ export function createInvoicesRoute(db: Database) {
       if (isInvoiceLocked(status) && !isAllowedOnLockedInvoice(input)) {
         throw new HTTPException(422, {
           message:
-            'An bezahlten oder eingereichten Rechnungen lassen sich nur Praxis und Notizen ändern',
+            'An bezahlten oder eingereichten Rechnungen lassen sich nur Praxis, Notizen und Überweisungsdaten ändern',
         });
       }
 
