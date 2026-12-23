@@ -31,6 +31,7 @@
     view = $bindable(null),
     form = $bindable(null),
     onChange,
+    onProviderChanged,
   }: {
     invoice: InvoiceWithPositions;
     /** The treated person — names patient and sender in the question to the practice. */
@@ -41,6 +42,8 @@
     /** The open form, to move focus into it. */
     form?: HTMLDivElement | null;
     onChange: (to: ClarificationStatus, note?: string) => void;
+    /** The practice was changed from here; the invoice carries its name. */
+    onProviderChanged: () => Promise<void>;
   } = $props();
 
   const status = $derived(invoice.status);
@@ -97,6 +100,7 @@
         {findings}
         {busy}
         onAsked={status.clarification === 'in_klärung' ? undefined : () => onChange('in_klärung')}
+        {onProviderChanged}
         onClose={() => (view = null)}
       />
     </div>

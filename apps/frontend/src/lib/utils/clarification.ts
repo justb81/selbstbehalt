@@ -131,10 +131,24 @@ function toQuestion({ reason, ziffern, schedule }: ClarificationFinding): string
   return label && !/Ziffer|Position|Nummer/.test(reason) ? `${label}: ${reason}` : reason;
 }
 
-export interface ClarificationTextInput {
+interface InvoiceReference {
   invoiceNumber: string | null | undefined;
   /** ISO date printed on the invoice. */
   invoiceDate: string;
+}
+
+/** `Ihrer Rechnung R-2026-042 vom 15.03.2026`. */
+const yourInvoice = ({ invoiceNumber, invoiceDate }: InvoiceReference) =>
+  ['Ihrer Rechnung', invoiceNumber, `vom ${formatDate(invoiceDate)}`].filter(Boolean).join(' ');
+
+/**
+ * Subject of the mail to the practice. It names no patient, because a subject is shown in
+ * notifications and previews.
+ */
+export const clarificationSubject = (invoice: InvoiceReference): string =>
+  `Rückfrage zu ${yourInvoice(invoice)}`;
+
+export interface ClarificationTextInput extends InvoiceReference {
   findings: readonly ClarificationFinding[];
   /** The invoice is paid or its transfer is scheduled. */
   paid: boolean;
@@ -155,9 +169,7 @@ export function clarificationText({
 }: ClarificationTextInput): string {
   const questions = findings.map(toQuestion);
   const invoice = [
-    'Ihrer Rechnung',
-    ...(invoiceNumber ? [invoiceNumber] : []),
-    `vom ${formatDate(invoiceDate)}`,
+    yourInvoice({ invoiceNumber, invoiceDate }),
     // Only when someone else is writing; otherwise the signature already says it.
     ...(patientName && senderName && patientName !== senderName ? [`für ${patientName}`] : []),
   ].join(' ');

@@ -30,6 +30,7 @@
   import ProviderEditDialog from '#lib/components/ProviderEditDialog.svelte';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
   import { markInvoicesChanged } from '#lib/stores/invoice-revision.js';
+  import { mailHref, phoneHref } from '#lib/utils/contact-links.js';
   import { NO_FILTER } from '#lib/utils/invoice-groups.js';
   import { groupByProvider } from '#lib/utils/provider-groups.js';
   import { settledTuple } from '#lib/utils/partial-load.js';
@@ -156,7 +157,8 @@
       {#if provider.phone || provider.email}
         <Card class="gap-0 py-0">
           {#if provider.phone}
-            <a href={`tel:${provider.phone.replace(/[^\d+]/g, '')}`} class={contactClass}>
+            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- leaves the app -->
+            <a href={phoneHref(provider.phone)} class={contactClass}>
               <span class="min-w-0">
                 <span class="block text-sm text-muted-foreground">Telefon</span>
                 <span class="block break-words">{provider.phone}</span>
@@ -165,7 +167,8 @@
             </a>
           {/if}
           {#if provider.email}
-            <a href={`mailto:${provider.email}`} class={contactClass}>
+            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- leaves the app -->
+            <a href={mailHref(provider.email)} class={contactClass}>
               <span class="min-w-0">
                 <span class="block text-sm text-muted-foreground">E-Mail</span>
                 <span class="block break-words">{provider.email}</span>

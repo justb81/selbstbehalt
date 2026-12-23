@@ -12,6 +12,7 @@ import {
   mockBackend,
   NOW,
   PHONE,
+  PROVIDER,
   stubScan,
   uploadInvoice,
 } from './fixtures';
@@ -97,6 +98,36 @@ test.describe('on a phone', () => {
         .getByRole('navigation', { name: 'breadcrumb' })
         .getByRole('link', { name: 'Rechnungen' }),
     ).toHaveAttribute('href', '/invoices?group=provider');
+  });
+
+  test('is reached from the question about an invoice, once its contact is known', async ({
+    page,
+  }) => {
+    const unknown = { ...PROVIDER, phone: null, email: null };
+    await mockBackend(page, { populated: true, providers: [unknown] });
+    await page.goto(`/invoices/${INVOICE_ID}`);
+    await page.getByRole('button', { name: 'Praxis fragen' }).click();
+    const text = page.getByLabel('Text für die Praxis');
+    await text.fill('Bitte um Erklärung.\nDanke');
+    await expect(page.getByRole('link', { name: 'In E-Mail öffnen' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Telefon oder E-Mail eintragen' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Praxis ändern' });
+    await dialog.getByLabel('Telefon').fill('+49 (0)30 23125-410');
+    await dialog.getByLabel('E-Mail').fill('praxis@mustermann.example');
+    await page.route(`**/api/providers/${PROVIDER.id}`, (route) => {
+      const { phone, email } = route.request().postDataJSON() ?? PROVIDER;
+      return route.fulfill({ json: { ...PROVIDER, phone, email } });
+    });
+    await dialog.getByRole('button', { name: 'Speichern' }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect(text).toHaveValue('Bitte um Erklärung.\nDanke');
+    await expect(page.getByRole('link', { name: 'In E-Mail öffnen' })).toHaveAttribute(
+      'href',
+      /^mailto:praxis@mustermann\.example\?subject=R%C3%BCckfrage.*&body=Bitte%20um%20Erkl%C3%A4rung\.%0D%0ADanke$/,
+    );
+    await expect(page.getByRole('link', { name: /^Anrufen/ })).toHaveAttribute('href', /^tel:/);
   });
 
   test('changes a practice and forgets a wrong spelling', async ({ page }) => {

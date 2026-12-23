@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   clarificationFindings,
+  clarificationSubject,
   clarificationText,
   shouldClarifyFirst,
   zifferLabel,
@@ -112,6 +113,16 @@ Thomas Berger`,
     const result = text([flagged('6', FACTOR)], { invoiceNumber: null });
     expect(result).toContain('ich habe eine Frage zu Ihrer Rechnung vom 09.12.2026:');
     expect(result).toContain('\n\nBei Ziffer 6 steht Faktor 3,5.');
+  });
+
+  it('names the invoice in the subject, with or without its number', () => {
+    const invoiceDate = '2026-12-09';
+    expect(clarificationSubject({ invoiceNumber: 'AR-4410', invoiceDate })).toBe(
+      'Rückfrage zu Ihrer Rechnung AR-4410 vom 09.12.2026',
+    );
+    expect(clarificationSubject({ invoiceNumber: null, invoiceDate })).toBe(
+      'Rückfrage zu Ihrer Rechnung vom 09.12.2026',
+    );
   });
 
   it('does not claim to hold back a payment that was already made', () => {
