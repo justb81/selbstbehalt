@@ -14,11 +14,13 @@
   import {
     loadInsuredOptions,
     loadInvoiceHistory,
+    loadKnownAccounts,
     loadKnownProviders,
     type InsuredOption,
   } from '#lib/api/invoice-form-data.js';
   import InvoiceForm from '#lib/components/InvoiceForm.svelte';
   import type { FormPayload } from '#lib/components/InvoiceForm.svelte';
+  import type { KnownAccount } from '#lib/utils/transfer.js';
   import { consumeSharedFile, SHARE_CACHE_NAME } from '#lib/pwa/share-target.js';
   import EmptyState from '#lib/components/EmptyState.svelte';
   import { Button } from '@selbstbehalt/ui/button';
@@ -26,6 +28,7 @@
 
   let insuredOptions = $state<InsuredOption[]>([]);
   let providers = $state.raw<Provider[] | null>(null);
+  let accounts = $state.raw<KnownAccount[]>([]);
   let loadingPersons = $state(true);
   let loadError = $state<string | null>(null);
 
@@ -33,7 +36,11 @@
     loadingPersons = true;
     loadError = null;
     try {
-      [insuredOptions, providers] = await Promise.all([loadInsuredOptions(), loadKnownProviders()]);
+      [insuredOptions, providers, accounts] = await Promise.all([
+        loadInsuredOptions(),
+        loadKnownProviders(),
+        loadKnownAccounts(),
+      ]);
     } catch {
       loadError = 'Versicherte Personen konnten nicht geladen werden.';
     } finally {
@@ -78,6 +85,7 @@
         provider_type: payload.provider_type ?? undefined,
         provider_alias: payload.provider_alias,
         total_amount: payload.total_amount,
+        ...payload.transfer,
         notes: payload.notes,
         ocr_raw: payload.ocr_raw,
         positions: payload.positions.length > 0 ? payload.positions : undefined,
@@ -115,6 +123,7 @@
       mode="create"
       {insuredOptions}
       {providers}
+      {accounts}
       {saving}
       {formError}
       {sharedFile}

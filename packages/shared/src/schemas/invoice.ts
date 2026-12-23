@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod';
 
-import { auditFields, isoDate, money, uuid } from '../common.js';
+import { auditFields, iban, isoDate, money, uuid } from '../common.js';
 import {
   clarificationStatusSchema,
   paymentStatusSchema,
@@ -57,6 +57,20 @@ export const invoiceCreateSchema = z
     provider_name: z.string().trim().min(1, 'Name der Praxis darf nicht leer sein'),
     provider_type: providerTypeSchema.nullish(),
     total_amount: money,
+    /**
+     * Where the invoice asks the money to go: a copy per invoice, because an account can
+     * change. The lengths are those a GiroCode has room for.
+     */
+    iban: iban.nullish(),
+    /** Account holder; `null` when it is the practice itself. */
+    payee_name: z.string().trim().min(1).max(70, 'Empfänger ist zu lang (70 Zeichen)').nullish(),
+    /** Verwendungszweck; `null` when it is the invoice number. */
+    payment_reference: z
+      .string()
+      .trim()
+      .min(1)
+      .max(140, 'Verwendungszweck ist zu lang (140 Zeichen)')
+      .nullish(),
     // Lifecycle state is derived from the status-event log, never set on create:
     // a new invoice always starts in every track's ground state.
     file_path: z.string().nullish(),

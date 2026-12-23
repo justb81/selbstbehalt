@@ -253,6 +253,7 @@ Ergänzend, seit der ursprünglichen Auswahl hinzugekommen:
 | **Validierung** | Zod (in `packages/shared`) | ein Schema für API-Nutzlast und Formulare, Typen daraus abgeleitet |
 | **Datums-/Fristenrechnung** | `date-fns` | BRE-Staffel, Leistungsjahr, Zahlungsziel |
 | **Diagramme** | `layerchart` | im Bundle, kein CDN (Issue #28) |
+| **GiroCode** | `uqr` | reiner QR-Kodierer ohne Abhängigkeiten, im Bundle (Kapitel 5.5) |
 | **PDF-Textlayer** | `pdfjs` | digital erzeugte PDFs brauchen kein OCR (Kapitel 6.1) |
 
 Bewusst **nicht** gewählt: PostgreSQL (kein separater Dienst für einen
@@ -375,7 +376,7 @@ Zeile gilt:
 | `in_klärung`, Fälligkeits-Hinweis noch nicht erreicht (oder bezahlt) | läuft: Praxis gefragt |
 | `in_klärung`, Zahlung überfällig oder bald fällig | Aufgabe: bei der Praxis nachhaken |
 | unbezahlt, beanstandete Positionen, noch nicht nachgefragt | Aufgabe „Klären" |
-| unbezahlt | Aufgabe „Ist bezahlt" |
+| unbezahlt | Aufgabe „Überweisen"; „Ist bezahlt", solange die IBAN fehlt |
 | bezahlt, nicht eingereicht, Einreich-Schwelle überschritten oder Selbstbehalt schon aufgebraucht | Aufgabe „Einreichen" |
 | Überweisung nach dem Zahlungsziel terminiert | läuft: mit Hinweis |
 | eingereicht | läuft: Abrechnung offen |
@@ -385,8 +386,27 @@ Einreichen überhaupt ein Schritt ist, entscheidet der Selbstbehalt-Radar des Le
 Rechnung und damit die Günstigerprüfung (§8.5), keine eigene Regel. Unterhalb der Schwelle
 erscheint **keine** Aufgabe: Unter dem Selbstbehalt bringt Einreichen nichts, zwischen
 Selbstbehalt und Schwelle kostet es mehr Beitragsrückerstattung, als es einbringt. Aus demselben
-Grund bietet „Wann bezahlt?" (`PaymentDialog`) den direkten Weg zum Einreichen zwischen
-Selbstbehalt und Schwelle nicht an.
+Grund bietet „Wann bezahlt?" den direkten Weg zum Einreichen zwischen Selbstbehalt und Schwelle
+nicht an.
+
+**Bezahlen** (`PaymentDialog`) hat auf „Heute" und auf der Rechnungsseite denselben Dialog. Ist die
+IBAN bekannt, beginnt er mit **„Überweisen"** und zeigt einen GiroCode
+([ADR-0023](./adr/0023-ueberweisung-je-rechnung-girocode-im-client.md)): am Rechner zum Scannen mit
+der Bank-App, auf dem Handy, das seinen eigenen Bildschirm nicht scannen kann, zum Teilen an die
+Bank-App oder zum Sichern als Bild. Nimmt eine Bank-App keinen Code, lassen sich die vier Angaben
+einzeln kopieren. „Ist überwiesen" führt zu **„Wann bezahlt?"**. Ohne IBAN fragt der Dialog sofort
+nach dem Tag und bietet an, die IBAN einzugeben; steht sie im gespeicherten Text der Rechnung, ist
+sie dort vorausgefüllt.
+
+Vor dem Code vergleicht der Dialog die IBAN mit den **bezahlten** Rechnungen (`checkAccount`,
+`lib/utils/transfer.ts`):
+
+| Bezahlte Rechnungen | Der Dialog |
+|---|---|
+| eine mit derselben IBAN | „Dorthin hast du schon überwiesen." |
+| dieselbe Praxis oder derselbe Empfänger, aber mit anderer IBAN | hält den Code zurück und fragt: „Die IBAN ist neu", mit der bisherigen IBAN und der Telefonnummer der Praxis |
+| keine davon | „Erste Überweisung dorthin", mit der Bitte, die IBAN zu vergleichen |
+| lassen sich nicht laden | bittet um den Vergleich, behauptet aber nichts |
 
 Aufgabe ist das Einreichen nur in den Radar-Zuständen `ueber_schwelle` und `bereits_gebrochen`,
 nie in `unter_sb`: Die Seite mahnte sonst dauerhaft etwas an, das nichts bringt. Eine generell
@@ -428,7 +448,7 @@ Schritte, die möglich, aber nicht als nächstes dran sind, tragen einen kleinen
 Zeile. Zurücknehmen und Löschen liegen im ⋯-Menü; was Eingetragenes vernichtet, fragt vorher.
 Der Stift ist immer da: Solange die Rechnung offen ist, führt er zum Bearbeiten; danach ändert er
 nur noch Praxis und Notizen und nennt den Schritt, der für alles andere zurückzunehmen ist
-(Kapitel 6.2, `lib/utils/invoice-lock.ts`).
+(Kapitel 6.2, `lib/utils/invoice-lock.ts`). Die Überweisungsdaten ändert der Bezahlen-Dialog.
 Lohnt sich das Einreichen für das Jahr und liegen weitere geprüfte Rechnungen desselben
 Leistungsjahrs noch zu Hause, listet die eingereichte Rechnung sie zum Nachreichen auf.
 
@@ -476,12 +496,14 @@ nicht.
 | `InvoiceProviderQuestion` / `ProviderHint` | `lib/components/{InvoiceProviderQuestion,ProviderHint}.svelte` | Von welcher Praxis die Rechnung ist (Kapitel 6.1): die Nachfrage nach einem Scan; unter dem Namensfeld, ob die Praxis bekannt ist, Vorschläge beim Tippen und die Wahl „Überall ändern" oder „Nur hier" |
 | `ProviderList` / `ProviderEditDialog` | `lib/components/{ProviderList,ProviderEditDialog}.svelte` | Rechnungsliste „Nach Praxis"; Praxis ändern, falsche Schreibweisen vergessen, mit einer anderen zusammenlegen |
 | `InvoiceTextDialog` | `lib/components/InvoiceTextDialog.svelte` | Praxis und Notizen einer bezahlten oder eingereichten Rechnung ändern, mit dem Grund der Sperre |
-| `PaymentDialog` | `lib/components/PaymentDialog.svelte` | „Wann bezahlt?" auf Startseite und Rechnung: Zahlungsdatum erfassen (auch in der Zukunft für eine Terminüberweisung), optional direkt weiter zum Einreichen |
+| `PaymentDialog` | `lib/components/PaymentDialog.svelte` | Bezahlen auf Startseite und Rechnung: „Überweisen" mit GiroCode, dann „Wann bezahlt?" (auch in der Zukunft für eine Terminüberweisung), optional direkt weiter zum Einreichen |
+| `TransferCode` / `TransferFields` | `lib/components/Transfer{Code,Fields}.svelte` | GiroCode, Rückfrage bei neuer IBAN und Angaben zum Kopieren; Felder für IBAN, Empfänger und Verwendungszweck, auch im Rechnungsformular |
+| `InvoiceTransfer` | `lib/components/InvoiceTransfer.svelte` | Abschnitt „Überweisung" im Rechnungsformular: was gelesen wurde als Text, mit Stift zum Ändern (Kapitel 6.1) |
 | `InvoiceBadge` | `lib/components/InvoiceBadge.svelte` | Zustand eines Status-Tracks als Badge, im Verlauf der Rechnung |
 
 `InvoiceForm` umschließt das `InvoiceReview` aus
 `packages/medic-invoice-check` (Kapitel 5.3) und ergänzt es um das, was die Demo
-nicht hat: Auswahl der versicherten Person, Wiedererkennen der Praxis, Notizen, den
+nicht hat: Auswahl der versicherten Person, Wiedererkennen der Praxis, Überweisungsdaten, Notizen, den
 tarifabhängigen `eligible_amount` und das Speichern. Diese Felder reicht es als Snippets hinein; das
 `InvoiceReview` zeigt sie erst mit dem Formular, während der Aufnahme gibt es also nichts
 zu speichern. Das visuelle System ist das von
@@ -608,8 +630,9 @@ POST   /api/invoices                  → Neue Rechnung speichern; provider_name
                                          provider_alias merkt sich, was statt des Namens gelesen wurde
 GET    /api/invoices/:id              → Rechnungsdetail inkl. Positionen + abgeleitetem Status
 PUT    /api/invoices/:id              → Rechnung aktualisieren (sobald bezahlt oder eingereicht nur noch
-                                         provider_name und notes); rename_provider: true benennt die Praxis auf
-                                         allen ihren Rechnungen um, statt eine neue anzulegen
+                                         provider_name, notes, iban, payee_name und payment_reference);
+                                         rename_provider: true benennt die Praxis auf allen ihren
+                                         Rechnungen um, statt eine neue anzulegen
 DELETE /api/invoices/:id              → Rechnung löschen
 
 POST   /api/invoices/:id/review       → Prüf-Track schalten (neu ↔ geprüft)
@@ -692,7 +715,7 @@ Authentifizierung und Zugangsschutz sind Betriebsthemen und stehen in Kapitel 7.
 Zod-Schema mit daraus abgeleiteten Typen, dazu die gemeinsamen Enums und die
 Domänen-Helfer, die Frontend und Backend gleich benutzen müssen — BRE-Staffel
 (`utils/bre.ts`), Leistungsbereich (`utils/benefit-category.ts`), Zahlungsziel
-(`utils/payment-due.ts`).
+(`utils/payment-due.ts`), IBAN-Prüfung (`utils/iban.ts`).
 
 Der Subpath `@selbstbehalt/shared/testing` (`src/testing/fixtures.ts`) hält die
 Test- und Seed-Daten der Pakete: Fabriken für Rechnung, Position, BRE-Staffel und
@@ -760,6 +783,9 @@ erDiagram
         TEXT provider_name "immer gleich providers.name"
         TEXT provider_type
         REAL total_amount
+        TEXT iban
+        TEXT payee_name "NULL = die Praxis"
+        TEXT payment_reference "NULL = die Rechnungsnummer"
         REAL eligible_amount "Σ Positionen, serverseitig"
     }
     invoice_positions {
@@ -990,6 +1016,9 @@ provider_id       TEXT REFERENCES providers(id)  -- setzt die API bei jedem Schr
 provider_name     TEXT NOT NULL        -- Name der Praxis, immer gleich providers.name
 provider_type     TEXT                 -- Art, nach der abgerechnet wurde: 'arzt' | 'zahnarzt' | 'kieferorthopaede' | 'krankenhaus' | 'apotheke' | 'sanitaetshaus' | 'sonstiges'
 total_amount      REAL NOT NULL        -- Rechnungsbetrag brutto in EUR (erfasster Kopfbetrag)
+iban              TEXT                 -- Konto, auf das die Rechnung zu zahlen ist, ohne Leerzeichen; NULL = unbekannt
+payee_name        TEXT                 -- Kontoinhaber; NULL = die Praxis selbst
+payment_reference TEXT                 -- Verwendungszweck; NULL = invoice_number
 eligible_amount   REAL                 -- ABGELEITET: Σ positions.eligible_amount (read-only)
 -- KEINE status-Spalte: der Lebenszyklus wird aus invoice_status_events abgeleitet (s. u.)
 file_path         TEXT                 -- Pfad zur gespeicherten PDF/Bild-Datei (optional)
@@ -997,6 +1026,16 @@ ocr_raw           TEXT                 -- Roh-OCR-Text (für Debugging)
 notes             TEXT
 created_at        DATETIME
 ```
+
+**Überweisungsdaten (`iban`, `payee_name`, `payment_reference`):** Sie stehen an der Rechnung und
+nicht an der Praxis, denn das Konto kann wechseln, und eine bezahlte Rechnung behält das, auf das
+überwiesen wurde ([ADR-0023](./adr/0023-ueberweisung-je-rechnung-girocode-im-client.md)). Das Schema
+nimmt nur eine IBAN aus dem SEPA-Raum mit richtiger Länge und richtigen Prüfziffern an
+(`utils/iban.ts`) und speichert sie ohne Leerzeichen. Empfänger und Verwendungszweck sind so lang,
+wie ein GiroCode sie aufnimmt (70 und 140 Zeichen). Wer daraus eine Überweisung macht, ruft
+`transferOf(invoice)` (`apps/frontend/src/lib/utils/transfer.ts`); es setzt für `NULL` Praxis und
+Rechnungsnummer ein, ohne Nummer „Rechnung vom …". Den Code nach EPC069-12 baut
+`utils/giro-code.ts`.
 
 **Zahlungsziel (`payment_due_date`, Issue #288):**
 
@@ -1359,6 +1398,23 @@ Wahl „Überall ändern" oder „Nur hier"; vorgewählt ist „Überall" bei ä
 anderem Namen. Lassen sich die Praxen nicht laden, fehlen nur diese Hinweise: Verknüpft wird beim
 Speichern auf dem Server.
 
+**Wohin geht das Geld? (`lib/utils/transfer-recognition.ts`).** Aus dem gelesenen Text kommen IBAN,
+Empfänger und Verwendungszweck. Sie stehen unter den Positionen als Text; niemand muss sie
+bestätigen, weil sie erst beim Bezahlen gebraucht werden (§5.2).
+
+| Gelesen | Das Formular |
+|---|---|
+| IBAN mit richtigen Prüfziffern, auch mit Buchstaben statt Ziffern (`O`, `I`, `S`, `B`) | übernimmt sie; stehen mehrere da, die von einer früheren Rechnung bekannte |
+| falsche Prüfziffern, höchstens zwei Zeichen neben einer bekannten IBAN | nimmt die bekannte |
+| falsche Prüfziffern sonst | „Die IBAN wurde nicht sicher gelesen", vorausgefüllt zum Korrigieren |
+| keine | „Keine IBAN erkannt"; gespeichert wird trotzdem |
+
+Der Empfänger ist bei einer bekannten IBAN der von der letzten Rechnung, sonst der Name hinter
+„Kontoinhaber", „Empfänger" oder „Begünstigter" in der Nähe der IBAN, sonst die nächststehende Firma,
+die keine Bank ist. Bleibt er offen und stand im Briefkopf eine Abrechnungsstelle statt der Praxis, ist
+es diese, andernfalls die Praxis. Der Verwendungszweck ist die Nummer hinter diesem Wort, sonst die
+Rechnungsnummer.
+
 **Seitenvorschau im Review (`ocr/preview.ts`, `InvoicePagePreview`).** Der
 Review-Screen zeigt die gescannte Seite und zeichnet jede erkannte Textzeile als
 Rahmen darüber; die Zeile hinter der gerade geprüften Position ist hervorgehoben
@@ -1546,8 +1602,9 @@ Alternativen: ADR-0007 und, für die Klärung, ADR-0021.
    oder einzeln erfasst) und schaltet `submission = erstattet`. „Abgelehnt" ist
    `erstattet` mit `refund_amount = 0`.
 6. **Sperre** — sobald bezahlt **oder** eingereicht ist, lassen sich nur noch
-   Praxis und Notizen ändern: Mit ihnen rechnet nichts, und ein falsch gelesener
-   Name fällt oft erst später auf (`invoice-lock.ts` in `packages/shared`). Alles andere
+   Praxis, Notizen und Überweisungsdaten ändern: Mit ihnen rechnet nichts, ein falsch
+   gelesener Name fällt oft erst später auf, und eine eingereichte Rechnung ist noch zu
+   überweisen (`invoice-lock.ts` in `packages/shared`). Alles andere
    wird über den jeweiligen Track korrigiert: `PUT .../submission` und erneutes
    `PUT .../refund` ändern Werte ohne Track-Wechsel, `POST .../submission/revert` nimmt
    den Submission-Track einen Schritt zurück und verwirft dessen Zusatzdaten (Issue #230).
@@ -1712,6 +1769,7 @@ Datenkategorie verarbeitet wird:
 | OCR-Rohtext | Client → optional Backend | erkannter **Text**, kein Bild; standardmäßig gespeichert, damit sich Positionen später neu einlesen lassen — per Checkbox im Formular abschaltbar |
 | Strukturierte Rechnungsdaten (JSON) | Backend (SQLite) | Keine Bilder, nur Metadaten |
 | GOÄ-Ziffern & Beträge | Backend (SQLite) | Kein direkter Gesundheitsbezug |
+| Überweisungsdaten (IBAN, Empfänger, Verwendungszweck) | Backend (SQLite) | Konto des Empfängers, nicht des Nutzers; der GiroCode entsteht im Browser und wird nicht gespeichert |
 | Vertragsangaben | Backend (SQLite) | Vertragsdaten, kein Art.-9-Bezug |
 
 DSGVO-relevante Maßnahmen:
@@ -2522,6 +2580,7 @@ Architecture Decision Record unter [`docs/adr/`](./adr/README.md).
 | [0020](./adr/0020-mcp-server-im-backend.md) | **Der MCP-Server ist eine Route des Backends** und darf Rechnungen prüfen | 5.4, 7.3 |
 | [0021](./adr/0021-klaerung-als-vierter-status-track.md) | **Die Klärung mit der Praxis ist ein vierter Status-Track** | 5.5, 6.2 |
 | [0022](./adr/0022-praxis-aus-dem-rechnungsnamen.md) | **Praxen entstehen aus den Rechnungen, und nur der gleiche Name verknüpft** | 5.2, 5.5, 6.1 (Issue #361) |
+| [0023](./adr/0023-ueberweisung-je-rechnung-girocode-im-client.md) | **Das Konto steht an der Rechnung, und der GiroCode entsteht im Browser** | 5.2, 5.5, 6.1 |
 
 Eine neue Entscheidung bekommt ein ADR nach der Vorlage dort **und** eine Zeile
 hier; eine geänderte wird nicht umgeschrieben, sondern durch ein neues ADR
@@ -2639,6 +2698,7 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **Erstattungsfähiger Betrag** (`eligible_amount`) | der aus dem Tarif erwartete Erstattungsbetrag einer Position. `0` heißt „nichts erstattungsfähig", `null` heißt „unbekannt" (kein Tarif konfiguriert) — die beiden sind nie gleichzusetzen | `invoice_positions.eligible_amount`, Kapitel 8.4 |
 | **Zahlungsziel vs. Zahlungsdatum** | das Ziel sagt, **bis wann** die Rechnung zu zahlen ist; das Datum, **wann** sie gezahlt wurde. Eine Terminüberweisung ist bezahlt mit einem Datum in der Zukunft | `invoices.payment_due_date` vs. `status.paid_on` |
 | **Beihilfe** | Zuschuss des öffentlichen Dienstgebers zu Krankheitskosten; ergänzt einen PKV-Resttarif | `included_benefits`, Issue #36 |
+| **GiroCode** | QR-Code nach EPC069-12, aus dem eine Bank-App eine ausgefüllte Überweisung macht | `utils/giro-code.ts`, Kapitel 5.2 |
 | **Terminüberweisung** | vorgemerkte, noch nicht ausgeführte Zahlung — im Modell `payment = bezahlt` mit `paid_on` in der Zukunft, daher nie überfällig | 6.2, `utils/payment-due.ts` |
 | **Vertrag (Hauptvertrag)** | der Versicherungsschein: Versicherer, Vertragsnummer, Versicherungsnehmer und Laufzeit. Trägt **keine** Tarifdaten — die liegen je versicherter Person | `contracts`, Route `/contracts` |
 | **Vollversicherung / Zusatztarif / Beihilfe** | die drei Vertragstypen: volle Absicherung der Krankheitskosten; Ergänzung einer anderen Absicherung (z. B. Zahn, stationär); Resttarif zum Beihilfe-Zuschuss des öffentlichen Dienstgebers | `contracts.type` |

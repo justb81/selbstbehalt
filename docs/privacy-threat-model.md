@@ -62,11 +62,12 @@ file that by construction contains no image data.
 
 `invoiceCreateSchema` (`packages/shared/src/schemas/invoice.ts`) is `.strict()`
 and whitelists exactly: `insured_person_id`, `invoice_date`, `payment_due_date`,
-`invoice_number`, `provider_name`, `provider_type`, `total_amount`, `file_path`,
-`ocr_raw`, `notes`; the create payload adds `positions` and `provider_alias`, the
-spelling a practice was read under. There is no status field — the lifecycle is
-derived from `invoice_status_events` (§6.2 of the architecture doc). `.strict()`
-rejects any field outside this list. The client builders agree:
+`invoice_number`, `provider_name`, `provider_type`, `total_amount`, `iban`,
+`payee_name`, `payment_reference`, `file_path`, `ocr_raw`, `notes`; the create
+payload adds `positions` and `provider_alias`, the spelling a practice was read
+under. There is no status field — the lifecycle is derived from
+`invoice_status_events` (§6.2 of the architecture doc). `.strict()` rejects any
+field outside this list. The client builders agree:
 
 - `InvoiceForm.svelte` (`FormPayload`, `handleSubmit`) sends only metadata +
   `ocr_raw` (recognised **text**) + positions.
@@ -238,6 +239,11 @@ Zero runtime leaks.
   What persists is the state of the question and,
   once a corrected invoice replaces the old one, the previous invoice number and
   total as a note in `invoice_status_events`.
+- The **GiroCode** (`apps/frontend/src/lib/utils/giro-code.ts`, §5.2) is drawn in the
+  browser each time and never stored. It holds the payee, their IBAN, the amount and the
+  reference, no treatment and nothing about the user's own account. It leaves the app only
+  as a picture the user shares ("An Bank-App teilen") or saves ("Bild sichern"), or as
+  single values they copy; from then on it is up to the user's device.
 
 ---
 
@@ -315,6 +321,7 @@ Each row of the architecture doc's data-category table (§8.1), checked against 
 | OCR-Rohtext | Client → optional Backend | ✅ `ocr_raw` text column, on by default and switched off per invoice in `InvoiceForm`. No image. |
 | Strukturierte Rechnungsdaten (JSON) | Backend (SQLite), keine Bilder | ✅ `invoices` + `invoice_positions`: metadata/numeric/text only. |
 | GOÄ-Ziffern & Beträge | Backend (SQLite) | ✅ In `invoice_positions`; GOÄ lookup tables are static local JSON. |
+| Überweisungsdaten (IBAN, Empfänger, Verwendungszweck) | Backend (SQLite) | ✅ Text columns of `invoices`: the payee's account, never the user's. The GiroCode is not stored (§3). |
 | Vertragsangaben | Backend (SQLite) | ✅ `contracts`, `insured_persons`. |
 
 No category is stored anywhere the table doesn't allow; images are stored
@@ -360,6 +367,7 @@ nowhere at all.
 | Unauthenticated LAN/Internet caller | Read or modify data via the API | Reverse-proxy Basic Auth / `X-API-Key`; `CORS_ORIGINS` must be a specific list, never `*`, when a key is set. |
 | A foreign web page the user visits (CSRF) | Ride the user's ambient auth (no `API_KEY`, or the browser's cached Basic-Auth credentials) to write or wipe data | `hono/csrf` + a `Sec-Fetch-Site` guard on every state-changing request, allowing only the API's own origin and the origins `CORS_ORIGINS` names explicitly (`*` does not count) — `apps/backend/src/middleware/csrf.ts` (§7.3, #404). Writes additionally require a non-form content type (`application/json`, or a raw binary body for `/api/import/db`). |
 | Holder of a leaked MCP key; an agent steered by text inside stored data (prompt injection) | Read, change or delete data through `/api/mcp` | Off by default; own secret of at least 32 characters, required on every request; destructive tools annotated so clients can ask for confirmation; no database export or import over MCP. Residual: the server cannot tell an intended tool call from an injected one. |
+| Sender of a forged invoice | Divert the payment to an account of their own | A new IBAN at a practice or payee that was paid before is asked about, before the GiroCode shows up; only paid invoices count as proof (`checkAccount`, §5.2). Residual: at a practice that was never paid, the app can only ask the user to compare. |
 | Data-subject request | Cannot erase or export their data | Per-entity cascade DELETE + whole-DB export/import, tested (§4). |
 | Host/backup thief | Read the SQLite file or an exported backup | Residual risk — DB is unencrypted SQLite; see §9. Mitigate with disk/volume encryption. |
 | XSS in the SPA | Steal a session / act as the user | Strict CSP (no third-party/inline scripts beyond the build-hashed init); `object-src/base-uri 'none'`; SvelteKit output encoding. |

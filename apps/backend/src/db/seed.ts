@@ -137,6 +137,8 @@ export function seed(handle: DbHandle): void {
       provider_name: doctor.name,
       provider_type: 'arzt',
       total_amount: 131.01,
+      iban: 'DE02120300000000202051',
+      payee_name: 'Muster-Abrechnung GmbH',
       eligible_amount: 60.62,
     })
     .returning()
@@ -209,6 +211,7 @@ export function seed(handle: DbHandle): void {
       provider_name: dentist.name,
       provider_type: 'zahnarzt',
       total_amount: 620.0,
+      iban: 'DE89370400440532013000',
       eligible_amount: 536.92,
     })
     .returning()

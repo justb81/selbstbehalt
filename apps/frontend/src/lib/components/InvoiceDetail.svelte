@@ -310,6 +310,7 @@
     {invoice}
     offerSubmission={leadsToSubmission(invoice, radarOf)}
     onSaved={paid}
+    onTransferChanged={() => void onChanged()}
     onQueued={(message) => toast(message)}
     onClose={() => (paying = false)}
   />

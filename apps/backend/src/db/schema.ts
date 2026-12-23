@@ -148,6 +148,12 @@ export const invoices = sqliteTable('invoices', {
   provider_name: text('provider_name').notNull(),
   provider_type: text('provider_type').$type<ProviderType>(),
   total_amount: real('total_amount').notNull(),
+  /** Where the money goes; a copy per invoice, because an account can change (§5.5). */
+  iban: text('iban'),
+  /** Account holder; NULL = the practice itself. */
+  payee_name: text('payee_name'),
+  /** Verwendungszweck; NULL = the invoice number. */
+  payment_reference: text('payment_reference'),
   // Server-computed: Σ positions.eligible_amount (read-only from the client).
   eligible_amount: real('eligible_amount'),
   // No denormalised status column: the lifecycle state is derived from

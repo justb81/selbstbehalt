@@ -12,13 +12,17 @@ export function isInvoiceLocked(status: Pick<InvoiceStatus, 'payment' | 'submiss
 }
 
 /**
- * The texts that stay editable on a locked invoice. No calculation reads them, and a
- * misread provider name is often noticed only after paying.
+ * What stays editable on a locked invoice, because no calculation reads it: a misread
+ * provider name is often noticed only after paying, and a submitted invoice still has to be
+ * paid.
  */
 const ALWAYS_EDITABLE = [
   'provider_name',
   'rename_provider',
   'notes',
+  'iban',
+  'payee_name',
+  'payment_reference',
 ] as const satisfies readonly (keyof InvoiceUpdatePayload)[];
 
 /** Whether a change touches only what the lock leaves open. */

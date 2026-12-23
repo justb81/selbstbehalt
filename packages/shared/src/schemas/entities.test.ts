@@ -186,6 +186,26 @@ describe('invoiceCreateSchema', () => {
     );
   });
 
+  it('stores an IBAN normalised and refuses a wrong digit', () => {
+    expect(invoiceCreateSchema.parse({ ...base, iban: 'de89 3704 0044 0532 0130 00' }).iban).toBe(
+      'DE89370400440532013000',
+    );
+    expect(invoiceCreateSchema.parse({ ...base, iban: null }).iban).toBeNull();
+    expect(invoiceCreateSchema.safeParse({ ...base, iban: 'DE89370400440532013001' }).success).toBe(
+      false,
+    );
+  });
+
+  it('keeps payee and reference within what a GiroCode has room for', () => {
+    const accepts = (fields: object) =>
+      invoiceCreateSchema.safeParse({ ...base, ...fields }).success;
+    expect(accepts({ payee_name: 'A'.repeat(70), payment_reference: '1'.repeat(140) })).toBe(true);
+    expect(accepts({ payee_name: null, payment_reference: null })).toBe(true);
+    expect(accepts({ payee_name: 'A'.repeat(71) })).toBe(false);
+    expect(accepts({ payment_reference: '1'.repeat(141) })).toBe(false);
+    expect(accepts({ payee_name: ' ' })).toBe(false);
+  });
+
   it('read schema requires server-managed fields and the derived status object', () => {
     expect(invoiceSchema.safeParse(base).success).toBe(false);
     // A plain status string is no longer valid — status is the derived multivalue object.
