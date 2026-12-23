@@ -31,6 +31,7 @@
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
   import { getFamily } from '#lib/stores/family.svelte.js';
   import { findComponent } from '#lib/utils/family.js';
+  import { count } from '#lib/utils/today-tasks.js';
 
   const family = getFamily();
   const { asOf } = family;
@@ -94,6 +95,7 @@
     <ErrorState message="Diesen Baustein gibt es nicht mehr." onRetry={() => family.load()} />
   {:else}
     {@const areas = component.included_benefits?.benefits.length ?? 0}
+    {@const missing = paysInvoices(component.kind) && !component.included_benefits}
     <div class="space-y-1">
       <div class="flex items-start gap-1">
         <h1 class="min-w-0 flex-1 pt-1.5 text-2xl font-bold tracking-tight break-words">{title}</h1>
@@ -133,13 +135,8 @@
           class="flex min-h-13 items-center gap-3 px-4 py-3 text-foreground no-underline hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
         >
           <span class="flex-1 font-semibold">Leistungen</span>
-          <span
-            class={cn(
-              'text-muted-foreground',
-              areas === 0 && paysInvoices(component.kind) && 'text-warning',
-            )}
-          >
-            {areas === 0 ? 'fehlen noch' : areas === 1 ? '1 Bereich' : `${areas} Bereiche`}
+          <span class={cn('text-muted-foreground', missing && 'text-warning')}>
+            {areas > 0 ? count(areas, 'Bereich', 'Bereiche') : missing ? 'fehlen noch' : 'keine'}
           </span>
           <ChevronRightIcon class="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
         </a>

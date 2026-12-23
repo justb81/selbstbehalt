@@ -11,7 +11,6 @@ import { invoiceStatus } from '@selbstbehalt/shared/testing';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
-  addFullBenefitArea,
   BILLING_SERVICE,
   BILLING_SERVICE_ID,
   COMPONENT_PATH,
@@ -34,6 +33,7 @@ import {
   pointCameraAt,
   stubScan,
   uploadInvoice,
+  unfoldBenefitArea,
 } from './fixtures';
 
 /** The mobile bottom nav is `sm:hidden`, so its tests need a sub-640px viewport. */
@@ -260,7 +260,15 @@ const ROUTES: RouteState[] = [
     populated: true,
     ready: (page) => [
       page.getByRole('heading', { level: 1, name: 'Leistungen' }),
-      page.getByLabel('Enthaltene Leistungen konfigurieren'),
+      page.getByRole('link', { name: '+ Ambulant' }),
+    ],
+  },
+  {
+    path: `${COMPONENT_PATH}/benefits/zahnersatz`,
+    populated: true,
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: 'Zahnersatz' }),
+      page.getByRole('heading', { name: 'Probe' }),
     ],
   },
   {
@@ -660,7 +668,9 @@ test.describe('axe: core flows', () => {
     await expectNoViolations(page);
   });
 
-  test('tariff component — its dialogs and the benefits with all repeaters', async ({ page }) => {
+  test('tariff component — its dialogs and a Leistungsbereich with every rule', async ({
+    page,
+  }) => {
     await mockBackend(page, { populated: true });
     await page.goto(COMPONENT_PATH);
 
@@ -677,7 +687,11 @@ test.describe('axe: core flows', () => {
     await expect(page.getByRole('dialog')).toBeHidden();
 
     await page.getByRole('link', { name: /^Leistungen/ }).click();
-    await addFullBenefitArea(page);
+    await page.getByRole('link', { name: '+ Zahnersatz' }).click();
+    await unfoldBenefitArea(page);
+    await expectNoViolations(page);
+    await page.getByRole('button', { name: 'Speichern' }).click();
+    await expect(page.getByText('Bitte einen Betrag in Euro eingeben.')).toBeVisible();
     await expectNoViolations(page);
   });
 

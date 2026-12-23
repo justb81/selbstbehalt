@@ -140,6 +140,16 @@ describe('Breadcrumbs', () => {
     expect(screen.getByText('Leistungen')).toBeInTheDocument();
   });
 
+  it('leads from one Leistungsbereich back to all of them', () => {
+    nav.pathname = '/family/persons/abc-123/components/comp-1/benefits/zahnersatz';
+    render(Breadcrumbs);
+    expect(screen.getByRole('link', { name: 'Leistungen' })).toHaveAttribute(
+      'href',
+      '/family/persons/abc-123/components/comp-1/benefits',
+    );
+    expect(screen.getByText('Zahnersatz')).not.toHaveAttribute('href');
+  });
+
   it('shows "Neue Beiträge" below the contract', () => {
     nav.pathname = '/family/contracts/abc-123/premiums';
     setBreadcrumbEntity('abc-123', 'Muster-PKV');

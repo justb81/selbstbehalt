@@ -223,7 +223,7 @@ function limitAppliesToAge(limit: BenefitLimit, patientAge: number | undefined):
  * whose `policy_year` the year has reached (entries are ascending). Below the
  * first entry the earliest (most restrictive) cap applies. `null` = unlimited.
  */
-function annualCap(staffel: AnnualStaffelEntry[], policyYear: number): number | null {
+export function annualCap(staffel: AnnualStaffelEntry[], policyYear: number): number | null {
   let applicable = staffel[0];
   for (const entry of staffel) {
     if (policyYear >= entry.policy_year) applicable = entry;

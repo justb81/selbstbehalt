@@ -7,7 +7,6 @@ import { invoiceStatus } from '@selbstbehalt/shared/testing';
 import { expect, test } from '@playwright/test';
 
 import {
-  addFullBenefitArea,
   BILLING_SERVICE,
   BILLING_SERVICE_ID,
   CARE_COMPONENT,
@@ -22,6 +21,7 @@ import {
   mockBackend,
   PROVIDER,
   PROVIDER_ID,
+  unfoldBenefitArea,
 } from './fixtures';
 
 const VIEWPORTS = [
@@ -179,18 +179,11 @@ for (const viewport of VIEWPORTS) {
       await expectNoHorizontalOverflow(page);
     });
 
-    // The repeaters are real tables (issue #465), so a narrow viewport scrolls them inside
-    // their own container instead of dragging the whole page sideways.
-    test('the repeaters of the benefits scroll in their own container', async ({ page }) => {
+    test('a Leistungsbereich fits the screen with every rule switched on', async ({ page }) => {
       await mockBackend(page, { populated: true });
-      await page.goto(`${COMPONENT_PATH}/benefits`);
-      await addFullBenefitArea(page);
+      await page.goto(`${COMPONENT_PATH}/benefits/kieferorthopaedie`);
+      await unfoldBenefitArea(page);
       await expectNoHorizontalOverflow(page);
-      const containers = page.locator('[data-slot="table-container"]');
-      await expect(containers).toHaveCount(3);
-      for (const container of await containers.all()) {
-        await expect(container).toHaveCSS('overflow-x', 'auto');
-      }
     });
 
     test('the pages of the family fit the screen', async ({ page }) => {
