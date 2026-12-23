@@ -14,8 +14,8 @@
 // Payment and submission run in parallel — the insurer's refund often arrives before
 // the doctor is paid — and both may only leave their ground state once review = geprüft.
 // The clarification track is informative: it depends on no other track and locks none.
-// Once an invoice is paid or submitted, only its texts can still be edited: the provider
-// name and the notes (`isAllowedOnLockedInvoice`). `eligible_amount` is recomputed from the
+// Once an invoice is paid or submitted, only its practice and its notes can still be
+// edited (`isAllowedOnLockedInvoice`). `eligible_amount` is recomputed from the
 // positions on every write; `self_paid_amount` is derived on read, because the
 // Selbstbehalt spans all invoices of a Leistungsjahr (lib/invoice-amounts.ts).
 //
@@ -60,10 +60,12 @@ import {
   invoicePositions,
   invoiceStatusEvents,
   invoices,
+  providers,
   submissions,
 } from '../db/schema.js';
-import { assertFkExists, deleteOr404, requireRow, updateOrReturn } from '../lib/db-helpers.js';
+import { assertFkExists, findById, requireRow, updateOrReturn } from '../lib/db-helpers.js';
 import { loadInvoiceAmounts } from '../lib/invoice-amounts.js';
+import { assignProvider, rememberType, removeIfUnused } from '../lib/providers.js';
 import { serializeInvoice, toPositionInsert } from '../lib/serialize.js';
 import { idParam, jsonBody, queryParams } from '../lib/validation.js';
 
@@ -239,14 +241,23 @@ export function createInvoicesRoute(db: Database) {
         input.insured_person_id,
         `Versicherte Person ${input.insured_person_id} existiert nicht`,
       );
-      const { positions, ...invoiceInput } = input;
+      const { positions, provider_alias, ...invoiceInput } = input;
 
-      // Invoice, its positions and the initial status event are written in one
+      // Invoice, its practice, its positions and the initial status event are written in one
       // transaction so a partial insert can never leave an invoice without its
       // lines or without its audit trail. After inserting, recalculate the
       // derived eligible_amount.
       const { invoice, insertedPositions } = db.transaction((tx) => {
-        const invoice = tx.insert(invoices).values(invoiceInput).returning().get();
+        const provider = assignProvider(tx, invoiceInput.provider_name, {
+          provider_type: invoiceInput.provider_type,
+          provider_alias,
+        });
+        rememberType(tx, provider.id, invoiceInput.provider_type);
+        const invoice = tx
+          .insert(invoices)
+          .values({ ...invoiceInput, provider_id: provider.id, provider_name: provider.name })
+          .returning()
+          .get();
         const insertedPositions =
           positions && positions.length > 0
             ? tx
@@ -286,13 +297,13 @@ export function createInvoicesRoute(db: Database) {
     .get('/:id', idParam, (c) => c.json(invoiceWithPositions(db, c.req.valid('param').id)))
     .put('/:id', idParam, jsonBody(invoiceUpdatePayloadSchema), (c) => {
       const { id } = c.req.valid('param');
-      const { status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
+      const { invoice, status } = requireRow(() => findInvoice(db, id), 'Rechnung nicht gefunden');
 
       const input = c.req.valid('json');
       if (isInvoiceLocked(status) && !isAllowedOnLockedInvoice(input)) {
         throw new HTTPException(422, {
           message:
-            'An bezahlten oder eingereichten Rechnungen lassen sich nur Name und Notizen ändern',
+            'An bezahlten oder eingereichten Rechnungen lassen sich nur Praxis und Notizen ändern',
         });
       }
 
@@ -304,30 +315,57 @@ export function createInvoicesRoute(db: Database) {
           `Versicherte Person ${input.insured_person_id} existiert nicht`,
         );
 
-      const { positions, ...changes } = input;
+      const { positions, provider_alias, rename_provider, ...fields } = input;
 
-      if (positions !== undefined) {
-        db.transaction((tx) => {
-          if (Object.keys(changes).length > 0) {
-            tx.update(invoices).set(changes).where(eq(invoices.id, id)).run();
-          }
-          tx.delete(invoicePositions).where(eq(invoicePositions.invoice_id, id)).run();
-          if (positions.length > 0) {
-            tx.insert(invoicePositions)
-              .values(positions.map((p) => toPositionInsert(id, p)))
-              .run();
-          }
-          recalcEligibleAmount(tx, id);
-        });
-      } else if (Object.keys(changes).length > 0) {
-        db.update(invoices).set(changes).where(eq(invoices.id, id)).run();
-      }
+      db.transaction((tx) => {
+        const current = invoice.provider_id
+          ? findById(tx, providers, invoice.provider_id)
+          : undefined;
+        const provider =
+          fields.provider_name === undefined
+            ? current
+            : assignProvider(
+                tx,
+                fields.provider_name,
+                {
+                  provider_type: fields.provider_type ?? invoice.provider_type,
+                  provider_alias,
+                  rename_provider,
+                },
+                current,
+              );
+        const changes = {
+          ...fields,
+          ...(provider && { provider_id: provider.id, provider_name: provider.name }),
+        };
+        if (Object.keys(changes).length > 0) {
+          tx.update(invoices).set(changes).where(eq(invoices.id, id)).run();
+        }
+        if (provider) rememberType(tx, provider.id, fields.provider_type);
+        if (current && current.id !== provider?.id) removeIfUnused(tx, current.id, provider);
+
+        if (positions === undefined) return;
+        tx.delete(invoicePositions).where(eq(invoicePositions.invoice_id, id)).run();
+        if (positions.length > 0) {
+          tx.insert(invoicePositions)
+            .values(positions.map((p) => toPositionInsert(id, p)))
+            .run();
+        }
+        recalcEligibleAmount(tx, id);
+      });
       return c.json(invoiceWithPositions(db, id));
     })
     .delete('/:id', idParam, (c) => {
       const { id } = c.req.valid('param');
-      // Cascades to positions, status events, and the submission (FK ON DELETE CASCADE).
-      return c.body(deleteOr404(db, invoices, id, 'Rechnung nicht gefunden'), 204);
+      db.transaction((tx) => {
+        // Cascades to positions, status events, and the submission (FK ON DELETE CASCADE).
+        const deleted = requireRow(
+          () => tx.delete(invoices).where(eq(invoices.id, id)).returning().get(),
+          'Rechnung nicht gefunden',
+        );
+        if (deleted.provider_id) removeIfUnused(tx, deleted.provider_id);
+      });
+      return c.body(null, 204);
     })
     .post('/:id/review', idParam, jsonBody(invoiceReviewChangeSchema), (c) => {
       const { id } = c.req.valid('param');

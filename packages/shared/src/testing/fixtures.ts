@@ -12,6 +12,7 @@ import type { IncludedBenefits } from '../schemas/included-benefits.js';
 import type { BRELevel, BREStructure } from '../schemas/insured-person.js';
 import type { Invoice, InvoiceStatus } from '../schemas/invoice.js';
 import type { InvoicePosition } from '../schemas/invoice-position.js';
+import type { Provider } from '../schemas/provider.js';
 
 /** A BRE ladder with the given levels. */
 export function staffel(levels: BRELevel[], currentStreakStart: string | null): BREStructure {
@@ -69,12 +70,26 @@ export function invoice(
     id: 'inv-1',
     insured_person_id: 'ip-1',
     invoice_date: '2026-03-15',
+    provider_id: 'prov-1',
     provider_name: 'Dr. Mustermann',
     total_amount: 100,
     self_paid_amount: 0,
     created_at: '2026-03-15T10:00:00Z',
     ...fields,
     status: invoiceStatus(status),
+  };
+}
+
+/** A persisted practice, by default the one of {@link invoice}. */
+export function provider(overrides: Partial<Provider> = {}): Provider {
+  return {
+    id: 'prov-1',
+    name: 'Dr. Mustermann',
+    provider_type: 'arzt',
+    aliases: [],
+    invoice_count: 1,
+    created_at: '2026-03-15T10:00:00Z',
+    ...overrides,
   };
 }
 

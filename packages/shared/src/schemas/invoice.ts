@@ -50,7 +50,11 @@ export const invoiceCreateSchema = z
      */
     payment_due_date: isoDate.nullish(),
     invoice_number: z.string().nullish(),
-    provider_name: z.string().min(1, 'Leistungserbringer darf nicht leer sein'),
+    /**
+     * Name of the practice. On write it finds the practice (by name or a learned
+     * spelling) or creates it; on read it is always the name of the linked one.
+     */
+    provider_name: z.string().trim().min(1, 'Name der Praxis darf nicht leer sein'),
     provider_type: providerTypeSchema.nullish(),
     total_amount: money,
     // Lifecycle state is derived from the status-event log, never set on create:
@@ -68,6 +72,8 @@ export const invoiceCreateSchema = z
  */
 export const invoiceCreatePayloadSchema = invoiceCreateSchema.extend({
   positions: z.array(invoicePositionInputSchema).optional(),
+  /** How the scan read the practice, if it is worth recognising next time. */
+  provider_alias: z.string().optional(),
 });
 
 /**
@@ -76,6 +82,8 @@ export const invoiceCreatePayloadSchema = invoiceCreateSchema.extend({
  */
 export const invoiceSchema = invoiceCreateSchema.extend({
   ...auditFields,
+  // Server-derived from `provider_name`; `null` only on rows written past the API.
+  provider_id: uuid.nullable(),
   // Server-computed: Σ positions.eligible_amount (nullable until the engine has run).
   eligible_amount: money.nullish(),
   // Server-derived on read: Σ charged_amount − payout. The payout is what the insurer
@@ -95,6 +103,12 @@ export const invoiceUpdateSchema = invoiceCreateSchema.partial();
 /** `PUT /api/invoices/:id` body: partial invoice fields plus optional positions replacement. */
 export const invoiceUpdatePayloadSchema = invoiceUpdateSchema.extend({
   positions: z.array(invoicePositionInputSchema).optional(),
+  provider_alias: z.string().optional(),
+  /**
+   * An unknown `provider_name` is the right spelling of the linked practice, which is
+   * renamed on all its invoices. Without it the name creates another practice.
+   */
+  rename_provider: z.boolean().optional(),
 });
 
 /**

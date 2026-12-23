@@ -74,12 +74,12 @@ test.describe('on a phone', () => {
     await page.goto('/invoices/new');
 
     await button(page, 'Von Hand').click();
-    await expect(page.getByLabel('Leistungserbringer')).toBeVisible();
+    await expect(page.getByLabel('Praxis *')).toBeVisible();
 
     // Coming from the form, closing leads back to it.
     await button(page, 'Rechnung aufnehmen').click();
     await button(page, 'Schließen').click();
-    await expect(page.getByLabel('Leistungserbringer')).toBeVisible();
+    await expect(page.getByLabel('Praxis *')).toBeVisible();
 
     await page.goto('/invoices/new');
     await page.getByRole('link', { name: 'Schließen' }).click();
@@ -125,7 +125,7 @@ test.describe('on a phone', () => {
     await expect(button(page, 'Rechnung fotografieren')).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await button(page, 'Von Hand eintragen').click();
-    await expect(page.getByLabel('Leistungserbringer')).toHaveValue('Praxis Dr. med. Mustermann');
+    await expect(page.getByLabel('Praxis *')).toHaveValue('Praxis Dr. med. Mustermann');
     await expect(page.getByText('Nicht erkannt: Rechnungsdatum, Rechnungsbetrag.')).toBeVisible();
   });
 

@@ -145,15 +145,22 @@ export function groupInvoices(
 export interface InvoiceFilter {
   /** Natural person (`persons.id`), across all contracts they are insured on. */
   personId: string | null;
+  /** Practice (`providers.id`). */
+  providerId: string | null;
   /** Year of the invoice date — the date the row shows, not the Leistungsjahr. */
   year: number | null;
   query: string;
 }
 
-export const NO_FILTER: InvoiceFilter = { personId: null, year: null, query: '' };
+export const NO_FILTER: InvoiceFilter = {
+  personId: null,
+  providerId: null,
+  year: null,
+  query: '',
+};
 
-export function isFiltered({ personId, year, query }: InvoiceFilter): boolean {
-  return personId !== null || year !== null || query.trim() !== '';
+export function isFiltered({ personId, providerId, year, query }: InvoiceFilter): boolean {
+  return personId !== null || providerId !== null || year !== null || query.trim() !== '';
 }
 
 const yearOf = (invoice: InvoiceWithPositions): number =>
@@ -175,6 +182,7 @@ export function invoiceMatcher(
     if (filter.personId !== null && personOf.get(invoice.insured_person_id) !== filter.personId) {
       return false;
     }
+    if (filter.providerId !== null && invoice.provider_id !== filter.providerId) return false;
     if (filter.year !== null && yearOf(invoice) !== filter.year) return false;
     if (query === '') return true;
     return [

@@ -17,6 +17,7 @@ export function isInvoiceLocked(status: Pick<InvoiceStatus, 'payment' | 'submiss
  */
 const ALWAYS_EDITABLE = [
   'provider_name',
+  'rename_provider',
   'notes',
 ] as const satisfies readonly (keyof InvoiceUpdatePayload)[];
 

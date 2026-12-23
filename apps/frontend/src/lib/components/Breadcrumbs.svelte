@@ -27,13 +27,18 @@
   // `newLabel` is optional and only set for sections that actually have a
   // `/new` route — `insured` has none (versicherte Personen are created inside
   // `contracts/[id]`), so it carries no label to go stale (issue #461).
-  type SectionMeta = { entityFallback: string; newLabel?: string };
+  // `parent` is only set for a section without a list of its own.
+  type SectionMeta = { entityFallback: string; newLabel?: string; parent?: Crumb };
 
   const sectionMeta: Record<string, SectionMeta> = {
     invoices: { entityFallback: 'Rechnung', newLabel: 'Neue Rechnung' },
     contracts: { entityFallback: 'Vertrag', newLabel: 'Neuer Vertrag' },
     persons: { entityFallback: 'Person', newLabel: 'Neue Person' },
     insured: { entityFallback: 'Versicherte Person' },
+    providers: {
+      entityFallback: 'Praxis',
+      parent: { label: 'Rechnungen', href: '/invoices?group=provider' },
+    },
   };
 
   const actionLabels: Record<string, string> = {
@@ -51,10 +56,12 @@
     const action = parts[2]; // string | undefined
 
     const meta = sectionMeta[section];
-    const item = [...primaryItems, ...overflowItems].find((i) => i.href === `/${section}`);
-    if (!meta || !item) return [];
+    const list =
+      meta?.parent ??
+      [...primaryItems, ...overflowItems].find((item) => item.href === `/${section}`);
+    if (!meta || !list) return [];
 
-    const crumbs: Crumb[] = [{ label: item.label, href: item.href }];
+    const crumbs: Crumb[] = [{ label: list.label, href: list.href }];
 
     if (id === 'new') {
       // Without a `newLabel` the section has no `/new` route: fall through and

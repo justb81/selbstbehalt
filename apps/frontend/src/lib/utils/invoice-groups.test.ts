@@ -50,6 +50,7 @@ function invoice(id: string, { status, ...over }: InvoiceOver = {}): InvoiceWith
     invoice_date: '2026-06-01',
     payment_due_date: '2026-07-01',
     invoice_number: null,
+    provider_id: `prov-${id}`,
     provider_name: `Praxis ${id}`,
     provider_type: 'arzt',
     total_amount: 100,
@@ -240,6 +241,10 @@ describe('invoiceMatcher', () => {
 
   it('finds a person across all their contracts', () => {
     expect(found({ personId: 'p-anna' })).toEqual(['a', 'b']);
+  });
+
+  it('finds the invoices of one practice', () => {
+    expect(found({ providerId: 'prov-b' })).toEqual(['b']);
   });
 
   it('goes by the invoice date, not by the treatment date', () => {

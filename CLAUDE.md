@@ -56,6 +56,7 @@ Keep both algorithms well-tested.
 - **`refund_amount` is recognised, not paid out** (§8.5.1): never compute „selbst getragen“ as Σ charged − Σ refund.
 - **`0` ≠ unknown** (§5.5, §8.6): `eligible_amount = 0` is „nothing reimbursable“, `null` is unknown; a value that failed to load renders `—`, never `0`. Independent reads use `allSettled` + `partial-load.ts`, not `.catch(() => [])`; „server unreachable“ is not offline.
 - **`goae_category` ≠ `benefit_category`** (§8.4): fee schedule vs. tariff area; only the latter sets the reimbursement %.
+- **Practices (§5.5):** `invoices.provider_name` always equals the name of its practice. Write it only through `apps/backend/src/lib/providers.ts`; link by equal name or learned spelling, and make anything merely similar a question to the user, never an automatic match.
 - **Zahlungsziel ≠ Zahlungsdatum** (§5.5): use `resolvePaymentDueDate`; a future `paid_on` is a Terminüberweisung, never overdue.
 - **Naming (§5.4):** insured persons only via `insuredPersonLabel(...)`, never `tariff_name ?? kvnr`.
 - **„Heute“ (§5.2):** new states or tracks go into its rule table, not into another list or tile. The invoice list (`utils/invoice-groups.ts`) reuses its tasks and always gets **all** invoices plus a filter, never a pre-filtered list. The invoice page (`utils/invoice-steps.ts`) takes its one main button from the same rules. The list stays beside it (`routes/invoices/+layout.svelte`): call `markInvoicesChanged()` after a change, else it shows the old state.

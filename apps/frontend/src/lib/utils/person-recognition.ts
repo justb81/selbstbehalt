@@ -8,7 +8,7 @@
 // question to the user, never a silent answer, because the person decides which
 // Selbstbehalt and which BRE the invoice counts towards.
 
-import { insuredPersonLabel } from '@selbstbehalt/shared';
+import { foldText, insuredPersonLabel } from '@selbstbehalt/shared';
 import type { InsuredOption } from '#lib/api/invoice-form-data.js';
 
 /** A selectable person; the form may hold options without the person's data. */
@@ -45,14 +45,9 @@ const BIRTH_LABEL_RE = /\bgeb(?:oren)?(?!\p{L})|geburt/iu;
 /** A birth date outweighs any name: names repeat within a family. */
 const BIRTH_DATE_SCORE = 100;
 
-/** Lower case letters only, umlauts and their spelled-out form folded into one. */
+/** The words of a text without digits; what stands next to a name is often a number. */
 function tokenize(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replaceAll('ß', 'ss')
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/([aou])e/g, '$1')
+  return foldText(text)
     .split(/[^a-z]+/)
     .filter(Boolean);
 }

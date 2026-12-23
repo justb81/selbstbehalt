@@ -23,6 +23,9 @@ import {
   paymentStatusValues,
   personCreateSchema,
   personUpdateSchema,
+  providerCreateSchema,
+  providerMergeSchema,
+  providerUpdateSchema,
   reviewStatusValues,
   submissionInputSchema,
   submissionStatusValues,
@@ -140,6 +143,22 @@ const REST_TOOLS: RestTool[] = [
   { ...createInsured, path: '/api/contracts/{contract_id}/insured' },
   updateInsured,
   deleteInsured,
+  ...crud(
+    'provider',
+    'providers',
+    'Praxis (Rechnungssteller mit Kontakt und gelernten Schreibweisen)',
+    '/api/providers',
+    providerCreateSchema,
+    providerUpdateSchema,
+  ),
+  {
+    name: 'merge_providers',
+    description:
+      'Zwei Praxen zusammenlegen: Rechnungen, Schreibweisen und Kontakt von source_id gehen auf id über, source_id wird gelöscht.',
+    method: 'POST',
+    input: providerMergeSchema.extend({ id: uuid }),
+    path: '/api/providers/{id}/merge',
+  },
   ...crud(
     'invoice',
     'invoices',

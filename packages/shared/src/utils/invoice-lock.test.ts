@@ -20,8 +20,14 @@ describe('isInvoiceLocked', () => {
 });
 
 describe('isAllowedOnLockedInvoice', () => {
-  it('lets the name and the notes through', () => {
-    expect(isAllowedOnLockedInvoice({ provider_name: 'Klinik am Park', notes: null })).toBe(true);
+  it('lets the practice and the notes through', () => {
+    expect(
+      isAllowedOnLockedInvoice({
+        provider_name: 'Klinik am Park',
+        rename_provider: true,
+        notes: null,
+      }),
+    ).toBe(true);
   });
 
   it('stops everything a calculation reads, also next to an allowed field', () => {

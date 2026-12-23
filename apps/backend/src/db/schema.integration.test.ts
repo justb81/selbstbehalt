@@ -8,11 +8,12 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import type { GoaeCategory } from '@selbstbehalt/shared';
+import { uuid, type GoaeCategory } from '@selbstbehalt/shared';
 import { breLadder } from '@selbstbehalt/shared/testing';
 import { eq, getTableName } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 
+import { createDb } from './client.js';
 import { seed } from './seed.js';
 import {
   brePeriods,
@@ -442,5 +443,82 @@ describe('migration 0010 — bre_structure level keys', () => {
     const id = insertStructure(stored);
     ctx.handle.sqlite.exec(renameSql);
     expect(readRaw(id)).toBe(stored);
+  });
+});
+
+describe('migration 0012 — practices', () => {
+  // Runs against a database that stopped at 0011, because the statements create tables.
+  const { entries } = JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL('./migrations/meta/_journal.json', import.meta.url)),
+      'utf8',
+    ),
+  ) as { entries: { tag: string }[] };
+  const sqlOf = (tag: string) =>
+    readFileSync(fileURLToPath(new URL(`./migrations/${tag}.sql`, import.meta.url)), 'utf8');
+  const at = entries.findIndex(({ tag }) => tag === '0012_providers');
+
+  function migrate(rows: { id: string; name: string; type?: string; date?: string }[]) {
+    const { sqlite } = createDb(':memory:');
+    for (const { tag } of entries.slice(0, at)) sqlite.exec(sqlOf(tag));
+    sqlite.exec(`
+      INSERT INTO persons (id, name, created_at) VALUES ('p', 'Max', '2026-01-01T00:00:00Z');
+      INSERT INTO contracts (id, policyholder_id, insurer_name, type, start_date, created_at)
+        VALUES ('c', 'p', 'X', 'vollversicherung', '2020-01-01', '2026-01-01T00:00:00Z');
+      INSERT INTO insured_persons (id, contract_id, person_id, monthly_premium, created_at)
+        VALUES ('ip', 'c', 'p', 100, '2026-01-01T00:00:00Z');
+    `);
+    const insert = sqlite.prepare(`
+      INSERT INTO invoices
+        (id, insured_person_id, invoice_date, provider_name, provider_type, total_amount, created_at)
+        VALUES (?, 'ip', ?, ?, ?, 10, '2026-01-01T00:00:00Z')
+    `);
+    for (const row of rows) {
+      insert.run(row.id, row.date ?? '2026-01-10', row.name, row.type ?? null);
+      sqlite
+        .prepare(
+          `INSERT INTO invoice_status_events (id, invoice_id, track, status, changed_at)
+           VALUES (?, ?, 'payment', 'bezahlt', '2026-01-12T00:00:00Z')`,
+        )
+        .run(`e-${row.id}`, row.id);
+    }
+    sqlite.exec(sqlOf('0012_providers'));
+    return sqlite;
+  }
+
+  it('creates one practice per name and links every invoice, losing nothing', () => {
+    const sqlite = migrate([
+      { id: 'a', name: 'Klinik am Park', type: 'arzt', date: '2026-01-10' },
+      { id: 'b', name: ' Klinik am Park ', type: 'krankenhaus', date: '2026-02-10' },
+      { id: 'c', name: 'Kllnik am Pork' },
+    ]);
+    const providerRows = sqlite
+      .prepare('SELECT id, name, provider_type FROM providers ORDER BY name')
+      .all() as { id: string; name: string; provider_type: string | null }[];
+    expect(providerRows).toMatchObject([
+      { name: 'Klinik am Park', provider_type: 'krankenhaus' },
+      { name: 'Kllnik am Pork', provider_type: null },
+    ]);
+    for (const { id } of providerRows) expect(uuid.safeParse(id).success).toBe(true);
+    const [park, pork] = providerRows;
+    expect(
+      sqlite.prepare('SELECT id, provider_id, provider_name FROM invoices ORDER BY id').all(),
+    ).toEqual([
+      { id: 'a', provider_id: park!.id, provider_name: 'Klinik am Park' },
+      { id: 'b', provider_id: park!.id, provider_name: 'Klinik am Park' },
+      { id: 'c', provider_id: pork!.id, provider_name: 'Kllnik am Pork' },
+    ]);
+    // The status view still reads the events of the untouched invoices.
+    expect(
+      sqlite.prepare('SELECT DISTINCT payment, paid_on FROM invoice_current_status').all(),
+    ).toEqual([{ payment: 'bezahlt', paid_on: '2026-01-12' }]);
+    expect(sqlite.pragma('foreign_key_check')).toEqual([]);
+    sqlite.close();
+  });
+
+  it('runs on a database without invoices', () => {
+    const sqlite = migrate([]);
+    expect(sqlite.prepare('SELECT count(*) FROM providers').pluck().get()).toBe(0);
+    sqlite.close();
   });
 });

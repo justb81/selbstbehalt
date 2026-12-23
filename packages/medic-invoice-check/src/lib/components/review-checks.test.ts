@@ -145,11 +145,7 @@ describe('an invoice that is hardly readable', () => {
   });
 
   it('names the required fields that are still open', () => {
-    expect(missingHeaderFields(scan({}))).toEqual([
-      'Leistungserbringer',
-      'Rechnungsdatum',
-      'Rechnungsbetrag',
-    ]);
+    expect(missingHeaderFields(scan({}))).toEqual(['Praxis', 'Rechnungsdatum', 'Rechnungsbetrag']);
     // Without a printed total the sum of the positions stands in.
     expect(
       missingHeaderFields(

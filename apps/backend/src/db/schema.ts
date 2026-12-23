@@ -103,6 +103,31 @@ export const insuredPersons = sqliteTable(
   ],
 );
 
+/**
+ * A practice (Arzt, Klinik, Apotheke, …) with what is needed to reach it. Created by the
+ * first invoice that carries its name (`lib/providers.ts`).
+ */
+export const providers = sqliteTable('providers', {
+  id: uuidPk(),
+  name: text('name').notNull(),
+  /** Preset for the next invoice; `invoices.provider_type` is what one was billed as. */
+  provider_type: text('provider_type').$type<ProviderType>(),
+  phone: text('phone'),
+  email: text('email'),
+  notes: text('notes'),
+  created_at: createdAt(),
+});
+
+/** Other spellings a practice was read under, so the next scan recognises it. */
+export const providerAliases = sqliteTable('provider_aliases', {
+  /** `providerNameKey(alias)`: a spelling belongs to one practice only. */
+  alias_key: text('alias_key').primaryKey(),
+  provider_id: text('provider_id')
+    .notNull()
+    .references(() => providers.id, { onDelete: 'cascade' }),
+  alias: text('alias').notNull(),
+});
+
 export const invoices = sqliteTable('invoices', {
   id: uuidPk(),
   insured_person_id: text('insured_person_id')
@@ -117,6 +142,9 @@ export const invoices = sqliteTable('invoices', {
    */
   payment_due_date: text('payment_due_date'),
   invoice_number: text('invoice_number'),
+  /** Set on every write of the API; nullable only because SQLite could not add it otherwise. */
+  provider_id: text('provider_id').references(() => providers.id, { onDelete: 'set null' }),
+  /** Always the name of the linked practice (`lib/providers.ts` keeps both in step). */
   provider_name: text('provider_name').notNull(),
   provider_type: text('provider_type').$type<ProviderType>(),
   total_amount: real('total_amount').notNull(),
@@ -235,6 +263,8 @@ export const schema = {
   persons,
   contracts,
   insuredPersons,
+  providers,
+  providerAliases,
   invoices,
   invoicePositions,
   invoiceStatusEvents,

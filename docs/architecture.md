@@ -321,12 +321,13 @@ die ONNX-Runtime-WASM (`scripts/copy-ort-wasm.mjs`).
 /contracts/new          → Neuer Vertrag
 /insured                → Alle versicherten Personen (Top-Level-Einstieg, gruppiert nach Vertrag)
 /insured/[id]           → Versicherte Person: BRE-Staffel + Günstigerprüfungs-Verdikt je Leistungsjahr + Rechnungsliste
-/invoices               → Rechnungsliste (alle Rechnungen, nach nächstem Schritt gegliedert; Person, Jahr, Suche)
+/invoices               → Rechnungsliste (alle Rechnungen, nach nächstem Schritt oder je Praxis; Person, Jahr, Suche)
 /invoices/new           → Rechnung erfassen: erst aufnehmen (Foto, PDF) oder von Hand, dann das Formular (§6.1)
 /invoices/[id]          → Rechnung: ihre Schritte, der nächste als Hauptknopf, Beträge, Positionen, Verlauf
 /invoices/[id]/edit     → Rechnung bearbeiten oder durch eine korrigierte ersetzen (`?replace=1`)
 /invoices/[id]/submit   → Einreichen: ob es sich lohnt, dann Weg und Datum (auch zum Korrigieren)
 /invoices/[id]/refund   → Abrechnung der Kasse eintragen oder korrigieren
+/providers/[id]         → Praxis: Kontakt, Notizen, gelernte Schreibweisen, ihre Rechnungen (Einstieg: Rechnungsliste „Nach Praxis")
 /persons                → Personen (Versicherungsnehmer und Haushaltsmitglieder als Identitäten)
 /persons/[id]           → Personendetail + Bearbeitung
 /stats                  → Jahresauswertung (Kosten, Erstattungen, BRE — vollständige Analyse)
@@ -344,6 +345,7 @@ Diese Parameter sind vergeben; sie umzubenennen bricht bestehende Lesezeichen:
 | `/stats` | `person` | ID der versicherten Person (steuert den BRE-Verlauf) |
 | `/invoices`, `/invoices/[id]` | `person` | ID der Person (`persons.id`, über alle ihre Verträge); auf der Rechnung filtert er die Liste daneben |
 | `/invoices`, `/invoices/[id]` | `year` | Jahr des Rechnungsdatums, vierstellig (nur Jahre mit Rechnungen) |
+| `/invoices` | `group` | `provider` — Summen je Praxis statt der Abschnitte nach Stand |
 | `/invoices/[id]/edit` | `replace` | `1` — nimmt eine korrigierte Rechnung in diese auf (§6.2) |
 
 Ein fehlender Parameter heißt „Default", ein unbekannter Wert fällt auf den
@@ -357,7 +359,8 @@ Listen-Layouts, der nur in diesem Tab gilt.
 **Informationsarchitektur und Rollentrennung:**
 
 - **Heute** (`/`) — was zu tun ist: je Rechnung höchstens **ein** Eintrag, ihr nächster Schritt (Regeln unten). Darunter, was ohne Zutun läuft, und je versicherter Person, ob sich Einreichen im laufenden Leistungsjahr lohnt (verlinkt auf `/insured/[id]`). Keine Jahreskennzahlen — das ist Aufgabe der Auswertung.
-- **Rechnungen** (`/invoices`) — jede Rechnung genau einmal, in Abschnitten danach, was mit ihr geschieht (Regeln unten). Keine Spalten für die einzelnen Status-Tracks: Die Liste beantwortet „was ist damit?", die Schritte stehen auf der Rechnung. Ab 1024 px Breite bleibt die Liste neben der geöffneten Rechnung stehen (`routes/invoices/+layout.svelte`), darunter hat die Rechnung den Bildschirm für sich. Dieselbe Liste zeigt `/insured/[id]` für eine Person.
+- **Rechnungen** (`/invoices`) — jede Rechnung genau einmal, in Abschnitten danach, was mit ihr geschieht (Regeln unten). Keine Spalten für die einzelnen Status-Tracks: Die Liste beantwortet „was ist damit?", die Schritte stehen auf der Rechnung. Ab 1024 px Breite bleibt die Liste neben der geöffneten Rechnung stehen (`routes/invoices/+layout.svelte`), darunter hat die Rechnung den Bildschirm für sich. Dieselbe Liste zeigen `/insured/[id]` für eine Person und `/providers/[id]` für eine Praxis.
+- **Praxen** — kein eigener Menüpunkt, sondern der zweite Blick auf dieselben Rechnungen: „Nach Praxis" in der Liste summiert je Praxis, was der Filter durchlässt (`lib/utils/provider-groups.ts`), und führt auf `/providers/[id]`. Anlegen kann man eine Praxis nicht, sie entsteht mit ihrer ersten Rechnung (§5.5); löschen nur, wenn sie keine Rechnung hat. Bekommt eine Praxis den Namen einer anderen, bietet „Praxis ändern" an, beide zusammenzulegen.
 - **Auswertung** (`/stats`) — vollständige Jahresanalyse (Kosten, Erstattungen, BRE-Jahresverlauf). Der CSV-/PDF-Export für die Steuererklärung ist ausgegliedert (Issue #184).
 - **Versicherte** (`/insured`, `/insured/[id]`) — zentraler Knoten für versicherte Personen: Tarif, KVNR, Selbstbehalt, BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr, Rechnungsliste. Primärer Ort für BRE-Information (vollständig).
 - **Verträge** (`/contracts/[id]`) — Verwaltung des Vertrags und seiner versicherten Personen (kompakter BRE-Status mit Link auf `/insured/[id]`).
@@ -424,7 +427,7 @@ auf, was „Heute" und die Liste angekündigt haben.
 Schritte, die möglich, aber nicht als nächstes dran sind, tragen einen kleinen Knopf in ihrer
 Zeile. Zurücknehmen und Löschen liegen im ⋯-Menü; was Eingetragenes vernichtet, fragt vorher.
 Der Stift ist immer da: Solange die Rechnung offen ist, führt er zum Bearbeiten; danach ändert er
-nur noch Name und Notizen und nennt den Schritt, der für alles andere zurückzunehmen ist
+nur noch Praxis und Notizen und nennt den Schritt, der für alles andere zurückzunehmen ist
 (Kapitel 6.2, `lib/utils/invoice-lock.ts`).
 Lohnt sich das Einreichen für das Jahr und liegen weitere geprüfte Rechnungen desselben
 Leistungsjahrs noch zu Hause, listet die eingereichte Rechnung sie zum Nachreichen auf.
@@ -470,14 +473,16 @@ nicht.
 | `TodayRow` | `lib/components/TodayRow.svelte` | Zeile der Startseite: welche Rechnung, warum sie dort steht, genau eine Aktion |
 | `InvoiceList` | `lib/components/InvoiceList.svelte` | Rechnungsliste in Abschnitten, eine Zeile = ein Link; den Filter besitzt, wer sie einbettet |
 | `InvoicePersonField` | `lib/components/InvoicePersonField.svelte` | Für wen die Rechnung ist: Auswahl mit der auf der Rechnung erkannten Person, oder die Nachfrage, wenn der Name nur in der Anschrift steht (Kapitel 6.1) |
-| `InvoiceTextDialog` | `lib/components/InvoiceTextDialog.svelte` | Name und Notizen einer bezahlten oder eingereichten Rechnung ändern, mit dem Grund der Sperre |
+| `InvoiceProviderQuestion` / `ProviderHint` | `lib/components/{InvoiceProviderQuestion,ProviderHint}.svelte` | Von welcher Praxis die Rechnung ist (Kapitel 6.1): die Nachfrage nach einem Scan; unter dem Namensfeld, ob die Praxis bekannt ist, Vorschläge beim Tippen und die Wahl „Überall ändern" oder „Nur hier" |
+| `ProviderList` / `ProviderEditDialog` | `lib/components/{ProviderList,ProviderEditDialog}.svelte` | Rechnungsliste „Nach Praxis"; Praxis ändern, falsche Schreibweisen vergessen, mit einer anderen zusammenlegen |
+| `InvoiceTextDialog` | `lib/components/InvoiceTextDialog.svelte` | Praxis und Notizen einer bezahlten oder eingereichten Rechnung ändern, mit dem Grund der Sperre |
 | `PaymentDialog` | `lib/components/PaymentDialog.svelte` | „Wann bezahlt?" auf Startseite und Rechnung: Zahlungsdatum erfassen (auch in der Zukunft für eine Terminüberweisung), optional direkt weiter zum Einreichen |
 | `InvoiceBadge` | `lib/components/InvoiceBadge.svelte` | Zustand eines Status-Tracks als Badge, im Verlauf der Rechnung |
 
 `InvoiceForm` umschließt das `InvoiceReview` aus
 `packages/medic-invoice-check` (Kapitel 5.3) und ergänzt es um das, was die Demo
-nicht hat: Auswahl der versicherten Person, Notizen, den tarifabhängigen
-`eligible_amount` und das Speichern. Diese Felder reicht es als Snippets hinein; das
+nicht hat: Auswahl der versicherten Person, Wiedererkennen der Praxis, Notizen, den
+tarifabhängigen `eligible_amount` und das Speichern. Diese Felder reicht es als Snippets hinein; das
 `InvoiceReview` zeigt sie erst mit dem Formular, während der Aufnahme gibt es also nichts
 zu speichern. Das visuelle System ist das von
 shadcn-svelte und Tailwind (Kapitel 8.7); einen eigenen Styleguide gibt es nicht.
@@ -586,14 +591,25 @@ GET    /api/insured/:id               → Detail einer versicherten Person
 PUT    /api/insured/:id               → Versicherte Person aktualisieren
 DELETE /api/insured/:id               → Versicherte Person entfernen
 
+GET    /api/providers                 → Alle Praxen mit Schreibweisen und Anzahl ihrer Rechnungen
+POST   /api/providers                 → Praxis anlegen (sonst entsteht sie mit ihrer ersten Rechnung)
+GET    /api/providers/:id             → Praxisdetail
+PUT    /api/providers/:id             → Praxis ändern; ein neuer Name gilt auch für ihre Rechnungen, aliases ersetzt die
+                                         Liste, ein vergebener Name ergibt 409
+POST   /api/providers/:id/merge       → Zwei Praxen zusammenlegen: Rechnungen, Schreibweisen, Notizen und fehlender Kontakt
+                                         von source_id gehen auf :id über, source_id wird gelöscht
+DELETE /api/providers/:id             → Praxis löschen (409, solange es Rechnungen gibt)
+
 GET    /api/invoices                  → Alle Rechnungen (mit Filter-Query-Params);
                                          ?include=positions liefert sie inkl. Positionen in einem
                                          Request — die Günstigerprüfung braucht die Positionen jeder
                                          Rechnung (Issue #463)
-POST   /api/invoices                  → Neue Rechnung speichern
+POST   /api/invoices                  → Neue Rechnung speichern; provider_name findet oder erzeugt die Praxis (§5.5),
+                                         provider_alias merkt sich, was statt des Namens gelesen wurde
 GET    /api/invoices/:id              → Rechnungsdetail inkl. Positionen + abgeleitetem Status
 PUT    /api/invoices/:id              → Rechnung aktualisieren (sobald bezahlt oder eingereicht nur noch
-                                         provider_name und notes)
+                                         provider_name und notes); rename_provider: true benennt die Praxis auf
+                                         allen ihren Rechnungen um, statt eine neue anzulegen
 DELETE /api/invoices/:id              → Rechnung löschen
 
 POST   /api/invoices/:id/review       → Prüf-Track schalten (neu ↔ geprüft)
@@ -692,6 +708,8 @@ erDiagram
     contracts ||--o{ insured_persons : "contract_id"
     insured_persons ||--o{ invoices : "insured_person_id"
     insured_persons ||--o{ bre_periods : "insured_person_id"
+    providers ||--o{ invoices : "provider_id"
+    providers ||--o{ provider_aliases : "provider_id"
     invoices ||--o{ invoice_positions : "invoice_id"
     invoices ||--o{ invoice_status_events : "invoice_id (append-only)"
     invoices ||--o{ submissions : "invoice_id (die jüngste zählt)"
@@ -721,12 +739,25 @@ erDiagram
         JSON bre_structure
         JSON included_benefits
     }
+    providers {
+        TEXT id PK
+        TEXT name
+        TEXT provider_type "Vorbelegung für neue Rechnungen"
+        TEXT phone
+        TEXT email
+    }
+    provider_aliases {
+        TEXT alias_key PK "Schreibweise, normalisiert"
+        TEXT provider_id FK
+        TEXT alias
+    }
     invoices {
         TEXT id PK
         TEXT insured_person_id FK
+        TEXT provider_id FK
         DATE invoice_date
         DATE payment_due_date
-        TEXT provider_name
+        TEXT provider_name "immer gleich providers.name"
         TEXT provider_type
         REAL total_amount
         REAL eligible_amount "Σ Positionen, serverseitig"
@@ -902,6 +933,43 @@ Beihilfeanspruch (`beihilfe_satz`).
 | `limits` | Höchstgrenzen; `scope`: `behandlung` \| `jahr` \| `lebenslang`; `max_amount: null` = unbegrenzt; optional `age_max`/`age_min` |
 | `annual_staffel` | Aufbaujahres-Staffel (Zahnstaffel): kumuliertes Limit `cumulative_cap` (EUR) je `policy_year`; letzter Eintrag mit `cumulative_cap: null` = ab diesem Jahr unbegrenzt |
 
+#### `providers` und `provider_aliases`
+
+```sql
+-- providers
+id             TEXT PRIMARY KEY
+name           TEXT NOT NULL
+provider_type  TEXT                 -- zuletzt angegebene Art; belegt die nächste Rechnung vor
+phone          TEXT
+email          TEXT
+notes          TEXT
+created_at     DATETIME
+
+-- provider_aliases
+alias_key      TEXT PRIMARY KEY     -- normalisierte Schreibweise (providerNameKey)
+provider_id    TEXT NOT NULL REFERENCES providers(id)
+alias          TEXT NOT NULL        -- wie gelesen
+```
+
+Eine **Praxis** ist jeder Rechnungssteller, auch Labor, Apotheke oder Krankenhaus. Sie entsteht mit
+ihrer ersten Rechnung ([ADR-0022](./adr/0022-praxis-aus-dem-rechnungsnamen.md)); die Regeln stehen
+in `apps/backend/src/lib/providers.ts`, der Namensvergleich in `packages/shared`
+(`utils/provider-name.ts`):
+
+| Eine Rechnung wird gespeichert | Praxis |
+|---|---|
+| Name gleich, bis auf Groß-/Kleinschreibung, Satzzeichen, Akzente und ae/ä | diese |
+| Name ist eine gelernte Schreibweise | diese; die Rechnung trägt danach deren Namen |
+| Name unbekannt, neue Rechnung | wird angelegt |
+| Name unbekannt, einzige Rechnung ihrer Praxis | die Praxis wird umbenannt |
+| Name unbekannt, weitere Rechnungen der Praxis | wird angelegt; mit `rename_provider: true` wird die bisherige überall umbenannt |
+
+`invoices.provider_name` ist damit **immer** der Name der Praxis. Wird eine verlesene Schreibweise
+korrigiert, bleibt sie als Schreibweise bekannt; ein ganz anderer Name nicht, denn er ist oft der
+Briefkopf einer Abrechnungsstelle. „Verlesen" heißt: höchstens jedes sechste Zeichen weicht ab.
+Eine Praxis, die ihre letzte Rechnung verliert, wird gelöscht, außer es sind Telefon, E-Mail oder
+Notizen eingetragen.
+
 #### `invoices`
 
 Die Summen-Felder der Rechnung (`eligible_amount`, `self_paid_amount`) sind **abgeleitet** und in
@@ -918,8 +986,9 @@ insured_person_id TEXT REFERENCES insured_persons(id)  -- welche versicherte Per
 invoice_date      DATE NOT NULL        -- Ausstellungsdatum der Rechnung (NICHT BRE-relevant, siehe §8.5)
 payment_due_date  DATE                 -- Zahlungsziel; NULL = aus invoice_date + Standardfrist ableiten
 invoice_number    TEXT
-provider_name     TEXT NOT NULL        -- Name des Arztes / der Einrichtung
-provider_type     TEXT                 -- 'arzt' | 'zahnarzt' | 'kieferorthopaede' | 'krankenhaus' | 'apotheke' | 'sanitaetshaus' | 'sonstiges'
+provider_id       TEXT REFERENCES providers(id)  -- setzt die API bei jedem Schreiben; nullable nur, weil SQLite die Spalte nicht anders ergänzen kann
+provider_name     TEXT NOT NULL        -- Name der Praxis, immer gleich providers.name
+provider_type     TEXT                 -- Art, nach der abgerechnet wurde: 'arzt' | 'zahnarzt' | 'kieferorthopaede' | 'krankenhaus' | 'apotheke' | 'sanitaetshaus' | 'sonstiges'
 total_amount      REAL NOT NULL        -- Rechnungsbetrag brutto in EUR (erfasster Kopfbetrag)
 eligible_amount   REAL                 -- ABGELEITET: Σ positions.eligible_amount (read-only)
 -- KEINE status-Spalte: der Lebenszyklus wird aus invoice_status_events abgeleitet (s. u.)
@@ -1274,6 +1343,22 @@ an seinem Geburtstag behandelt. Weitere Vornamen dürfen fehlen, Vor- **oder** N
 falsches Zeichen haben. Gibt es nur eine versicherte Person, ist sie immer vorausgewählt; eine
 eigene Auswahl und die Person einer gespeicherten Rechnung überschreibt der Scan nie.
 
+**Von welcher Praxis ist sie? (`lib/utils/provider-recognition.ts`).** Der gelesene Name wird mit
+den bekannten Praxen und ihren gelernten Schreibweisen verglichen (§5.5):
+
+| Gelesen | Das Formular |
+|---|---|
+| Name oder Schreibweise einer bekannten Praxis | setzt deren Namen und Art ein: „Bekannte Praxis" |
+| fast so wie eine bekannte Praxis | fragt „Ist das …?", bevor sich speichern lässt; „Ja" lernt die Schreibweise |
+| etwas anderes, aber der volle Name einer bekannten Praxis steht im Text | fragt ebenso, lernt aber nichts: Oben steht dann meist eine Abrechnungsstelle |
+| sonst | „Neue Praxis"; sie ist beim nächsten Mal bekannt |
+
+Beim Tippen schlägt das Feld bekannte Praxen vor. Bekommt eine gespeicherte Rechnung einen Namen,
+den keine Praxis hat, und hat ihre bisherige Praxis weitere Rechnungen, steht unter dem Feld die
+Wahl „Überall ändern" oder „Nur hier"; vorgewählt ist „Überall" bei ähnlichem, „Nur hier" bei ganz
+anderem Namen. Lassen sich die Praxen nicht laden, fehlen nur diese Hinweise: Verknüpft wird beim
+Speichern auf dem Server.
+
 **Seitenvorschau im Review (`ocr/preview.ts`, `InvoicePagePreview`).** Der
 Review-Screen zeigt die gescannte Seite und zeichnet jede erkannte Textzeile als
 Rahmen darüber; die Zeile hinter der gerade geprüften Position ist hervorgehoben
@@ -1458,7 +1543,7 @@ Alternativen: ADR-0007 und, für die Klärung, ADR-0021.
    oder einzeln erfasst) und schaltet `submission = erstattet`. „Abgelehnt" ist
    `erstattet` mit `refund_amount = 0`.
 6. **Sperre** — sobald bezahlt **oder** eingereicht ist, lassen sich nur noch
-   `provider_name` und `notes` ändern: Mit ihnen rechnet nichts, und ein falsch gelesener
+   Praxis und Notizen ändern: Mit ihnen rechnet nichts, und ein falsch gelesener
    Name fällt oft erst später auf (`invoice-lock.ts` in `packages/shared`). Alles andere
    wird über den jeweiligen Track korrigiert: `PUT .../submission` und erneutes
    `PUT .../refund` ändern Werte ohne Track-Wechsel, `POST .../submission/revert` nimmt
@@ -2433,6 +2518,7 @@ Architecture Decision Record unter [`docs/adr/`](./adr/README.md).
 | [0019](./adr/0019-filterzustand-in-der-url.md) | **Filterzustand lebt in der URL**, ersetzend statt anhängend | 5.2, 8.7 (Issue #461) |
 | [0020](./adr/0020-mcp-server-im-backend.md) | **Der MCP-Server ist eine Route des Backends** und darf Rechnungen prüfen | 5.4, 7.3 |
 | [0021](./adr/0021-klaerung-als-vierter-status-track.md) | **Die Klärung mit der Praxis ist ein vierter Status-Track** | 5.5, 6.2 |
+| [0022](./adr/0022-praxis-aus-dem-rechnungsnamen.md) | **Praxen entstehen aus den Rechnungen, und nur der gleiche Name verknüpft** | 5.2, 5.5, 6.1 (Issue #361) |
 
 Eine neue Entscheidung bekommt ein ADR nach der Vorlage dort **und** eine Zeile
 hier; eine geänderte wird nicht umgeschrieben, sondern durch ein neues ADR
@@ -2556,6 +2642,7 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **Tarifbaustein** | ein Leistungsbereich mit Erstattungssatz (und ggf. Staffel, Grenzen) im Tarif einer versicherten Person; der Baustein entscheidet, ob und zu welchem Satz ein Leistungsbereich erstattet wird | `insured_persons.included_benefits.benefits[]` |
 | **Erstattungssatz** | Prozentsatz, zu dem ein Tarifbaustein den erstattungsfähigen Betrag ersetzt (z. B. Zahnersatz 60 %, Zahnstaffel auf 80 %) | `included_benefits.benefits[].tiers[].pct`, Kapitel 8.4 |
 | **Rechnungsposition** | eine abgerechnete Zeile der Rechnung: Ziffer, Leistungsdatum, Faktor, Betrag — die kleinste Einheit von Prüfung und Erstattung | `invoice_positions` |
+| **Praxis** | wer die Rechnung stellt, auch Labor, Apotheke oder Krankenhaus; entsteht mit der ersten Rechnung und merkt sich, unter welchen Schreibweisen sie gelesen wurde | `providers`, `provider_aliases`, Route `/providers/[id]` |
 | **Rechnungssteller** (`provider_type`) | Arzt, Zahnarzt, Kieferorthopäde, Krankenhaus, Apotheke, Sanitätshaus oder sonstiges; liefert den Standard-Leistungsbereich einer Position, wenn die Gebührentabelle keinen vorgibt | `invoices.provider_type`, `defaultBenefitCategoryForProvider` |
 | **Regelhöchstsatz** | der Steigerungsfaktor, bis zu dem eine Leistung ohne schriftliche Begründung abgerechnet werden darf (§5 GOÄ, je Kategorie) | `multiplierLimits`, Kapitel 8.3 |
 | **Fester Gebührensatz** | Ziffern, die nicht gesteigert werden dürfen — der Faktor muss exakt dem vorgegebenen Satz entsprechen | Constraint-Typ `fixedFactor` in der Gebührentabelle ([`data-format.md`](./data-format.md)) |

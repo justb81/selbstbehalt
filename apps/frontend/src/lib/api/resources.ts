@@ -15,6 +15,7 @@ import {
   invoiceWithPositionsSchema,
   personSchema,
   positionYearRollupSchema,
+  providerSchema,
   submissionSchema,
   yearStatsSchema,
   type ContractCreate,
@@ -30,6 +31,8 @@ import {
   type InvoiceUpdatePayload,
   type PersonCreate,
   type PersonUpdate,
+  type ProviderCreate,
+  type ProviderUpdate,
   type SubmissionInput,
   type SubmissionUpdate,
 } from '@selbstbehalt/shared';
@@ -99,6 +102,30 @@ export function createResources(request: ApiRequester) {
         schema: insuredPersonSchema,
       }),
     remove: (insuredId: string) => request(`/api/insured/${id(insuredId)}`, { method: 'DELETE' }),
+  };
+
+  const providers = {
+    /** Every practice with its spellings and invoice count. */
+    list: () => request('/api/providers', { schema: z.array(providerSchema) }),
+    get: (providerId: string) =>
+      request(`/api/providers/${id(providerId)}`, { schema: providerSchema }),
+    create: (data: ProviderCreate) =>
+      request('/api/providers', { method: 'POST', body: data, schema: providerSchema }),
+    update: (providerId: string, data: ProviderUpdate) =>
+      request(`/api/providers/${id(providerId)}`, {
+        method: 'PUT',
+        body: data,
+        schema: providerSchema,
+      }),
+    /** Hands the invoices of `sourceId` over to `providerId` and deletes it. */
+    merge: (providerId: string, sourceId: string) =>
+      request(`/api/providers/${id(providerId)}/merge`, {
+        method: 'POST',
+        body: { source_id: sourceId },
+        schema: providerSchema,
+      }),
+    remove: (providerId: string) =>
+      request(`/api/providers/${id(providerId)}`, { method: 'DELETE' }),
   };
 
   const invoices = {
@@ -184,5 +211,5 @@ export function createResources(request: ApiRequester) {
       request(`/api/stats/positions/${id(insuredPersonId)}`, { schema: positionYearRollupSchema }),
   };
 
-  return { health, persons, contracts, insured, invoices, stats };
+  return { health, persons, contracts, insured, providers, invoices, stats };
 }
