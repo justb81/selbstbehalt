@@ -317,14 +317,6 @@ die ONNX-Runtime-WASM (`scripts/copy-ort-wasm.mjs`).
 
 ```
 /                       → Heute (was zu tun ist: je Rechnung der nächste Schritt — kein Ersatz für Auswertung)
-/contracts              → Vertragsliste
-/contracts/[id]         → Vertragsdetail + Verwaltung der versicherten Personen
-/contracts/[id]/premiums → Neue Beiträge: das Beitragsschreiben der Kasse für alle Bausteine des Vertrags auf einmal
-/contracts/new          → Neuer Vertrag
-/insured                → Alle versicherten Personen (Top-Level-Einstieg, gruppiert nach Vertrag)
-/insured/[id]           → Versicherte Person: Tarifbausteine, BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr, Rechnungsliste
-/insured/[id]/components/[componentId] → Tarifbaustein: Tarif, Selbstbehalt, Beitragsverlauf
-/insured/[id]/components/[componentId]/benefits → Leistungen des Bausteins: Erstattung je Leistungsbereich
 /invoices               → Rechnungsliste (alle Rechnungen, nach nächstem Schritt oder je Praxis; Person, Jahr, Suche)
 /invoices/new           → Rechnung erfassen: erst aufnehmen (Foto, PDF) oder von Hand, dann das Formular (§6.1)
 /invoices/[id]          → Rechnung: ihre Schritte, der nächste als Hauptknopf, Beträge, Positionen, Verlauf
@@ -333,8 +325,15 @@ die ONNX-Runtime-WASM (`scripts/copy-ort-wasm.mjs`).
 /invoices/[id]/refund   → Abrechnung der Kasse eintragen oder korrigieren
 /providers/[id]         → Praxis: Kontakt, Notizen, gelernte Schreibweisen, ihre Rechnungen (Einstieg: Rechnungsliste „Nach Praxis")
 /billing-services/[id]  → Abrechnungsstelle: Telefon, Kundenportal, Konten, ihre Praxen (Einstieg: Rechnungsliste „Nach Praxis")
-/persons                → Personen (Versicherungsnehmer und Haushaltsmitglieder als Identitäten)
-/persons/[id]           → Personendetail + Bearbeitung
+/family                 → Familie: alle Personen mit Beitrag und Stand des Jahres, darunter die Verträge
+/family/persons/[id]    → Person: ob sich Einreichen lohnt (je Leistungsjahr), ihre Versicherungen je Vertrag, Nummern für den Anruf
+/family/persons/[id]/components/[componentId] → Tarifbaustein: Tarif, Selbstbehalt, Beitragsverlauf
+/family/persons/[id]/components/[componentId]/benefits → Leistungen des Bausteins: Erstattung je Leistungsbereich
+/family/persons/[id]/bre/[insuredId] → Rückerstattung: die BRE-Staffel dieser Person auf einem Vertrag
+/family/persons/new     → Neue Person
+/family/contracts/[id]  → Vertrag: Nummer, Versicherungsnehmer, wer darin versichert ist
+/family/contracts/[id]/premiums → Neue Beiträge: das Beitragsschreiben der Kasse für alle Bausteine des Vertrags auf einmal
+/family/contracts/new   → Neuer Vertrag
 /stats                  → Jahresauswertung (Kosten, Erstattungen, BRE — vollständige Analyse)
 /settings               → Server-URL, Diskontrate, Leistungsfrei-Wahrscheinlichkeit, Zahlungsziel (Standardfrist + Fälligkeits-Hinweise), Datenbankexport
 ```
@@ -351,6 +350,7 @@ Diese Parameter sind vergeben; sie umzubenennen bricht bestehende Lesezeichen:
 | `/invoices`, `/invoices/[id]` | `person` | ID der Person (`persons.id`, über alle ihre Verträge); auf der Rechnung filtert er die Liste daneben |
 | `/invoices`, `/invoices/[id]` | `year` | Jahr des Rechnungsdatums, vierstellig (nur Jahre mit Rechnungen) |
 | `/invoices` | `group` | `provider` — Summen je Praxis und die Abrechnungsstellen statt der Abschnitte nach Stand |
+| `/family/persons/[id]` | `year` | Leistungsjahr, vierstellig (nur Jahre mit Rechnungen oder Behandlungen der Person und das laufende) |
 | `/invoices/[id]/edit` | `replace` | `1` — nimmt eine korrigierte Rechnung in diese auf (§6.2) |
 
 Ein fehlender Parameter heißt „Default", ein unbekannter Wert fällt auf den
@@ -363,15 +363,20 @@ Listen-Layouts, der nur in diesem Tab gilt.
 
 **Informationsarchitektur und Rollentrennung:**
 
-- **Heute** (`/`) — was zu tun ist: je Rechnung höchstens **ein** Eintrag, ihr nächster Schritt (Regeln unten). Darunter, was ohne Zutun läuft, und je versicherter Person, ob sich Einreichen im laufenden Leistungsjahr lohnt (verlinkt auf `/insured/[id]`). Keine Jahreskennzahlen — das ist Aufgabe der Auswertung.
-- **Rechnungen** (`/invoices`) — jede Rechnung genau einmal, in Abschnitten danach, was mit ihr geschieht (Regeln unten). Keine Spalten für die einzelnen Status-Tracks: Die Liste beantwortet „was ist damit?", die Schritte stehen auf der Rechnung. Ab 1024 px Breite bleibt die Liste neben der geöffneten Rechnung stehen (`routes/invoices/+layout.svelte`), darunter hat die Rechnung den Bildschirm für sich. Dieselbe Liste zeigen `/insured/[id]` für eine Person und `/providers/[id]` für eine Praxis.
+- **Heute** (`/`) — was zu tun ist: je Rechnung höchstens **ein** Eintrag, ihr nächster Schritt (Regeln unten). Darunter, was ohne Zutun läuft, und je versicherter Person, ob sich Einreichen im laufenden Leistungsjahr lohnt (verlinkt auf `/family/persons/[id]`; wer mehrere Verträge hat, steht je Vertrag einmal da, mit dem Versicherer). Keine Jahreskennzahlen — das ist Aufgabe der Auswertung.
+- **Rechnungen** (`/invoices`) — jede Rechnung genau einmal, in Abschnitten danach, was mit ihr geschieht (Regeln unten). Keine Spalten für die einzelnen Status-Tracks: Die Liste beantwortet „was ist damit?", die Schritte stehen auf der Rechnung. Ab 1024 px Breite bleibt die Liste neben der geöffneten Rechnung stehen (`routes/invoices/+layout.svelte`), darunter hat die Rechnung den Bildschirm für sich. Dieselbe Liste zeigt `/providers/[id]` für eine Praxis; die Seite einer Person verlinkt auf die gefilterte Liste.
 - **Praxen** — kein eigener Menüpunkt, sondern der zweite Blick auf dieselben Rechnungen: „Nach Praxis" in der Liste summiert je Praxis, was der Filter durchlässt (`lib/utils/provider-groups.ts`), und führt auf `/providers/[id]`. Anlegen kann man eine Praxis nicht, sie entsteht mit ihrer ersten Rechnung (§5.5); löschen nur, wenn sie keine Rechnung hat. Bekommt eine Praxis den Namen einer anderen, bietet „Praxis ändern" an, beide zusammenzulegen.
 - **Abrechnungsstellen** — stehen in „Nach Praxis" unter den Praxen, wenn eine Rechnung im Filter an sie geht (`lib/utils/billing-service-groups.ts`), und auf der Seite der Praxis unter „Zahlung an". `/billing-services/[id]` zeigt, wie man sie wegen einer Zahlung erreicht, an welche Konten schon überwiesen wurde und für wen sie abrechnet. Eine IBAN, die nur auf einer unbezahlten Rechnung steht, erscheint dort nicht: Sie könnte gefälscht sein. Entstehen, Löschen und Zusammenlegen wie bei den Praxen.
 - **Auswertung** (`/stats`) — vollständige Jahresanalyse (Kosten, Erstattungen, BRE-Jahresverlauf). Der CSV-/PDF-Export für die Steuererklärung ist ausgegliedert (Issue #184).
-- **Versicherte** (`/insured`, `/insured/[id]`) — zentraler Knoten für versicherte Personen: Tarifbausteine, KVNR, BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr, Rechnungsliste. Primärer Ort für BRE-Information (vollständig).
-- **Tarifbausteine** (`/insured/[id]/components/[componentId]`) — was ein Teil des Versicherungsschutzes kostet und erstattet. Der Beitrag ist ein Verlauf: „Neuer Beitrag" ergänzt einen Eintrag mit seinem Beginn, die früheren bleiben stehen, weil jedes Jahr mit dem Beitrag rechnet, der damals galt (§8.5). Fehlen einem Baustein, der Rechnungen bezahlt, die Leistungen, sagt das schon die Zeile bei der Person: Solange ist jede Erstattung unbekannt. Den einzigen Baustein einer Person kann man nicht löschen.
-- **Verträge** (`/contracts/[id]`) — Verwaltung des Vertrags und seiner versicherten Personen (kompakter BRE-Status mit Link auf `/insured/[id]`). „Neue Beiträge" nimmt das jährliche Schreiben der Kasse in einem Zug auf: ein Datum, alle Personen und Bausteine, unten die Summe und der Unterschied zu bisher. Gespeichert wird nur, was sich ändert. Vorgeschlagen ist der nächste 1. Januar, in der ersten Jahreshälfte der vergangene (`lib/utils/new-premiums.ts`).
-- **Personen** (`/persons`) — Verwaltung natürlicher Personen (Versicherungsnehmer, Haushaltsmitglieder). Versicherungsspezifische Daten (KVNR, BRE, Tarif) leben ausschließlich in `insured_persons` und `tariff_components`, nicht hier.
+- **Familie** (`/family`) — wer wie versichert ist. Die Person steht vorn, der Vertrag darunter: Eine Person kann mehrere Verträge haben und ein Vertrag mehrere Personen versichern. Die Liste zeigt je Person, was die Versicherung heute im Monat kostet und wie weit das laufende Leistungsjahr ist. Ab 1024 px Breite bleibt sie neben der geöffneten Person oder dem Vertrag stehen (`routes/family/+layout.svelte`), die Formulare haben den Bildschirm für sich. Alle Seiten darunter zeigen dieselben Personen, Verträge und Rechnungen; das Layout lädt sie einmal und reicht sie als `Family` weiter (`lib/stores/family.svelte.ts`). Nach einer Änderung ruft eine Seite `family.load()`, damit die Liste daneben mitzieht.
+- **Person** (`/family/persons/[id]`) — beantwortet zuerst, ob sich Einreichen lohnt, je Leistungsjahr und je Vertrag mit etwas abzuwägen („Oberfläche der Günstigerprüfung", unten). Danach je Vertrag, was sie versichert: Bausteine mit heutigem Beitrag, Rückerstattung und die Nummern, nach denen die Kasse am Telefon fragt, zum Kopieren. Eine beendete Versicherung bleibt stehen, kostet aber nichts mehr. Name und Geburtsdatum gehören der Person (`persons`), alles Versicherungsspezifische (KVNR, Beginn, BRE, Tarif) steht je Vertrag in `insured_persons` und `tariff_components`.
+- **Tarifbausteine** (`/family/persons/[id]/components/[componentId]`) — was ein Teil des Versicherungsschutzes kostet und erstattet. Der Beitrag ist ein Verlauf: „Neuer Beitrag" ergänzt einen Eintrag mit seinem Beginn, die früheren bleiben stehen, weil jedes Jahr mit dem Beitrag rechnet, der damals galt (§8.5). Fehlen einem Baustein, der Rechnungen bezahlt, die Leistungen, sagt das schon die Zeile bei der Person: Solange ist jede Erstattung unbekannt. Den einzigen Baustein einer Person kann man nicht löschen.
+- **Rückerstattung** (`/family/persons/[id]/bre/[insuredId]`) — die BRE-Staffel in den Worten der Kasse, je Stufe als Monatsbeiträge oder als fester Betrag, und aus welchen Bausteinen sie sich berechnet (`lib/utils/refund-ladder.ts`). Sie gehört zur Versicherung als Ganzes, nicht zu einem Baustein.
+- **Vertrag** (`/family/contracts/[id]`) — Vertragsnummer, Versicherungsnehmer, Laufzeit und wer darin versichert ist, mit Link zur Person. „Neue Beiträge" nimmt das jährliche Schreiben der Kasse in einem Zug auf: ein Datum, alle Personen und Bausteine, unten die Summe und der Unterschied zu bisher. Gespeichert wird nur, was sich ändert. Vorgeschlagen ist der nächste 1. Januar, in der ersten Jahreshälfte der vergangene (`lib/utils/new-premiums.ts`).
+
+Das Menü hat genau diese vier Einträge: Heute, Rechnungen, Auswertung, Familie
+(`lib/nav-items.ts`). Die Einstellungen öffnet das Zahnrad im Kopf der Seite, das Erfassen einer
+Rechnung ein eigener Knopf.
 
 **Der nächste Schritt auf „Heute"** (`lib/utils/today-tasks.ts`) — die erste zutreffende
 Zeile gilt:
@@ -471,13 +476,13 @@ die Abrechnung einzelne Positionen aus, lassen sie sich einzeln eintragen.
 
 | Begriff | Bedeutung | Primäre Route |
 |---|---|---|
-| Person | Natürliche Person (Name, Geburtsdatum) | `/persons` |
-| Versicherungsnehmer (VN) | Person als Vertragsinhaber | `/contracts/[id]` |
-| Versicherte Person | Person mit KVNR, BRE und Tarifbausteinen auf einem Vertrag | `/insured/[id]` |
-| Baustein | Teil ihres Versicherungsschutzes mit eigenem Beitrag, z. B. „Zahnversicherung" | `/insured/[id]/components/[componentId]` |
+| Person | Natürliche Person (Name, Geburtsdatum) | `/family/persons/[id]` |
+| Versicherungsnehmer (VN) | Person als Vertragsinhaber | `/family/contracts/[id]` |
+| Versicherte Person | Person mit KVNR, BRE und Tarifbausteinen auf einem Vertrag | `/family/persons/[id]`, je Vertrag ein Abschnitt |
+| Baustein | Teil ihres Versicherungsschutzes mit eigenem Beitrag, z. B. „Zahnversicherung" | `/family/persons/[id]/components/[componentId]` |
 
-Das **maßgebliche Günstigerprüfungs-Verdikt** liegt auf `/insured/[id]` (pro Leistungsjahr,
-aggregiert über alle Rechnungen der Person, §8.5). Rechnungsseite und „Einreichen" geben dasselbe
+Das **maßgebliche Günstigerprüfungs-Verdikt** liegt auf `/family/persons/[id]` (pro Leistungsjahr
+und Vertrag, aggregiert über alle Rechnungen der versicherten Person, §8.5). Rechnungsseite und „Einreichen" geben dasselbe
 Jahres-Verdikt an der Stelle wieder, an der die Entscheidung fällt; ein eigenes je Rechnung gibt es
 nicht.
 
@@ -488,15 +493,18 @@ nicht.
 | `OCRScanner` | `packages/medic-invoice-check/src/lib/components/OCRScanner.svelte` | Von der Papierrechnung, dem Foto oder dem PDF bis zum `ScanResult`: Kameraweg wählen, Seiten klären, erkennen (§6.1); darin `CameraView` (Kamera der App) und `CapturedPages` (aufgenommene Seiten) |
 | `InvoiceReview` | `packages/medic-invoice-check/src/lib/components/InvoiceReview.svelte` | Aufnehmen und Prüfen einer Rechnung (§6.1): nach dem Scan zuerst, was auffällt, von Hand und beim Bearbeiten die Felder; darin `ReviewPositions` (Liste der Positionen) und `PositionEditor` (Dialog einer Position) |
 | `InvoicePagePreview` | `packages/medic-invoice-check/src/lib/components/InvoicePagePreview.svelte` | Seitenvorschau je Dokumentseite (§6.1): gescannte Seite mit eingezeichneten erkannten Textzeilen, Textlayer-Seite als benannter Zustand ohne Bild; hebt in beiden Fällen die Quellzeile der geprüften Position hervor |
-| `GCPCard` | `lib/components/GCPCard.svelte` | Günstigerprüfungs-Verdikt je Leistungsjahr (auf `/insured/[id]`) |
+| `FamilyList` | `lib/components/FamilyList.svelte` | Liste der Familie: Personen mit Beitrag und Jahresstand, Verträge; ganze Seite oder Spalte neben Person und Vertrag |
+| `YearCard` / `YearBar` | `lib/components/Year{Card,Bar}.svelte` | Günstigerprüfungs-Verdikt je Leistungsjahr und Vertrag mit Rechenweg; der Balken dazu, auch in der Familienliste |
 | `InvoiceDetail` | `lib/components/InvoiceDetail.svelte` | Die Rechnungsseite: Kopf, Schrittliste, Hauptknopf, Beträge, Positionen, Verlauf; führt jede Statusänderung aus und meldet sie der ladenden Seite |
 | `InvoiceSteps` / `InvoiceClarification` / `InvoiceMenu` | `lib/components/Invoice{Steps,Clarification,Menu}.svelte` | Schrittliste; Beanstandungen, Frage und Antwort im Schritt Klärung; ⋯-Menü zum Zurücknehmen und Löschen (Issue #230) |
 | `InvoiceAmounts` / `InvoicePositions` / `InvoiceHistory` / `InvoiceFollowUps` | `lib/components/Invoice{Amounts,Positions,History,FollowUps}.svelte` | Erstattungsfähiger bzw. selbst getragener Betrag mit Begründung; Positionen als Liste; alle Status-Events, neuestes zuerst, geladen beim Aufklappen; was jetzt nachzureichen ist |
 | `InvoiceInquiryForm` | `lib/components/InvoiceInquiryForm.svelte` | Vorformulierter, änderbarer Text an die Praxis: in die E-Mail-App übernehmen, kopieren oder teilen, oder anrufen; erzeugt aus den Beanstandungen (`lib/utils/clarification.ts`), nie gespeichert und nie von der Anwendung verschickt |
 | `SubmissionVerdict` / `InvoiceSubmitForm` | `lib/components/{SubmissionVerdict,InvoiceSubmitForm}.svelte` | Die Seite „Einreichen": Antwort mit Rechnung, darunter Weg und Datum |
 | `InvoiceRefundForm` | `lib/components/InvoiceRefundForm.svelte` | Die Seite „Abrechnung eintragen": ein Betrag oder je Position; Zeilen und Verteilung in `lib/utils/refund-rows.ts` |
-| `ContractCard` | `lib/components/ContractCard.svelte` | Vertragszusammenfassung |
-| `BRETracker` | `lib/components/BRETracker.svelte` | BRE-Staffel-Fortschrittsanzeige; `compact` + optionaler `href` für verlinkte Kompaktkarten (Versicherte, Vertragsdetail) |
+| `PersonEditDialog` / `CoverageEditDialog` / `ContractEditDialog` | `lib/components/{PersonEditDialog,CoverageEditDialog,ContractEditDialog}.svelte` | Name und Geburtsdatum der Person; was ein Vertrag über sie sagt (KVNR, Beginn, Ende); der Vertrag selbst |
+| `InsuredPersonForm` | `lib/components/InsuredPersonForm.svelte` | Eine Person in einen Vertrag aufnehmen, mit ihrem ersten Baustein |
+| `CopyRow` | `lib/components/CopyRow.svelte` | Nummer für den Anruf bei der Kasse, mit Knopf zum Kopieren |
+| `SelbstbehaltRadar` | `lib/components/SelbstbehaltRadar.svelte` | Stand des laufenden Leistungsjahrs in der Auswertung |
 | `TariffComponentList` / `TariffComponentDialog` / `PremiumDialog` | `lib/components/{TariffComponentList,TariffComponentDialog,PremiumDialog}.svelte` | Bausteine einer Person mit dem heutigen Beitrag; Baustein hinzufügen oder ändern; Eintrag im Beitragsverlauf |
 | `IncludedBenefitsEditor` | `lib/components/IncludedBenefitsEditor.svelte` | Leistungen eines Bausteins: Erstattungsstaffel, Summengrenzen, Aufbaujahre, Wartezeit und Beihilfe-Satz je Leistungsbereich |
 | `TodayRow` | `lib/components/TodayRow.svelte` | Zeile der Startseite: welche Rechnung, warum sie dort steht, genau eine Aktion |
@@ -522,30 +530,47 @@ shadcn-svelte und Tailwind (Kapitel 8.7); einen eigenen Styleguide gibt es nicht
 
 #### Oberfläche der Günstigerprüfung
 
-Das **Verdikt** lebt auf der **Person-×-Jahr-Ansicht** (§5.2): pro Leistungsjahr eine Karte mit
-`R_Y`, Selbstbehalt, Schwellenstatus, NPV(ΔBRE) und der Empfehlung für *alle* Rechnungen dieses
-Jahres zusammen. Die einzelne Rechnung hat **kein** eigenes Verdikt: „Einreichen" sagt mit
-derselben Rechnung, was das Jahr für sie bedeutet.
+Das **Verdikt** lebt auf der **Seite der Person** (§5.2): je Leistungsjahr und Vertrag eine Karte
+für *alle* Rechnungen dieses Jahres zusammen. Die einzelne Rechnung hat **kein** eigenes Verdikt:
+„Einreichen" sagt mit derselben Rechnung, was das Jahr für sie bedeutet. Eine Karte bekommt jeder
+Vertrag, bei dem etwas abzuwägen ist, also einer mit Selbstbehalt oder Rückerstattung; sonst zahlt
+er ab der ersten Rechnung und spricht nur für sich, wenn er der einzige ist (`coveragesOfYear` in
+`lib/utils/family.ts`).
 
-**Person-×-Jahr-Verdikt (maßgeblich):**
+**Die Jahreskarte (`YearCard`):**
 
 ```
 ┌─────────────────────────────────────────────┐
-│  💡 Günstigerprüfung — Max Müller · 2025     │
-│───────────────────────────────────────────── │
-│  Erstattungsfähig 2025 (R):     1.240,00 €   │
-│  Selbstbehalt (S):                500,00 €   │
-│  Nettoerstattung max(0, R−S):     740,00 €   │
-│───────────────────────────────────────────── │
-│  Aktuelle Staffel:               3 Jahre     │
-│  NPV BRE-Verlust (inkl. Leiter):  751,00 €   │
-│   davon Sofort (j=0):             485,00 €   │
-│   davon Wiederaufstieg:           266,00 €   │
-│───────────────────────────────────────────── │
-│  ⚠️ Knapp: Einreichen +ø, prüfen             │
-│  [Alle 2025er einreichen]                    │
+│  Einreichen lohnt sich noch nicht           │
+│  ▓▓▓▓▓▓▓▓░░│░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  │
+│  491,02 € gesammelt     lohnt ab 2.960,28 € │
+│  Der Strich markiert den Selbstbehalt.      │
+│─────────────────────────────────────────────│
+│  Rückerstattung jetzt                       │
+│  Stufe 3 von 3, mehr gibt es nicht          │
+│                                 1.494,90 €  │
+│─────────────────────────────────────────────│
+│  Rechenweg                               ⌃  │
+│  Selbstbehalt                     600,00 €  │
+│  Rückerstattung, die du verlierst           │
+│                                 2.360,28 €  │
+│  Einreichen lohnt ab            2.960,28 €  │
+│  Gesammelt 2026                   491,02 €  │
+│  Es fehlen                      2.469,26 €  │
 └─────────────────────────────────────────────┘
 ```
+
+Der Balken endet an der Einreichschwelle `S + NPV(ΔBRE)`, oder bei `R_Y`, wenn mehr gesammelt ist.
+Die Rückerstattung steht nur beim laufenden Jahr. Überschrift und Kurzform für die Familienliste
+übersetzt `lib/utils/year-status.ts` aus dem Selbstbehalt-Radar des Jahres:
+
+| Zustand des Jahres | Überschrift | In der Liste |
+|---|---|---|
+| Selbstbehalt aufgebraucht, Staffel bereits gebrochen | „Einreichen lohnt sich" | „Selbstbehalt aufgebraucht" |
+| `R_Y` über der Schwelle | „Einreichen lohnt sich" | „Einreichen lohnt sich" |
+| eingereicht, Abrechnung fehlt | „Eingereicht, Abrechnung offen" | „Abrechnung offen" |
+| Schwelle 0 (kein Selbstbehalt, keine BRE) | „Einreichen lohnt sich ab der ersten Rechnung" | „lohnt ab der ersten Rechnung" |
+| `R_Y` unter der Schwelle | „Einreichen lohnt sich noch nicht", in einem vergangenen Jahr „Einreichen lohnt sich nicht" | „lohnt ab …" |
 
 **Dasselbe Verdikt auf „Einreichen"** — die Überschrift ist die Antwort, je nach Zustand des
 Selbstbehalt-Radars für das Leistungsjahr der Rechnung:
@@ -717,7 +742,8 @@ holt die versicherten Personen in *einem* Request und gruppiert client-seitig na
 Positionen jeder Rechnung braucht — Günstigerprüfung und `aggregatePriorClaims` —
 nimmt `?include=positions` statt eines `GET /api/invoices/:id` je Zeile. Das Backend
 lädt die Positionen dabei mit einer einzigen `inArray`-Abfrage nach. Die geschachtelte
-Route bleibt für die Detailansicht *eines* Vertrags, wo sie ohnehin ein Request ist.
+Route liefert dasselbe für *einen* Vertrag; das Frontend ruft sie nur zum Anlegen, weil die
+Familie-Seiten ohnehin alle versicherten Personen geladen haben (§5.2).
 Die Anzahl der Anfragen einer Seite hängt damit nicht an der Zahl der Verträge oder
 Rechnungen.
 
@@ -2492,7 +2518,6 @@ interface GCP_Result {
     discountRate: number;
     claimFreeProbability: number;
   };
-  explanation: string;             // deutscher Klartext
 }
 
 // NPV(ΔBRE): Differenz aus Selbstzahl- und Reset-Pfad, p^j-gedämpft, auf asOf abgezinst.
@@ -2604,7 +2629,10 @@ gekennzeichnet.
   werden dort mit der shadcn-svelte-CLI gepflegt; nur das Frontend hält
   zusätzlich eigene unter `#lib/components/ui/`. Braucht ein zweites Paket eine
   davon, wandert der Ordner nach `packages/ui`. Jede App registriert das Paket
-  per `@source` in ihrer `app.css`, sonst sieht Tailwind dessen Klassen nicht.
+  per `@source` in ihrer `app.css`, sonst sieht Tailwind dessen Klassen nicht, und
+  importiert dort `packages/ui/src/variants.css`: Die Komponenten kennzeichnen ihren
+  Zustand mit Varianten wie `data-checked:`, die ohne diese Datei wirkungslos bleiben
+  (ein Schalter hätte dann keine Farbe).
 - **Sprache:** durchgehend `de-DE`; Fachbegriffe bleiben deutsch und werden in
   Kapitel 12 definiert. Die begriffliche Trennung Person / Versicherungsnehmer /
   versicherte Person ist verbindlich für UI-Labels (Kapitel 5.2). Zahlen
@@ -2615,12 +2643,11 @@ gekennzeichnet.
   Autokorrektur, Rechtschreibprüfung und Auto-Großschreibung ab.
 - **Barrierefreiheit:** Zielniveau WCAG 2.1 AA. `axe` läuft im E2E-Test über alle
   Routen und ihre Zustände — leer, befüllt, Formular-Fehlerzustand, offener Dialog
-  bzw. offenes Sheet (`e2e/a11y.spec.ts`) — und schlägt Verstöße fehl; jede
+  (`e2e/a11y.spec.ts`) — und schlägt Verstöße fehl; jede
   Fortschrittsanzeige braucht ein `aria-label`. Weil `axe` nur statisches ARIA
   prüft und kaputte Fokus-Flüsse nicht sieht, steuert derselbe Spec zusätzlich per
   Tastatur: Skip-Link, Focus-Trap/Escape/Fokus-Rückgabe des `alertdialog` und des
-  Dialogs „Wann bezahlt?",
-  Tab-Reihenfolge der Formularfelder und das „Mehr"-Sheet der Bottom-Navigation.
+  Dialogs „Wann bezahlt?" und die Tab-Reihenfolge der Formularfelder.
   Nicht automatisiert prüfbar und darum bewusst offen: Screenreader-Verhalten
   (Ansagereihenfolge, Live-Regionen) braucht einen manuellen NVDA-/VoiceOver-
   Durchgang; die Lade- und Fehlerzustände (`LoadingState`, `ErrorState`) sind
@@ -2643,7 +2670,7 @@ gekennzeichnet.
   ([ADR-0019](./adr/0019-filterzustand-in-der-url.md)). Ausgenommen ist freier
   Suchtext, der auf Gesundheitsdaten schließen lässt; er überlebt per `snapshot`.
 - **Navigation navigiert per Link, nicht per Klick-Handler.** Auch Einträge in
-  Menüs und Sheets sind echte `<a href>` (bei bits-ui über das
+  Menüs sind echte `<a href>` (bei bits-ui über das
   `child`-Snippet) — ein `onclick={() => goto(...)}` kostet Mittelklick,
   „In neuem Tab öffnen", das Kontextmenü und den SvelteKit-Prefetch. Die
   ARIA-Rolle bleibt dabei die des umgebenden Musters (`role="menuitem"` in
@@ -2813,9 +2840,9 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | Begriff | Bedeutung | Verankerung im Modell / Code |
 |---|---|---|
 | **PKV** | Private Krankenversicherung (im Unterschied zur gesetzlichen, GKV) | — |
-| **Person** | natürliche Person: Name, Geburtsdatum. Trägt **keine** versicherungsspezifischen Daten | `persons`, Route `/persons` |
+| **Person** | natürliche Person: Name, Geburtsdatum. Trägt **keine** versicherungsspezifischen Daten | `persons`, Route `/family/persons/[id]` |
 | **Versicherungsnehmer (VN)** | die Person, die den Vertrag hält und die Beiträge zahlt | `contracts.policyholder_id` |
-| **Versicherte Person** | eine Person mit eigener KVNR, eigener BRE und eigenen Tarifbausteinen auf einem Vertrag. Rechnungen und BRE-Perioden hängen hier, **nicht** am Vertrag | `insured_persons`, Route `/insured/[id]` |
+| **Versicherte Person** | eine Person mit eigener KVNR, eigener BRE und eigenen Tarifbausteinen auf einem Vertrag. Rechnungen und BRE-Perioden hängen hier, **nicht** am Vertrag | `insured_persons`, Route `/family/persons/[id]` |
 | **KVNR** | Krankenversichertennummer der versicherten Person | `insured_persons.kvnr` |
 | **Selbstbehalt (SB)** | vertraglich vereinbarter Eigenanteil **pro Kalenderjahr**, bis zu dem der Versicherer nicht leistet; je Tarifbaustein | `tariff_components.self_retention`, Größe `S` in 8.5.2 |
 | **Beitragsrückerstattung (BRE)** | Rückzahlung eines Teils der Jahresbeiträge, wenn im Leistungsjahr keine Erstattung in Anspruch genommen wurde. Meist als Staffel: je länger leistungsfrei, desto mehr Monatsbeiträge | `insured_persons.bre_structure`, `bre_periods`, `utils/bre.ts` |
@@ -2834,9 +2861,9 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **Beihilfe** | Zuschuss des öffentlichen Dienstgebers zu Krankheitskosten; ergänzt einen PKV-Resttarif | `included_benefits`, Issue #36 |
 | **GiroCode** | QR-Code nach EPC069-12, aus dem eine Bank-App eine ausgefüllte Überweisung macht | `utils/giro-code.ts`, Kapitel 5.2 |
 | **Terminüberweisung** | vorgemerkte, noch nicht ausgeführte Zahlung — im Modell `payment = bezahlt` mit `paid_on` in der Zukunft, daher nie überfällig | 6.2, `utils/payment-due.ts` |
-| **Vertrag (Hauptvertrag)** | der Versicherungsschein: Versicherer, Vertragsnummer, Versicherungsnehmer und Laufzeit. Trägt **keine** Tarifdaten — die liegen in den Bausteinen je versicherter Person | `contracts`, Route `/contracts` |
+| **Vertrag (Hauptvertrag)** | der Versicherungsschein: Versicherer, Vertragsnummer, Versicherungsnehmer und Laufzeit. Trägt **keine** Tarifdaten — die liegen in den Bausteinen je versicherter Person | `contracts`, Route `/family/contracts/[id]` |
 | **Vollversicherung / Zusatztarif / Beihilfe** | die drei Vertragstypen: volle Absicherung der Krankheitskosten; Ergänzung einer anderen Absicherung (z. B. Zahn, stationär); Resttarif zum Beihilfe-Zuschuss des öffentlichen Dienstgebers | `contracts.type` |
-| **Tarifbaustein** | ein Teil des Versicherungsschutzes einer versicherten Person mit eigenem Beitrag, Selbstbehalt und eigenen Leistungen, z. B. Kranken-, Zahn- oder Pflegeversicherung; der erste ist der Hauptbaustein | `tariff_components`, `utils/tariff.ts`, Route `/insured/[id]/components/[componentId]` |
+| **Tarifbaustein** | ein Teil des Versicherungsschutzes einer versicherten Person mit eigenem Beitrag, Selbstbehalt und eigenen Leistungen, z. B. Kranken-, Zahn- oder Pflegeversicherung; der erste ist der Hauptbaustein | `tariff_components`, `utils/tariff.ts`, Route `/family/persons/[id]/components/[componentId]` |
 | **Beitragsverlauf** | die Monatsbeiträge eines Tarifbausteins mit ihrem Beginn; jeder gilt bis zum nächsten | `tariff_components.premiums`, `premiumEntryAt`, `brePremiumOfYear` |
 | **Erstattungssatz** | Prozentsatz, zu dem ein Tarifbaustein die Kosten eines Leistungsbereichs ersetzt (z. B. Zahnersatz 60 %, Zahnstaffel auf 80 %) | `included_benefits.benefits[].tiers[].pct`, Kapitel 8.4 |
 | **Rechnungsposition** | eine abgerechnete Zeile der Rechnung: Ziffer, Leistungsdatum, Faktor, Betrag — die kleinste Einheit von Prüfung und Erstattung | `invoice_positions` |
@@ -2854,7 +2881,7 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **`R_Y`** | die maßgebliche Erstattungssumme einer versicherten Person im Leistungsjahr `Y`: `refund_amount` bei erstatteten, sonst `eligible_amount` je Position; `review = neu` zählt nicht | `aggregateByYear`, `/api/stats/positions/:id`, Kapitel 8.5.1 |
 | **Kapitalwert / NPV (ΔBRE)** | der auf heute abgezinste Wert der Beitragsrückerstattungen, die durch eine Erstattung im Jahr `Y` verloren gehen — inklusive des Wiederaufstiegs in der Staffel; Standard-Zinssatz 3 % p. a. | `calculateBRELadderNPV`, `breakdown.lostBREValue_NPV`, Kapitel 8.5.2 |
 | **Einreichen / selbst zahlen** | die beiden Verdikte der Günstigerprüfung für ein Leistungsjahr: einreichen, wenn `max(0, R_Y − S) > NPV(ΔBRE)`, sonst selbst zahlen. „Selbst zahlen" ist im Modell `payment = bezahlt` bei `submission = nicht_eingereicht` | `calculateGCP(...).recommendation` |
-| **Selbstbehalt-Radar** | die Alltags-Ampel je versicherter Person: wie weit `R_Y` vom Selbstbehalt bzw. von der Einreichschwelle `S + NPV` entfernt ist. Ein Indikator, kein zweites Verdikt | `utils/selbstbehalt-radar.ts`, `SelbstbehaltRadar`, „Heute" (`utils/today-tasks.ts`) |
+| **Selbstbehalt-Radar** | die Alltags-Ampel je versicherter Person: wie weit `R_Y` vom Selbstbehalt bzw. von der Einreichschwelle `S + NPV` entfernt ist. Ein Indikator, kein zweites Verdikt | `utils/selbstbehalt-radar.ts`, `SelbstbehaltRadar`, „Heute" (`utils/today-tasks.ts`), Jahreskarte (`utils/year-status.ts`) |
 | **Stichtag** (`asOf`) | das injizierte „Heute" aller Datums- und Fristenrechnungen; ersetzt jedes versteckte `Date.now()` und macht Ergebnisse reproduzierbar | `DateInput asOf`, `toCalendarDate`, Kapitel 8.8 |
 | **Vorleistungen** (`priorClaims`) | die bereits verbrauchten Beträge je Grenzfenster (Leistungsjahr, lebenslang, Staffel ab Versicherungsbeginn) und Leistungsbereich aus den **übrigen** Rechnungen der Person — nötig für rechnungsübergreifende Tarifgrenzen | `aggregatePriorClaims`, `ErstattungInput.priorClaims`, Kapitel 8.4 |
 | **GOÄ-Wächter** | die öffentliche, backendfreie Demo der Rechnungsprüfung auf GitHub Pages — dieselbe Engine ohne Tarife und ohne Speicherung | `apps/goae-waechter`, Kapitel 5.6 |

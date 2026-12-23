@@ -22,7 +22,7 @@ describe('SubmissionVerdict', () => {
           keep: false,
           calculation: { payout: 2290.76, lostRefund: 1923.53, benefit: 367.23 },
         },
-        insuredPerson: { id: 'ip-1' } as InsuredPerson,
+        insuredPerson: { person_id: 'person-1' } as InsuredPerson,
       },
     });
     expect(screen.getByRole('heading', { level: 1, name: 'Einreichen lohnt sich' })).toBeVisible();
@@ -30,7 +30,7 @@ describe('SubmissionVerdict', () => {
     expect(row('Vorteil')).toHaveTextContent(/367,23\s€/);
     expect(screen.getByRole('link', { name: 'Ganzes Jahr ansehen' })).toHaveAttribute(
       'href',
-      '/insured/ip-1',
+      '/family/persons/person-1',
     );
   });
 

@@ -90,43 +90,20 @@ describe('SelbstbehaltRadar — thermometer & markers', () => {
   });
 });
 
-describe('SelbstbehaltRadar — compact variant', () => {
-  it('renders the given label and the status badge', () => {
+describe('SelbstbehaltRadar — heading and link', () => {
+  it('names the person and links to the year', () => {
     render(SelbstbehaltRadar, {
-      props: { radar: radar(), label: 'Max Müller', compact: true },
+      props: { radar: radar(), label: 'Max Müller', href: '/family/persons/abc' },
     });
     expect(screen.getByText('Max Müller')).toBeInTheDocument();
-    expect(screen.getByText('Unter Selbstbehalt')).toBeInTheDocument();
-    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ganzes Jahr ansehen' })).toHaveAttribute(
+      'href',
+      '/family/persons/abc',
+    );
   });
 
-  it('becomes a link when href is provided', () => {
-    render(SelbstbehaltRadar, {
-      props: { radar: radar(), compact: true, href: '/insured/abc' },
-    });
-    expect(screen.getByRole('link')).toHaveAttribute('href', '/insured/abc');
-  });
-
-  it('falls back to a default label when none is given', () => {
-    render(SelbstbehaltRadar, { props: { radar: radar({ year: 2024 }), compact: true } });
-    expect(screen.getByText('Selbstbehalt 2024')).toBeInTheDocument();
-  });
-
-  it('shows a micro-legend explaining the markers', () => {
-    render(SelbstbehaltRadar, {
-      props: { radar: radar({ selbstbehalt: 500, gcpThreshold: 1250 }), compact: true },
-    });
-    expect(screen.getByText(/Selbstbehalt 500,00/)).toBeInTheDocument();
-    expect(screen.getByText(/Einreichen ab 1\.250,00/)).toBeInTheDocument();
-  });
-
-  it('omits the threshold legend line when there is no separate threshold marker', () => {
-    render(SelbstbehaltRadar, {
-      props: {
-        radar: radar({ selbstbehalt: 500, gcpThreshold: 500, npvThreshold: 0 }),
-        compact: true,
-      },
-    });
-    expect(screen.queryByText(/Einreichen ab/)).not.toBeInTheDocument();
+  it('has no link without a target', () => {
+    render(SelbstbehaltRadar, { props: { radar: radar() } });
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 });

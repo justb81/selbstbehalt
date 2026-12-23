@@ -55,7 +55,6 @@
 
 import {
   componentFor,
-  formatEur,
   getCurrentStreakYears,
   leistungsjahrOf,
   projectedBREForStreak,
@@ -274,8 +273,6 @@ export interface GCP_Result {
     /** Claim-free probability p stored for j≥1 terms (issue #141). */
     claimFreeProbability: number;
   };
-  /** German plain-text rationale for the recommendation. */
-  explanation: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -307,67 +304,6 @@ function monthsToPayout(year: number, j: number, payoutMonth: number, asOf: Date
   const months =
     (payoutYear - asOfDate.getFullYear()) * 12 + (payoutMonth - 1 - asOfDate.getMonth());
   return Math.max(0, months);
-}
-
-function buildExplanation(
-  recommendation: GCP_Result['recommendation'],
-  netBenefit: number,
-  breakdown: GCP_Result['breakdown'],
-): string {
-  const { year, relevantAmount, selbstbehalt, refundAfterDeductible, alreadyBroken } = breakdown;
-
-  // 1. Streak already broken: recognised amounts already exceed the deductible.
-  if (alreadyBroken) {
-    return (
-      `Für Leistungsjahr ${year} sind bereits ${formatEur(breakdown.alreadyReimbursed)} ` +
-      `anerkannt und der Selbstbehalt ist überschritten — die BRE-Staffel für ${year} ist ` +
-      `damit bereits gebrochen. ` +
-      `Weitere Rechnungen dieses Jahres kosten keine zusätzliche BRE; Einreichen empfohlen.`
-    );
-  }
-
-  // 2. Under the deductible: submitting neither triggers a payout nor breaks the
-  //    streak, so no BRE is at stake. The decision only matters once the year's
-  //    reimbursable sum exceeds the Selbstbehalt.
-  if (refundAfterDeductible === 0) {
-    return (
-      `Die erstattungsfähige Jahressumme für ${year} (${formatEur(relevantAmount)}) liegt noch ` +
-      `unter dem Selbstbehalt (${formatEur(selbstbehalt)}). Einreichen bricht die BRE-Staffel ` +
-      `nicht und bringt keine Erstattung — die Entscheidung wird erst relevant, sobald die ` +
-      `Jahressumme den Selbstbehalt übersteigt.`
-    );
-  }
-
-  // 3. Over the deductible: a genuine trade-off between the net refund and the
-  //    BRE that submitting would forfeit.
-  const refund = formatEur(refundAfterDeductible);
-  const advantage = formatEur(Math.abs(netBenefit));
-  const cost = formatEur(breakdown.lostBREValue_NPV);
-  const recoveryTerms = breakdown.ladderTerms.filter((t) => t.j > 0);
-  const recoveryHint =
-    recoveryTerms.length > 0
-      ? ` inkl. Wiederaufstieg über ${recoveryTerms.length} Jahr${recoveryTerms.length === 1 ? '' : 'e'}`
-      : '';
-
-  if (netBenefit === 0) {
-    return (
-      `Beide Optionen sind für Leistungsjahr ${year} mit ${refund} Nettoerstattung ` +
-      `gegenüber ${cost} entgehendem BRE-Vorteil${recoveryHint} etwa gleichwertig. Im Zweifel selbst ` +
-      `zahlen, um die BRE-Staffel zu erhalten.`
-    );
-  }
-  if (recommendation === 'einreichen') {
-    return (
-      `Einreichen lohnt sich für Leistungsjahr ${year}: Die Jahressumme übersteigt den ` +
-      `Selbstbehalt, die Nettoerstattung von ${refund} übersteigt den entgehenden ` +
-      `BRE-Vorteil${recoveryHint} (${cost}) um ${advantage}.`
-    );
-  }
-  return (
-    `Selbst zahlen lohnt sich für Leistungsjahr ${year}: Die Jahressumme übersteigt zwar den ` +
-    `Selbstbehalt, doch der entgehende BRE-Vorteil${recoveryHint} (${cost}) übersteigt die ` +
-    `Nettoerstattung von ${refund} um ${advantage} — selbst zahlen erhält die Staffel.`
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -538,24 +474,21 @@ export function calculateGCP(input: GCP_YearInput): GCP_Result {
   // Tie (netBenefit === 0) goes to self-pay: preserve the streak when in doubt.
   const recommendation = netBenefitOfSubmitting > 0 ? 'einreichen' : 'selbst_zahlen';
 
-  const breakdown: GCP_Result['breakdown'] = {
-    year,
-    relevantAmount: settled.relevantAmount,
-    selbstbehalt: settled.selbstbehalt,
-    refundAfterDeductible,
-    currentStreakYears,
-    alreadyReimbursed: settled.alreadyReimbursed,
-    alreadyBroken,
-    lostBREValue_NPV,
-    ladderTerms,
-    discountRate,
-    claimFreeProbability,
-  };
-
   return {
     recommendation,
     netBenefitOfSubmitting,
-    breakdown,
-    explanation: buildExplanation(recommendation, netBenefitOfSubmitting, breakdown),
+    breakdown: {
+      year,
+      relevantAmount: settled.relevantAmount,
+      selbstbehalt: settled.selbstbehalt,
+      refundAfterDeductible,
+      currentStreakYears,
+      alreadyReimbursed: settled.alreadyReimbursed,
+      alreadyBroken,
+      lostBREValue_NPV,
+      ladderTerms,
+      discountRate,
+      claimFreeProbability,
+    },
   };
 }

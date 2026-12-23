@@ -61,9 +61,9 @@ screenshot, model, or asset is loaded from a third party at runtime (see
 | -------------------------------------- | ---------------------------------------------- |
 | ![Heute](assets/screenshots/today.png) | ![Rechnungen](assets/screenshots/invoices.png) |
 
-| Günstigerprüfung (per-invoice verdict)                         | Verträge (contracts)                          |
-| -------------------------------------------------------------- | --------------------------------------------- |
-| ![Günstigerprüfung](assets/screenshots/guenstigerpruefung.png) | ![Verträge](assets/screenshots/contracts.png) |
+| Familie (who is insured and at what cost) | One person (does submitting pay off this year?) |
+| ----------------------------------------- | ----------------------------------------------- |
+| ![Familie](assets/screenshots/family.png) | ![Person](assets/screenshots/person.png)        |
 
 ## Design principles
 

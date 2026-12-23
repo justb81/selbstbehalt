@@ -85,7 +85,7 @@ export interface SBRadar {
   alreadyBroken: boolean;
   /**
    * The full engine verdict for the year (for linking / detail), or `null` when no
-   * BRE ladder is configured — mirroring the `/insured/[id]` handling.
+   * BRE ladder is configured.
    */
   gcp: GCP_Result | null;
 }
@@ -119,7 +119,7 @@ export function computeSelbstbehaltRadar(input: SBRadarInput): SBRadar {
   const { selbstbehalt, refundAfterDeductible, breaksStreak, alreadyBroken } = settled;
   const R_Y = settled.relevantAmount;
 
-  // Full verdict via the shared engine (null when no ladder — same as /insured/[id]).
+  // Full verdict via the shared engine, null without a ladder.
   const gcp = breStructure ? calculateGCP({ year, components, breStructure, ...forecast }) : null;
 
   // Potential NPV(ΔBRE) for the threshold marker — full, even below S. Zero when the

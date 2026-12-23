@@ -1,10 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  Edit dialog for a `contracts` row (§5.5). Extracted from
-  `routes/contracts/[id]/+page.svelte` (issue #465), where it used to be a
-  hand-built `fixed inset-0` overlay without `role`, `aria-modal`, focus trap,
-  Escape handling or scroll lock — all of which the shadcn `Dialog` brings.
+  Edit dialog for a `contracts` row (§5.5).
 
   Mounted only while editing, so the fields initialise from `contract` at
   construction; closing (Escape, the ✕ or "Abbrechen") flips the bound `open`.

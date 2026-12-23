@@ -15,11 +15,15 @@ import {
   insured,
   mockBackend,
   NOW,
+  PERSON,
+  PERSON_ID,
   PHONE,
 } from './fixtures';
 
+const LENA_ID = '40000000-0000-4000-8000-000000000004';
 const LENA = insured({
   id: '40000000-0000-4000-8000-000000000001',
+  person_id: LENA_ID,
   person_name: 'Lena Mustermann',
   components: [
     component({
@@ -35,7 +39,11 @@ const LENA = insured({
 async function setup(page: Page, path: string, answer: (body: never) => object = () => ({})) {
   // The mock serves this very list, so an answer may change it.
   const household = [structuredClone(INSURED), structuredClone(LENA)];
-  await mockBackend(page, { populated: true, insured: household });
+  await mockBackend(page, {
+    populated: true,
+    persons: [PERSON, { ...PERSON, id: LENA_ID, name: LENA.person_name }],
+    insured: household,
+  });
   const writes: { method: string; body: unknown }[] = [];
   await page.route(`**/api/${path}`, async (route) => {
     const method = route.request().method();
@@ -48,19 +56,20 @@ async function setup(page: Page, path: string, answer: (body: never) => object =
   return { household, writes };
 }
 
-const components = (page: Page) => page.getByRole('region', { name: 'Bausteine' });
+/** What insures a person with this contract. */
+const components = (page: Page) => page.getByRole('region', { name: CONTRACT.insurer_name });
 
 test.use(PHONE);
 test.beforeEach(({ page }) => page.clock.setFixedTime(new Date(2026, 10, 20)));
 
 test('stands on the page of the person and says what is missing', async ({ page }) => {
   await setup(page, 'none');
-  await page.goto(`/insured/${INSURED_ID}`);
-  await expect(components(page).getByRole('link')).toHaveText([
+  await page.goto(`/family/persons/${PERSON_ID}`);
+  await expect(components(page).getByRole('list').getByRole('link')).toHaveText([
     /Krankenversicherung\s+PrivatComfort · Selbstbehalt 500,00\s€\s+Leistungen fehlen noch\s+450,00\s€/,
     /Pflegeversicherung\s+58,90\s€/,
   ]);
-  await expect(page.getByText(/508,90\s€ \/ Monat/)).toBeVisible();
+  await expect(page.getByText(/^508,90\s€ im Monat/)).toBeVisible();
 
   await components(page)
     .getByRole('link', { name: /^Kranken/ })
@@ -81,7 +90,7 @@ test('adds a component and leads to its benefits', async ({ page }) => {
     household[0]!.components.push(added);
     return added;
   });
-  await page.goto(`/insured/${INSURED_ID}`);
+  await page.goto(`/family/persons/${PERSON_ID}`);
   await page.getByRole('button', { name: '+ Baustein' }).click();
   const dialog = page.getByRole('dialog', { name: 'Baustein hinzufügen' });
 
@@ -192,7 +201,7 @@ test('deletes a component and returns to the person', async ({ page }) => {
   expect(writes.map(({ method }) => method)).toEqual(['DELETE']);
 
   // The only one of a person has to stay.
-  await page.goto(`/insured/${LENA.id}/components/${LENA.components[0]!.id}`);
+  await page.goto(`/family/persons/${LENA_ID}/components/${LENA.components[0]!.id}`);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Krankenversicherung');
   await expect(page.getByRole('button', { name: 'Baustein löschen' })).toBeHidden();
 });
@@ -221,8 +230,8 @@ test('saves the benefits of one component', async ({ page }) => {
 
 test('enters the new premiums of a contract in one go', async ({ page }) => {
   const { household, writes } = await setup(page, 'contracts/*/premiums', () => household);
-  await page.goto(`/contracts/${CONTRACT_ID}`);
-  await page.getByRole('link', { name: 'Neue Beiträge' }).click();
+  await page.goto(`/family/contracts/${CONTRACT_ID}`);
+  await page.getByRole('link', { name: 'Neue Beiträge eintragen' }).click();
   await expect(page.getByLabel('Gültig ab')).toHaveValue('2027-01-01');
   const total = page.getByRole('paragraph').filter({ hasText: 'Im Monat' });
   await expect(total).toHaveText(/^Im Monat\s+677,40\s€$/);
@@ -239,7 +248,7 @@ test('enters the new premiums of a contract in one go', async ({ page }) => {
   await page.getByRole('button', { name: 'Speichern' }).click();
 
   // The care insurance costs what it did, so nothing is written for it.
-  await expect(page).toHaveURL(new RegExp(`/contracts/${CONTRACT_ID}$`));
+  await expect(page).toHaveURL(new RegExp(`/family/contracts/${CONTRACT_ID}$`));
   expect(writes).toEqual([
     {
       method: 'PUT',

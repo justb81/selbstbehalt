@@ -19,7 +19,9 @@ import { cn } from '@selbstbehalt/ui/utils';
 ```
 
 Tailwind has to see the package's classes: every consuming app lists
-`@source '../../../packages/ui/src';` in its `app.css`.
+`@source '../../../packages/ui/src';` in its `app.css`. It also imports
+`packages/ui/src/variants.css`, which defines the state variants the components are
+written with (`data-open:`, `data-closed:`, `data-checked:`, `data-unchecked:`).
 
 Components only _one_ app uses stay in that app's own `src/lib/components/ui/`
 (today: `apps/frontend`). Move a folder here the moment a second package needs it.

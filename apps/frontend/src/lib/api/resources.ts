@@ -97,8 +97,6 @@ export function createResources(request: ApiRequester) {
     /** Every versicherte Person across all contracts in one request (#463). */
     listAll: (filters?: { contract_id?: string }) =>
       request('/api/insured', { query: filters, schema: insuredPersonListSchema }),
-    list: (contractId: string) =>
-      request(`/api/contracts/${id(contractId)}/insured`, { schema: insuredPersonListSchema }),
     create: (contractId: string, data: InsuredPersonCreateBody) =>
       request(`/api/contracts/${id(contractId)}/insured`, {
         method: 'POST',

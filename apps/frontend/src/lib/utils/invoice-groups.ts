@@ -220,6 +220,15 @@ export interface ListPerson {
 
 const isUnique = <T>(value: T, index: number, all: T[]) => all.indexOf(value) === index;
 
+/** The first names where they tell everyone apart, else the full names, in the given order. */
+export function shortNames(names: readonly string[]): string[] {
+  const firstNames = names.map((name) => name.split(/\s+/)[0] ?? name);
+  // „Muster, Anna" puts the family name first, which would tell nobody apart.
+  return firstNames.every(isUnique) && firstNames.every((name) => !name.endsWith(','))
+    ? firstNames
+    : [...names];
+}
+
 /**
  * Everyone who is insured somewhere, by name — also those without an invoice yet. Someone
  * insured on two contracts is one person here.
@@ -228,12 +237,7 @@ export function listPersons(insuredPersons: readonly InsuredPerson[]): ListPerso
   const names = new Map(insuredPersons.map((ip) => [ip.person_id, insuredPersonLabel(ip)]));
   const persons = [...names].sort(([, a], [, b]) => a.localeCompare(b, 'de'));
 
-  const firstNames = persons.map(([, name]) => name.split(/\s+/)[0] ?? name);
-  // „Muster, Anna" puts the family name first, which would tell nobody apart.
-  const short =
-    firstNames.every(isUnique) && firstNames.every((name) => !name.endsWith(','))
-      ? firstNames
-      : persons.map(([, name]) => name);
+  const short = shortNames(persons.map(([, name]) => name));
   const letters = short.map((name) => name.slice(0, 1).toLocaleUpperCase('de'));
 
   return persons.map(([id, name], i) => ({

@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   status: 404,
   error: { message: 'Nicht gefunden' } as { message: string } | null,
   params: { id: 'c-1' } as Record<string, string>,
+  routeId: '/',
 }));
 vi.mock('$app/state', () => ({
   page: {
@@ -29,35 +30,31 @@ vi.mock('$app/state', () => ({
     get params() {
       return state.params;
     },
+    get route() {
+      return { id: state.routeId };
+    },
   },
 }));
 
 import Today from './+page.svelte';
 import ErrorPage from './+error.svelte';
 import Layout from './+layout.svelte';
-import ContractDetail from './contracts/[id]/+page.svelte';
-import NewContract from './contracts/new/+page.svelte';
-import Contracts from './contracts/+page.svelte';
+import FamilyBrowser from './family/+layout.svelte';
+import NewContract from './family/contracts/new/+page@.svelte';
 import RefundInvoice from './invoices/[id]/refund/+page@.svelte';
 import SubmitInvoice from './invoices/[id]/submit/+page@.svelte';
 import NewInvoice from './invoices/new/+page@.svelte';
 import InvoiceBrowser from './invoices/+layout.svelte';
 import InvoiceDetail from './invoices/[id]/+page.svelte';
-import PersonDetail from './persons/[id]/+page.svelte';
-import NewPerson from './persons/new/+page.svelte';
-import Persons from './persons/+page.svelte';
+import NewPerson from './family/persons/new/+page@.svelte';
 import Settings from './settings/+page.svelte';
 import Stats from './stats/+page.svelte';
 
 const pages: Array<{ name: string; Component: Component<Record<string, never>>; heading: string }> =
   [
     { name: 'Heute', Component: Today, heading: 'Heute zu tun' },
-    { name: 'Personen', Component: Persons, heading: 'Personen' },
     { name: 'Neue Person', Component: NewPerson, heading: 'Neue Person' },
-    { name: 'Personendetail', Component: PersonDetail, heading: 'Personendetail' },
-    { name: 'Verträge', Component: Contracts, heading: 'Verträge' },
     { name: 'Neuer Vertrag', Component: NewContract, heading: 'Neuer Vertrag' },
-    { name: 'Vertragsdetail', Component: ContractDetail, heading: 'Vertragsdetail' },
     { name: 'Rechnung erfassen', Component: NewInvoice, heading: 'Rechnung erfassen' },
     { name: 'Rechnung', Component: InvoiceDetail, heading: 'Rechnung' },
     { name: 'Einreichen', Component: SubmitInvoice, heading: 'Einreichen' },
@@ -92,6 +89,35 @@ describe('invoice layout', () => {
   });
 });
 
+describe('family layout', () => {
+  const children = createRawSnippet(() => ({ render: () => `<i></i>` }));
+  const heading = () => screen.getByRole('heading', { level: 1 });
+
+  it('is the list on its own', () => {
+    state.params = {};
+    state.routeId = '/family';
+    render(FamilyBrowser, { props: { children } });
+    expect(heading()).toHaveTextContent('Familie');
+  });
+
+  it.each([
+    ['/family/persons/[id]', 'Person'],
+    ['/family/contracts/[id]', 'Vertrag'],
+  ])('is a column beside an opened %s, which has the page heading', (routeId, name) => {
+    state.params = { id: 'c-1' };
+    state.routeId = routeId;
+    render(FamilyBrowser, { props: { children } });
+    expect(heading()).toHaveTextContent(name);
+    expect(screen.getByRole('region', { name: 'Familie' })).toHaveClass('hidden', 'lg:block');
+  });
+
+  it('leaves the page to a form', () => {
+    state.routeId = '/family/contracts/[id]/premiums';
+    render(FamilyBrowser, { props: { children } });
+    expect(screen.queryByRole('region', { name: 'Familie' })).not.toBeInTheDocument();
+  });
+});
+
 describe('root layout', () => {
   it('wraps page content in the app shell', () => {
     const children = createRawSnippet(() => ({ render: () => `<p>Seiteninhalt</p>` }));
@@ -123,7 +149,7 @@ describe('error page', () => {
 // kein rohes <select>/<textarea>/<input type="checkbox"> und kein handgebautes
 // Modal mehr. Switch/Checkbox von bits-ui tragen die passende ARIA-Rolle.
 describe('form primitives (issue #462)', () => {
-  it('renders contracts/new without native select/textarea', () => {
+  it('renders the new contract without native select/textarea', () => {
     const { container } = render(NewContract);
     expect(container.querySelector('select')).toBeNull();
     expect(container.querySelector('input[type="checkbox"]')).toBeNull();

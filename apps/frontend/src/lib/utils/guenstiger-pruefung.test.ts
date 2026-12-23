@@ -305,7 +305,6 @@ describe('calculateGCP — below Selbstbehalt', () => {
     expect(result.breakdown.lostBREValue_NPV).toBe(0);
     expect(result.breakdown.ladderTerms).toHaveLength(0);
     expect(result.netBenefitOfSubmitting).toBe(0);
-    expect(result.explanation).toContain('unter dem Selbstbehalt');
   });
 });
 
@@ -446,8 +445,6 @@ describe('calculateGCP — streak breaks only above the Selbstbehalt', () => {
     );
     expect(result.breakdown.alreadyBroken).toBe(false);
     expect(result.breakdown.lostBREValue_NPV).toBe(0);
-    expect(result.explanation).not.toContain('gebrochen');
-    expect(result.explanation).toContain('unter dem Selbstbehalt');
   });
 
   it('realised refunds that EXCEED the deductible break the streak', () => {
@@ -484,14 +481,6 @@ describe('calculateGCP — alreadyBroken special case', () => {
     );
     expect(result.recommendation).toBe('einreichen');
   });
-
-  it('explanation states the streak is already broken', () => {
-    const result = calculateGCP(
-      input({ alreadyReimbursed: 600, erstattungsBetrag: 800, selbstbehalt: 500 }),
-    );
-    expect(result.explanation).toContain('bereits');
-    expect(result.explanation).toContain('Einreichen empfohlen');
-  });
 });
 
 describe('calculateGCP — recommendation thresholds', () => {
@@ -514,7 +503,6 @@ describe('calculateGCP — recommendation thresholds', () => {
     );
     expect(result.netBenefitOfSubmitting).toBe(0);
     expect(result.recommendation).toBe('selbst_zahlen');
-    expect(result.explanation).toContain('gleichwertig');
   });
 
   it('tips to einreichen one cent above the tie', () => {
@@ -599,26 +587,6 @@ describe('calculateGCP — breakdown fields', () => {
   it('reports injected claimFreeProbability (stored for issue #141)', () => {
     const result = calculateGCP(input({ claimFreeProbability: 0.5 }));
     expect(result.breakdown.claimFreeProbability).toBe(0.5);
-  });
-});
-
-describe('calculateGCP — explanation contains year', () => {
-  it('einreichen explanation references the service year', () => {
-    const result = calculateGCP(
-      input({ year: 2023, erstattungsBetrag: 2000, selbstbehalt: 0, monthlyPremium: 10 }),
-    );
-    expect(result.recommendation).toBe('einreichen');
-    expect(result.explanation).toContain('2023');
-    expect(result.explanation).toContain('Einreichen lohnt sich');
-  });
-
-  it('selbst_zahlen explanation references the service year (over threshold)', () => {
-    // erstattungsBetrag 50 > S 0 → crosses the deductible, but the BRE at stake
-    // outweighs the tiny net refund → self-pay.
-    const result = calculateGCP(input({ year: 2025, erstattungsBetrag: 50, selbstbehalt: 0 }));
-    expect(result.recommendation).toBe('selbst_zahlen');
-    expect(result.explanation).toContain('2025');
-    expect(result.explanation).toContain('Selbst zahlen lohnt sich');
   });
 });
 

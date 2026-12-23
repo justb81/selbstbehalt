@@ -11,25 +11,18 @@ vi.mock('$app/state', () => ({
     },
   },
 }));
-let afterNavigateCallback: (() => void) | undefined;
-vi.mock('$app/navigation', () => ({
-  afterNavigate: vi.fn((cb: () => void) => {
-    afterNavigateCallback = cb;
-  }),
-  goto: vi.fn(),
-}));
 
 import BottomNav from './BottomNav.svelte';
 
 describe('BottomNav', () => {
-  it('renders primary tab links and the scan FAB', () => {
+  it('renders the sections and the scan FAB', () => {
     nav.pathname = '/';
     render(BottomNav);
     expect(screen.getByRole('link', { name: 'Heute' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Rechnungen' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Auswertung' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Rechnung erfassen/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Mehr/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Familie' })).toBeInTheDocument();
   });
 
   it('marks the home tab active only on the root path', () => {
@@ -37,13 +30,6 @@ describe('BottomNav', () => {
     render(BottomNav);
     expect(screen.getByRole('link', { name: 'Heute' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Rechnungen' })).not.toHaveAttribute('aria-current');
-  });
-
-  it('closes the sheet when afterNavigate fires', () => {
-    nav.pathname = '/';
-    render(BottomNav);
-    expect(afterNavigateCallback).toBeDefined();
-    expect(() => afterNavigateCallback?.()).not.toThrow();
   });
 
   it('marks Rechnungen active for invoice sub-routes', () => {

@@ -141,7 +141,7 @@ describe('InvoiceDetail — head', () => {
     expect(screen.getByText(/Nr\. R-2026-042/)).toBeVisible();
     expect(screen.getByRole('link', { name: 'Emma Berger' })).toHaveAttribute(
       'href',
-      '/insured/ip-1',
+      `/family/persons/${PERSON.person_id}`,
     );
     expect(screen.getByText('Kontrolle in vier Wochen')).toBeVisible();
   });

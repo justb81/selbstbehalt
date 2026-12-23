@@ -15,10 +15,11 @@ import {
   CONTRACT_ID,
   HEALTH_COMPONENT,
   INSURED,
+  PERSON,
+  PERSON_ID,
   INVOICE_ID,
   invoiceItem,
   mockBackend,
-  openInsuredForm,
   PROVIDER,
   PROVIDER_ID,
 } from './fixtures';
@@ -180,32 +181,27 @@ for (const viewport of VIEWPORTS) {
 
     // The repeaters are real tables (issue #465), so a narrow viewport scrolls them inside
     // their own container instead of dragging the whole page sideways.
-    test('the repeaters of the forms scroll in their own container', async ({ page }) => {
-      const expectOwnContainers = async (count: number) => {
-        await expectNoHorizontalOverflow(page);
-        const containers = page.locator('[data-slot="table-container"]');
-        await expect(containers).toHaveCount(count);
-        for (const container of await containers.all()) {
-          await expect(container).toHaveCSS('overflow-x', 'auto');
-        }
-      };
+    test('the repeaters of the benefits scroll in their own container', async ({ page }) => {
       await mockBackend(page, { populated: true });
-      await page.goto(`/contracts/${CONTRACT_ID}`);
-      await openInsuredForm(page);
-      await expectOwnContainers(1);
-
       await page.goto(`${COMPONENT_PATH}/benefits`);
       await addFullBenefitArea(page);
-      await expectOwnContainers(3);
+      await expectNoHorizontalOverflow(page);
+      const containers = page.locator('[data-slot="table-container"]');
+      await expect(containers).toHaveCount(3);
+      for (const container of await containers.all()) {
+        await expect(container).toHaveCSS('overflow-x', 'auto');
+      }
     });
 
-    test('tariff components and new premiums fit the screen', async ({ page }) => {
+    test('the pages of the family fit the screen', async ({ page }) => {
+      const name = 'Maximiliane-Alexandra Mustermann-Beispielhausen';
       await mockBackend(page, {
         populated: true,
+        persons: [{ ...PERSON, name }],
         insured: [
           {
             ...INSURED,
-            person_name: 'Maximiliane-Alexandra Mustermann-Beispielhausen',
+            person_name: name,
             components: [
               { ...HEALTH_COMPONENT, tariff_name: 'GesundheitskomfortPlusErgänzungstarif600' },
               CARE_COMPONENT,
@@ -214,9 +210,12 @@ for (const viewport of VIEWPORTS) {
         ],
       });
       for (const [path, ready] of [
-        [`/insured/${INSURED.id}`, 'Bausteine'],
+        ['/family', 'Familie'],
+        [`/family/persons/${PERSON_ID}`, name],
+        [`/family/persons/${PERSON_ID}/bre/${INSURED.id}`, 'Rückerstattung'],
         [COMPONENT_PATH, 'Beitrag im Monat'],
-        [`/contracts/${CONTRACT_ID}/premiums`, 'Neue Beiträge'],
+        [`/family/contracts/${CONTRACT_ID}`, 'Versichert'],
+        [`/family/contracts/${CONTRACT_ID}/premiums`, 'Neue Beiträge'],
       ] as const) {
         await page.goto(path);
         await expect(page.getByRole('heading', { name: ready })).toBeVisible();
@@ -224,17 +223,9 @@ for (const viewport of VIEWPORTS) {
       }
     });
 
-    test('bottom nav "Mehr" sheet reaches all overflow items without horizontal scroll', async ({
-      page,
-    }) => {
+    test('the header leads to the settings', async ({ page }) => {
       await mockBackend(page, { populated: true });
-      await page.goto('/insured');
-      await expectNoHorizontalOverflow(page);
-
-      await page.getByRole('button', { name: 'Mehr' }).click();
-      await expect(page.getByRole('link', { name: 'Einstellungen' })).toBeVisible();
-      await expectNoHorizontalOverflow(page);
-
+      await page.goto('/family');
       await page.getByRole('link', { name: 'Einstellungen' }).click();
       await expect(page).toHaveURL(/\/settings$/);
       await expectNoHorizontalOverflow(page);

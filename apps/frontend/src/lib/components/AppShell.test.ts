@@ -28,4 +28,12 @@ describe('AppShell', () => {
     expect(screen.getByRole('navigation', { name: 'Hauptnavigation' })).toBeInTheDocument();
     expect(screen.getByText('Seiteninhalt')).toBeInTheDocument();
   });
+
+  it('leads to the settings from the header', () => {
+    render(AppShell, { props: { children } });
+    expect(screen.getByRole('link', { name: 'Einstellungen' })).toHaveAttribute(
+      'href',
+      '/settings',
+    );
+  });
 });

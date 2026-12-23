@@ -41,23 +41,21 @@ test('Rechnungsliste: Listen- und Detail-Shape derselben Rechnung', async ({ pag
 test('Versicherte Person: Roll-up je Leistungsjahr über zwei Jahre', async ({ page, seed }) => {
   const { insured, invoice, selfPaidAmount } = await scenarios.staffel_zwei_leistungsjahre(seed);
 
-  await page.goto(`/insured/${insured.id}`);
+  await page.goto(`/family/persons/${insured.person_id}`);
   // The heading names the person; her tariff sits in the row of its Baustein (#358, #363).
   await expect(page.getByRole('heading', { level: 1, name: 'Miriam Kraus' })).toBeVisible();
   await expect(page.getByText(/^\s*ZahnStaffel · Selbstbehalt 400,00/)).toBeVisible();
 
-  // The invoice's positions fall into two Leistungsjahre, so the Günstigerprüfung
-  // is shown per year — driven by `treatment_date`, not by `invoice_date`.
-  await expect(
-    page.getByRole('heading', { name: 'Günstigerprüfung je Leistungsjahr' }),
-  ).toBeVisible();
-  await expect(page.getByRole('heading', { level: 3, name: String(CURRENT_YEAR) })).toBeVisible();
-  await expect(
-    page.getByRole('heading', { level: 3, name: String(CURRENT_YEAR - 1) }),
-  ).toBeVisible();
-
   // Realised reimbursements for the current year exceed the Selbstbehalt.
-  await expect(page.getByText('Staffel gerissen', { exact: true })).toBeVisible();
+  const year = page.getByRole('region', { name: /Jahr/ });
+  await expect(year.getByText('Selbstbehalt aufgebraucht')).toBeVisible();
+
+  // The invoice's positions fall into two Leistungsjahre, so the year before has a verdict
+  // of its own — driven by `treatment_date`, not by `invoice_date`.
+  await year.getByRole('combobox', { name: 'Jahr' }).click();
+  await page.getByRole('option', { name: String(CURRENT_YEAR - 1) }).click();
+  await expect(page.getByRole('heading', { name: `Jahr ${CURRENT_YEAR - 1}` })).toBeVisible();
+  await expect(year.getByText('Selbstbehalt aufgebraucht')).toBeHidden();
 
   // The server derives self_paid_amount from the payout after the Selbstbehalt.
   expect((await seed.getInvoice(invoice.id)).self_paid_amount).toBeCloseTo(selfPaidAmount, 2);
@@ -85,13 +83,15 @@ test('Auswertung: Jahreskennzahlen kommen aus /api/stats/year', async ({ page, s
 test('Stammdaten: Personen und Verträge kommen aus der echten API', async ({ page, seed }) => {
   const { persons, contracts } = await scenarios.familie_zwei_vertraege(seed);
 
-  await page.goto('/persons');
-  await expect(page.getByText(persons.erika.name)).toBeVisible();
-  await expect(page.getByText(persons.jonas.name)).toBeVisible();
-
-  await page.goto('/contracts');
-  await expect(page.getByText(contracts.familienvertrag.insurer_name)).toBeVisible();
-  await expect(page.getByText(contracts.partnervertrag.insurer_name)).toBeVisible();
+  await page.goto('/family');
+  for (const { name } of Object.values(persons)) {
+    await expect(
+      page.getByRole('link', { name: new RegExp(`^${name.split(' ')[0]}`) }),
+    ).toBeVisible();
+  }
+  for (const { insurer_name } of Object.values(contracts)) {
+    await expect(page.getByRole('link', { name: new RegExp(`^${insurer_name}`) })).toBeVisible();
+  }
 });
 
 test('Fehlerpfad: ein echtes 404 des Servers landet im Fehlerzustand', async ({ page }) => {

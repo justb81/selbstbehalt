@@ -1,0 +1,12 @@
+/* SPDX-FileCopyrightText: 2026 Bastian Rang and contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/*
+ * The state variants the shadcn-svelte components are written with. bits-ui marks the
+ * state as `data-state="checked"`, while Tailwind's own `data-checked:` looks for an
+ * attribute called `data-checked`: without these a switch has no colour at all.
+ */
+@custom-variant data-open (&[data-state='open']);
+@custom-variant data-closed (&[data-state='closed']);
+@custom-variant data-checked (&[data-state='checked']);
+@custom-variant data-unchecked (&[data-state='unchecked']);
