@@ -1,11 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
+import type { TariffComponentCreate } from '@selbstbehalt/shared';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApiClient, type ApiRequester } from './client';
 import { createResources } from './resources';
 
 const UUID = '3f9a8c2e-1d4b-4c6a-9e2f-7b1c0d5e6a7f';
+const NEW_COMPONENT: TariffComponentCreate = {
+  kind: 'kranken',
+  premiums: [{ valid_from: '2026-01-01', monthly_premium: 450 }],
+};
 
 /** A requester stub that records calls and returns a canned value. */
 function stubRequester() {
@@ -81,6 +86,26 @@ describe('createResources', () => {
     ]);
   });
 
+  it('maps the tariff components and the premiums of a contract to their endpoints', async () => {
+    const { request, calls } = stubRequester();
+    const { contracts, tariffComponents } = createResources(request);
+
+    await tariffComponents.create(UUID, NEW_COMPONENT);
+    await tariffComponents.update(UUID, { self_retention: 600 });
+    await tariffComponents.remove(UUID);
+    await contracts.setPremiums(UUID, {
+      valid_from: '2027-01-01',
+      premiums: [{ component_id: UUID, monthly_premium: 538.2 }],
+    });
+
+    expect(calls.map(({ path, opts }) => [opts.method, path])).toEqual([
+      ['POST', `/api/insured/${UUID}/components`],
+      ['PUT', `/api/tariff-components/${UUID}`],
+      ['DELETE', `/api/tariff-components/${UUID}`],
+      ['PUT', `/api/contracts/${UUID}/premiums`],
+    ]);
+  });
+
   it('maps invoice methods including submit and refund', async () => {
     const { request, calls } = stubRequester();
     const { invoices } = createResources(request);
@@ -123,23 +148,14 @@ describe('createResources', () => {
     expect(calls[1]!.path).toBe(`/api/stats/bre/${UUID}`);
   });
 
-  it('maps the positions roll-up endpoint (#239)', async () => {
-    const { request, calls } = stubRequester();
-    const { stats } = createResources(request);
-
-    await stats.positions(UUID);
-
-    expect(calls[0]!.path).toBe(`/api/stats/positions/${UUID}`);
-  });
-
   it('maps insured-person methods to the nested and item endpoints', async () => {
     const { request, calls } = stubRequester();
     const { insured } = createResources(request);
 
     await insured.list(UUID);
-    await insured.create(UUID, { person_id: UUID, monthly_premium: 450 });
+    await insured.create(UUID, { person_id: UUID, components: [NEW_COMPONENT] });
     await insured.get(UUID);
-    await insured.update(UUID, { monthly_premium: 460 });
+    await insured.update(UUID, { notes: null });
     await insured.remove(UUID);
 
     expect(calls[0]!).toMatchObject({ path: `/api/contracts/${UUID}/insured` });

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 
-import { serializeInsuredPerson, serializeInvoice, toPositionInsert } from './serialize.js';
+import { serializeInvoice, toPositionInsert } from './serialize.js';
 
 const ID = '3f9a8c2e-1d4b-4c6a-9e2f-7b1c0d5e6a7f';
 const position = {
@@ -23,16 +23,8 @@ describe('toPositionInsert', () => {
   });
 });
 
-describe('serializers', () => {
-  it('add the joined person_name to the insured-person row', () => {
-    const row = { id: ID } as Parameters<typeof serializeInsuredPerson>[0];
-    expect(serializeInsuredPerson(row, 'Anna Muster')).toEqual({
-      id: ID,
-      person_name: 'Anna Muster',
-    });
-  });
-
-  it('add the derived status and self-borne amount to the invoice row', () => {
+describe('serializeInvoice', () => {
+  it('adds the derived status and self-borne amount to the invoice row', () => {
     const invoice = { id: ID } as Parameters<typeof serializeInvoice>[0]['invoice'];
     const status = {
       review: 'geprüft' as const,

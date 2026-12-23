@@ -113,7 +113,7 @@ describe('POST /api/import/db', () => {
     });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toMatchObject({ status: 'ok', tables_imported: 11 });
+    expect(body).toMatchObject({ status: 'ok', tables_imported: 12 });
     expect(body.rows_imported).toBeGreaterThan(0);
 
     // A safety backup of the pre-import target was written next to the live DB —

@@ -10,7 +10,6 @@ import { z } from 'zod';
 
 import { money, uuid } from './common.js';
 import { goaeCategorySchema } from './enums.js';
-import { roundCents } from './utils/money.js';
 
 /**
  * The unified error envelope the backend returns for every non-2xx response
@@ -82,8 +81,7 @@ export type BREHistory = z.infer<typeof breHistorySchema>;
  * `erstattet` invoices, `eligible_amount` only positions on `geprüft`/`bezahlt`/
  * `eingereicht` invoices, and `charged_amount` sums across all of those (i.e.
  * everything except `neu`). The Günstigerprüfung's `R_Y` for that year is
- * `eligible_amount + refund_amount` — use {@link rollupYearToRY} rather than
- * adding it up at the call site.
+ * `eligible_amount + refund_amount`.
  */
 export const positionYearRollupYearSchema = z.object({
   year: z.number().int(),
@@ -94,26 +92,9 @@ export const positionYearRollupYearSchema = z.object({
 export type PositionYearRollupYear = z.infer<typeof positionYearRollupYearSchema>;
 
 /**
- * The Günstigerprüfung's `R_Y` for one roll-up year: `eligible_amount`
- * (estimates) plus `refund_amount` (realised). The two columns are disjoint by
- * the §8.5.1 status rule, so the sum never double-counts a position — but a
- * consumer reading only `eligible_amount` would under-count a year that is
- * already reimbursed, hence this one place to do the addition.
- *
- * A missing row (`undefined`/`null`) is `0`: on a **loaded** roll-up a year
- * without positions genuinely has no reimbursable amount. Never call this with
- * a roll-up that failed to load — that is "unknown", not `0` (#381).
- */
-export function rollupYearToRY(year: PositionYearRollupYear | null | undefined): number {
-  if (!year) return 0;
-  return roundCents(year.eligible_amount + year.refund_amount);
-}
-
-/**
  * Response of `GET /api/stats/positions/:insuredPersonId` (#239): the positions
- * roll-up by Leistungsjahr (`invoice_positions.treatment_date` year) that feeds
- * the Günstigerprüfung KPIs (#234/#235/#236). Years with no non-`neu` positions
- * are omitted rather than zero-filled.
+ * roll-up by Leistungsjahr (`invoice_positions.treatment_date` year). Years with no
+ * non-`neu` positions are omitted rather than zero-filled.
  */
 export const positionYearRollupSchema = z.object({
   insured_person_id: uuid,

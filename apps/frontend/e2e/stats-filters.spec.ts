@@ -3,7 +3,7 @@
 // Issue #461: the /stats filters live in the URL, so a reload keeps the
 // selection and the view is deep-linkable.
 import { expect, test } from '@playwright/test';
-import { INSURED_ID, INVOICE_LIST_ITEM, mockBackend } from './fixtures';
+import { INSURED_ID, INVOICE, mockBackend } from './fixtures';
 
 const currentYear = new Date().getFullYear();
 
@@ -37,13 +37,13 @@ test.describe('/stats filter state in the URL', () => {
     // rather than in the shared fixture, whose single invoice the start page and
     // archive specs count on.
     const priorYear = currentYear - 1;
-    await page.route('**/api/invoices', (route) =>
+    await page.route('**/api/invoices?include=positions', (route) =>
       route.request().method() === 'GET'
         ? route.fulfill({
             json: [
-              INVOICE_LIST_ITEM,
+              INVOICE,
               {
-                ...INVOICE_LIST_ITEM,
+                ...INVOICE,
                 id: '10000000-0000-4000-8000-0000000000ff',
                 invoice_date: `${priorYear}-03-15`,
                 payment_due_date: `${priorYear}-04-14`,

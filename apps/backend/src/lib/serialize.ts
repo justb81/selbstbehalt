@@ -7,15 +7,7 @@
 
 import type { InvoicePositionInput, InvoiceStatus } from '@selbstbehalt/shared';
 
-import type { insuredPersons, invoices } from '../db/schema.js';
-
-/** `person_name` is not stored on `insured_persons`; it comes from `persons` (#358). */
-export function serializeInsuredPerson(
-  row: typeof insuredPersons.$inferSelect,
-  person_name: string,
-) {
-  return { ...row, person_name };
-}
+import type { invoices } from '../db/schema.js';
 
 /**
  * The lifecycle `status` comes joined from the `invoice_current_status` view, and

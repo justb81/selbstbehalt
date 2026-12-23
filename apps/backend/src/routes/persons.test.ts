@@ -91,11 +91,10 @@ describe('DELETE /api/persons/:id (Art. 17 erasure cascade)', () => {
     } = seedInsured(db, {
       person: { name: 'Ben B' },
       contract: { insurer_name: 'Allianz' },
-      insured: { monthly_premium: 300 },
     });
     const insuredAonB = db
       .insert(insuredPersons)
-      .values({ contract_id: contractB, person_id: personA, monthly_premium: 150 })
+      .values({ contract_id: contractB, person_id: personA })
       .returning()
       .get().id;
 

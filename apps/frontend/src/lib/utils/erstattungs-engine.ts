@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Erstattungs-Engine — turns the tariff-specific `included_benefits` of an
- * insured person plus the checked invoice positions into the concrete
+ * insured person's Tarifbausteine plus the checked invoice positions into the concrete
  * reimbursable amount `R` (`eligible_amount`). It closes the gap between the
  * GOÄ parser (#16) and the Günstigerprüfung (#18, which takes `R` as given).
  *
@@ -16,11 +16,12 @@
  * matching `included_benefits` block is applied in order. A category with **no**
  * matching block is not a covered benefit at all and yields 0 € — that is how a
  * benefit area the tariff never reimburses (a Sanitätshaus-Rechnung under
- * `hilfsmittel` in a tariff without a Hilfsmittel-Baustein) stays out of `R_Y`, the
+ * `hilfsmittel` in a tariff that does not cover them) stays out of `R_Y`, the
  * Selbstbehalt and the Günstigerprüfung while its cost is still recorded in full.
  *
  *  1. **Wartezeit** — invoice before `coverageStart + waiting_period_months` ⇒
- *     nothing reimbursable (`cappedBy: 'waiting_period'`).
+ *     nothing reimbursable (`cappedBy: 'waiting_period'`). An area in `laterStarts`
+ *     counts from its own start, before which it is not covered at all.
  *  2. **Schwellen-Staffel (`tiers`)** — split the amount into tranches along the
  *     `up_to` thresholds, reimburse each at its `pct`. No `tiers` ⇒ 100 % base.
  *  3. **Beihilfe** — with `beihilfe_satz > 0` the tariff only covers the residual
@@ -46,11 +47,16 @@ import {
   type BenefitCategory,
   type BenefitLimit,
   type BenefitTier,
+  type Cover,
   type DateInput,
   type IncludedBenefit,
   type IncludedBenefits,
 } from '@selbstbehalt/shared';
 import { distributeCentsProportionally } from './proportional-cents';
+
+/** The day from which a benefit area is covered. */
+const startOf = (category: BenefitCategory, input: ErstattungInput): Date =>
+  toCalendarDate(input.laterStarts?.[category] ?? input.coverageStart);
 
 /** A single invoice position reduced to what the engine needs. */
 export interface ErstattungPosition {
@@ -91,12 +97,14 @@ export interface PriorClaims {
 export interface ErstattungInput {
   /** Checked invoice positions (from the GOÄ parser). */
   positions: ErstattungPosition[];
-  /** The insured person's tariff rules (`insured_persons.included_benefits`). */
+  /** The tariff rules of all the person's Tarifbausteine (`coverOf`). */
   benefits: IncludedBenefits;
   /** Invoice date — only the fallback for positions without a `treatmentDate`. */
   invoiceDate: DateInput;
   /** Start of the person's cover (`insured_persons.start_date`). */
   coverageStart: DateInput;
+  /** Benefit areas of a Tarifbaustein added later: they are covered only from its own start. */
+  laterStarts?: Cover['laterStarts'];
   /**
    * The patient's birth date, for age-bound `limits`: the age is taken at each
    * position's treatment date. When unknown, age-bound limits cannot be evaluated
@@ -261,8 +269,7 @@ function computeCategory(
   };
 
   // No tariff rule for this category → not a covered benefit. This is how a benefit
-  // area the tariff simply does not cover (e.g. `hilfsmittel` in a tariff without a
-  // Hilfsmittel-Baustein) yields 0 € and thus stays out of `R_Y`, the Selbstbehalt
+  // area the tariff simply does not cover (e.g. `hilfsmittel`) yields 0 € and thus stays out of `R_Y`, the Selbstbehalt
   // and the Günstigerprüfung, while the invoice's cost is still recorded in full.
   if (!benefit) {
     return {
@@ -342,7 +349,7 @@ function computeCategory(
   // calendar year, so count completed anniversary years (differenceInYears), not year
   // boundaries crossed (differenceInCalendarYears, which would jump on every 1 January).
   if (benefit.annual_staffel?.length) {
-    const start = toCalendarDate(input.coverageStart);
+    const start = startOf(category, input);
     // The cap is cumulative: what this invoice claims in an earlier policy year is used up too.
     let used = input.priorClaims?.annual_staffel?.[category] ?? 0;
     for (const [policyYear, indices] of groupIndices(
@@ -370,7 +377,7 @@ function computeCategory(
 }
 
 /**
- * Compute the reimbursable amount `R` from a tariff's `included_benefits` and the
+ * Compute the reimbursable amount `R` from the person's `included_benefits` and the
  * checked invoice positions (architecture §8.4). Positions are grouped by
  * {@link BenefitCategory}; each group runs the five-step pipeline.
  *
@@ -397,11 +404,9 @@ export function computeErstattung(input: ErstattungInput): ErstattungResult {
     const benefit = benefitMap.get(pos.category);
     const treatmentDate = toCalendarDate(pos.treatmentDate ?? input.invoiceDate);
     const waiting = benefit?.waiting_period_months ?? 0;
-    let waitingBlocked = false;
-    if (waiting > 0) {
-      const waitingEnds = addMonths(toCalendarDate(input.coverageStart), waiting);
-      waitingBlocked = isBefore(treatmentDate, waitingEnds);
-    }
+    const waitingBlocked =
+      (waiting > 0 || input.laterStarts?.[pos.category] !== undefined) &&
+      isBefore(treatmentDate, addMonths(startOf(pos.category, input), waiting));
     const group = categoryGroups.get(pos.category) ?? [];
     group.push({ idx, chargedAmount: pos.chargedAmount, treatmentDate, waitingBlocked });
     categoryGroups.set(pos.category, group);
@@ -423,7 +428,9 @@ export function computeErstattung(input: ErstattungInput): ErstattungResult {
         eligibleAmount: 0,
         appliedPct: 0,
         cappedBy: 'waiting_period',
-        note: `Nicht erstattungsfähig (innerhalb der Wartezeit von ${benefit?.waiting_period_months ?? 0} Monaten).`,
+        note: benefit?.waiting_period_months
+          ? `Nicht erstattungsfähig (innerhalb der Wartezeit von ${benefit.waiting_period_months} Monaten).`
+          : 'Nicht erstattungsfähig (vor Beginn des Bausteins).',
       });
     } else {
       // Run the pipeline on non-blocked positions (waiting period already handled).

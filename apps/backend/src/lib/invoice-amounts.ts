@@ -8,31 +8,27 @@
 // insurer credits that amount against it instead of transferring money. How much of
 // it was paid out therefore depends on every other reimbursed invoice of the same
 // person and Leistungsjahr, so it is derived on read: a stored copy would go stale as
-// soon as a sibling invoice, a refund or the Selbstbehalt itself changes.
+// soon as a sibling invoice, a refund or the Selbstbehalt itself changes. Each
+// Tarifbaustein has its own Selbstbehalt; `componentFor` says which one a position uses.
 
-import { roundCents } from '@selbstbehalt/shared';
+import { componentFor, roundCents } from '@selbstbehalt/shared';
 import { and, eq, sql } from 'drizzle-orm';
 
 import type { Database } from '../db/client.js';
-import {
-  insuredPersons,
-  invoiceCurrentStatus,
-  invoicePositions,
-  invoices,
-  submissions,
-} from '../db/schema.js';
+import { invoiceCurrentStatus, invoicePositions, invoices, submissions } from '../db/schema.js';
+import { loadComponents } from './insured-persons.js';
 
 /** Leistungsjahr extracted from `treatment_date` (`YYYY-MM-DD` → `YYYY`). */
 export const TREATMENT_YEAR = sql<number>`cast(substr(${invoicePositions.treatment_date}, 1, 4) as integer)`;
 
-/** The anerkannte sum of one reimbursed invoice within one Leistungsjahr. */
+/** The anerkannte sum of one reimbursed invoice within one Leistungsjahr and component. */
 export interface RecognisedShare {
   invoiceId: string;
-  insuredPersonId: string;
+  componentId: string;
   year: number;
   /** Σ `refund_amount` — before the Selbstbehalt. */
   amount: number;
-  /** Yearly Selbstbehalt of the insured person. */
+  /** Yearly Selbstbehalt of the component. */
   selfRetention: number;
 }
 
@@ -44,7 +40,7 @@ export interface InvoiceAmounts {
 }
 
 /**
- * Uses up each person's Selbstbehalt per Leistungsjahr in the order the shares are
+ * Uses up each component's Selbstbehalt per Leistungsjahr in the order the shares are
  * given (= the order the insurer settled them) and returns the payout per invoice.
  * An invoice spanning several Leistungsjahre draws on each year's Selbstbehalt.
  */
@@ -52,7 +48,7 @@ export function allocatePayouts(shares: RecognisedShare[]): Map<string, number> 
   const remaining = new Map<string, number>();
   const payouts = new Map<string, number>();
   for (const share of shares) {
-    const key = `${share.insuredPersonId}:${share.year}`;
+    const key = `${share.componentId}:${share.year}`;
     const open = remaining.get(key) ?? share.selfRetention;
     const credited = Math.min(open, share.amount);
     remaining.set(key, roundCents(open - credited));
@@ -66,7 +62,7 @@ export function allocatePayouts(shares: RecognisedShare[]): Map<string, number> 
 
 /**
  * {@link InvoiceAmounts} by invoice id, for all invoices with positions — or only
- * those of one insured person. Two queries regardless of the number of invoices.
+ * those of one insured person. Three queries regardless of the number of invoices.
  */
 export function loadInvoiceAmounts(
   db: Database,
@@ -74,21 +70,20 @@ export function loadInvoiceAmounts(
 ): Map<string, InvoiceAmounts> {
   const ofPerson = insuredPersonId ? eq(invoices.insured_person_id, insuredPersonId) : undefined;
 
-  const shares = db
+  const recognised = db
     .select({
       invoiceId: invoices.id,
       insuredPersonId: invoices.insured_person_id,
+      category: invoicePositions.benefit_category,
       year: TREATMENT_YEAR,
       amount: sql<number>`coalesce(sum(${invoicePositions.refund_amount}), 0)`,
-      selfRetention: insuredPersons.self_retention,
     })
     .from(invoicePositions)
     .innerJoin(invoices, eq(invoices.id, invoicePositions.invoice_id))
-    .innerJoin(insuredPersons, eq(insuredPersons.id, invoices.insured_person_id))
     .innerJoin(invoiceCurrentStatus, eq(invoiceCurrentStatus.invoice_id, invoices.id))
     .leftJoin(submissions, eq(submissions.invoice_id, invoices.id))
     .where(and(eq(invoiceCurrentStatus.submission, 'erstattet'), ofPerson))
-    .groupBy(invoices.id, TREATMENT_YEAR)
+    .groupBy(invoices.id, TREATMENT_YEAR, invoicePositions.benefit_category)
     .orderBy(
       sql`coalesce(${submissions.refund_date}, ${invoices.invoice_date})`,
       invoices.invoice_date,
@@ -96,7 +91,17 @@ export function loadInvoiceAmounts(
       invoices.id,
     )
     .all();
-  const payouts = allocatePayouts(shares);
+  const components = loadComponents(db, insuredPersonId ? [insuredPersonId] : undefined);
+  const payouts = allocatePayouts(
+    recognised.map(({ insuredPersonId, category, ...share }) => {
+      const component = componentFor(components.get(insuredPersonId) ?? [], category);
+      return {
+        ...share,
+        componentId: component?.id ?? insuredPersonId,
+        selfRetention: component?.self_retention ?? 0,
+      };
+    }),
+  );
 
   const charged = db
     .select({

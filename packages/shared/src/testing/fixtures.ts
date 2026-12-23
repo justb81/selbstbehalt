@@ -9,11 +9,12 @@
 // a caller sets it, because "not stated" and `null` are meaningful inputs.
 
 import type { IncludedBenefits } from '../schemas/included-benefits.js';
-import type { BRELevel, BREStructure } from '../schemas/insured-person.js';
+import type { BRELevel, BREStructure, InsuredPerson } from '../schemas/insured-person.js';
 import type { Invoice, InvoiceStatus } from '../schemas/invoice.js';
 import type { InvoicePosition } from '../schemas/invoice-position.js';
 import type { BillingService } from '../schemas/billing-service.js';
 import type { Provider } from '../schemas/provider.js';
+import type { PremiumEntry, TariffComponent } from '../schemas/tariff-component.js';
 
 /** A BRE ladder with the given levels. */
 export function staffel(levels: BRELevel[], currentStreakStart: string | null): BREStructure {
@@ -46,6 +47,45 @@ export function fullCover(
 ): IncludedBenefits {
   return {
     benefits: categories.map((category) => ({ category, tiers: [{ up_to: null, pct: 100 }] })),
+  };
+}
+
+/** A premium that has always been the same. */
+export function premium(monthly_premium: number, valid_from = '2020-01-01'): PremiumEntry[] {
+  return [{ valid_from, monthly_premium }];
+}
+
+/** A persisted Tarifbaustein, by default a health insurance over 200 € without benefits. */
+export function component(overrides: Partial<TariffComponent> = {}): TariffComponent {
+  return {
+    id: 'comp-1',
+    insured_person_id: 'ip-1',
+    kind: 'kranken',
+    self_retention: 0,
+    bre_relevant: true,
+    premiums: premium(200),
+    created_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+/**
+ * A persisted versicherte Person. `cover` is merged into her one component; pass
+ * `components` instead for several.
+ */
+export function insuredPerson({
+  cover,
+  ...overrides
+}: Partial<InsuredPerson> & { cover?: Partial<TariffComponent> } = {}): InsuredPerson {
+  const id = overrides.id ?? 'ip-1';
+  return {
+    id,
+    contract_id: 'contract-1',
+    person_id: 'person-1',
+    person_name: 'Erika Mustermann',
+    components: [component({ insured_person_id: id, ...cover })],
+    created_at: '2026-01-01T00:00:00Z',
+    ...overrides,
   };
 }
 
@@ -130,13 +170,18 @@ export const MUSTERMANN_MAX = { name: 'Max Mustermann', birth_date: '1985-06-15'
 
 /** The insurer of the household's Vertrag. */
 export const MUSTERMANN_INSURER = 'DKV';
-/** Erika's cover. */
-export const MUSTERMANN_ERIKA_COVER = { monthly_premium: 452.3, self_retention: 600 } as const;
-/** Lena's cover; her Selbstbehalt differs between the fixtures. */
+/** Erika's health insurance. */
+export const MUSTERMANN_ERIKA_COVER = {
+  kind: 'kranken',
+  self_retention: 600,
+  premiums: [{ valid_from: '2024-01-01', monthly_premium: 452.3 }],
+} satisfies Partial<TariffComponent>;
+/** Lena's; her Selbstbehalt differs between the fixtures. */
 export const MUSTERMANN_LENA_COVER = {
+  kind: 'kranken',
   tariff_name: 'KinderSelect',
-  monthly_premium: 168.5,
-} as const;
+  premiums: [{ valid_from: '2024-01-01', monthly_premium: 168.5 }],
+} satisfies Partial<TariffComponent>;
 
 /** A rule-compliant GOÄ consultation: 4,66 € × 2,3. */
 export const MUSTERMANN_BERATUNG = {

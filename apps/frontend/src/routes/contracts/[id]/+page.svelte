@@ -5,8 +5,8 @@
   manages insured persons, and renders a BRETracker per person.
 
   Loading, the insured-person list and the two destructive confirmations live
-  here; the forms are components (issues #445/#465): `ContractEditDialog`,
-  `InsuredPersonForm` and, embedded in the latter, `IncludedBenefitsEditor`.
+  here; the forms are components (issues #445/#465): `ContractEditDialog` and
+  `InsuredPersonForm`. The Tarifbausteine have pages of their own (`/insured/[id]`).
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
@@ -20,6 +20,8 @@
     formatDate,
     formatEur,
     insuredPersonLabel,
+    monthlyPremiumAt,
+    tariffSummary,
     type Contract,
     type InsuredPerson,
     type Person,
@@ -41,6 +43,7 @@
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 
   const contractId = $derived(page.params.id as string);
+  const asOf = new Date();
 
   let contract = $state<Contract | null>(null);
   let insuredPersons = $state<InsuredPerson[]>([]);
@@ -242,7 +245,18 @@
     <!-- Insured persons -->
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h2 class="text-lg font-semibold">Versicherte Personen</h2>
-      <Button size="sm" onclick={() => openInsuredForm(null)}>+ Person hinzufügen</Button>
+      <div class="flex flex-wrap gap-2">
+        {#if insuredPersons.length > 0}
+          <Button
+            size="sm"
+            variant="outline"
+            href={resolve('/contracts/[id]/premiums', { id: contractId })}
+          >
+            Neue Beiträge
+          </Button>
+        {/if}
+        <Button size="sm" onclick={() => openInsuredForm(null)}>+ Person hinzufügen</Button>
+      </div>
     </div>
 
     {#if actionError}
@@ -271,17 +285,15 @@
                     {insuredPersonLabel(ip)}
                   </a>
                   <p class="text-sm text-muted-foreground">
-                    {ip.tariff_name ?? 'Tarif nicht angegeben'}{#if ip.kvnr}
-                      · KVNR: {ip.kvnr}{/if}
+                    {[tariffSummary(ip.components), ip.kvnr && `KVNR: ${ip.kvnr}`]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-sm font-semibold">{formatEur(ip.monthly_premium)} / Monat</span>
-                  {#if ip.self_retention > 0}
-                    <span class="text-sm text-muted-foreground">
-                      SB: {formatEur(ip.self_retention)}
-                    </span>
-                  {/if}
+                  <span class="text-sm font-semibold">
+                    {formatEur(monthlyPremiumAt(ip.components, asOf))} / Monat
+                  </span>
                   <Button
                     variant="ghost"
                     size="icon"
@@ -316,7 +328,7 @@
     {#if showInsuredForm}
       {#key formKey}
         <InsuredPersonForm
-          {contractId}
+          {contract}
           insured={editInsured}
           {persons}
           onsaved={onInsuredSaved}

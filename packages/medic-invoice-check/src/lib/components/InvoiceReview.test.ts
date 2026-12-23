@@ -906,7 +906,7 @@ describe('InvoiceReview — the dialog of a position', () => {
 
     it('is offered for a category without a fee schedule, too', async () => {
       // It alone decides the reimbursement there: a Sanitätshaus-Rechnung is booked as
-      // `hilfsmittel` and comes out non-reimbursable under a tariff without that Baustein.
+      // `hilfsmittel` and comes out non-reimbursable under a tariff that does not cover it.
       const { user, dialog, picker } = await openPicker({
         goae_category: 'Arznei-/Hilfsmittel',
         goae_number: '',

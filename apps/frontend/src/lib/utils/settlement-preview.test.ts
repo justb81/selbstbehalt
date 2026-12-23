@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { invoice, position } from '@selbstbehalt/shared/testing';
+import { component, fullCover, invoice, position } from '@selbstbehalt/shared/testing';
 import type { InvoicePosition, InvoiceWithPositions } from '@selbstbehalt/shared';
 
 import { previewSettlement } from './settlement-preview';
@@ -17,6 +17,9 @@ const settledBefore = (amount: number): InvoiceWithPositions => ({
   positions: [position({ id: 'b', charged_amount: amount, refund_amount: amount })],
 });
 
+/** One Tarifbaustein with this Selbstbehalt. */
+const cover = (self_retention: number) => [component({ self_retention })];
+
 const recognised = (...entries: [id: string, amount: number | null][]) =>
   entries.map(([id, refund_amount]) => ({ id, refund_amount }));
 
@@ -27,9 +30,16 @@ describe('previewSettlement', () => {
         invoice: submitted(position({ charged_amount: 21.44 })),
         refunds: recognised(['pos-1', 21.44]),
         history: [],
-        selfRetention: 300,
+        components: cover(300),
       }),
-    ).toEqual({ credited: 21.44, paidOut: 0, year: 2026, deductibleUsed: 21.44 });
+    ).toEqual({
+      credited: 21.44,
+      paidOut: 0,
+      year: 2026,
+      deductible: 300,
+      deductibleUsed: 21.44,
+      streakHolds: true,
+    });
   });
 
   it('pays out what goes beyond the rest of the Selbstbehalt', () => {
@@ -38,9 +48,16 @@ describe('previewSettlement', () => {
         invoice: submitted(position({ charged_amount: 2140 })),
         refunds: recognised(['pos-1', 2080]),
         history: [settledBefore(200)],
-        selfRetention: 600,
+        components: cover(600),
       }),
-    ).toEqual({ credited: 400, paidOut: 1680, year: 2026, deductibleUsed: 600 });
+    ).toEqual({
+      credited: 400,
+      paidOut: 1680,
+      year: 2026,
+      deductible: 600,
+      deductibleUsed: 600,
+      streakHolds: false,
+    });
   });
 
   it('pays out everything once the Selbstbehalt is used up', () => {
@@ -49,7 +66,7 @@ describe('previewSettlement', () => {
         invoice: submitted(position({ charged_amount: 50 })),
         refunds: recognised(['pos-1', 50]),
         history: [settledBefore(700)],
-        selfRetention: 600,
+        components: cover(600),
       }),
     ).toMatchObject({ credited: 0, paidOut: 50 });
   });
@@ -61,7 +78,7 @@ describe('previewSettlement', () => {
         invoice: current,
         refunds: recognised(['pos-1', 50]),
         history: [current, { ...settledBefore(600), id: 'open', status: current.status }],
-        selfRetention: 600,
+        components: cover(600),
       }),
     ).toMatchObject({ credited: 50, paidOut: 0, deductibleUsed: 50 });
   });
@@ -74,9 +91,14 @@ describe('previewSettlement', () => {
       ),
       refunds: recognised(['old', 400], ['new', 500]),
       history: [],
-      selfRetention: 300,
+      components: cover(300),
     });
-    expect(preview).toEqual({ credited: 600, paidOut: 300, year: 2026, deductibleUsed: 300 });
+    expect(preview).toMatchObject({
+      credited: 600,
+      paidOut: 300,
+      year: 2026,
+      deductibleUsed: 300,
+    });
   });
 
   it('takes a missing amount as nothing recognised', () => {
@@ -85,8 +107,39 @@ describe('previewSettlement', () => {
         invoice: submitted(position(), position({ id: 'pos-2' })),
         refunds: recognised(['pos-1', null]),
         history: [],
-        selfRetention: 300,
+        components: cover(300),
       }),
     ).toMatchObject({ credited: 0, paidOut: 0, deductibleUsed: 0 });
+  });
+
+  it('shows the Selbstbehalt of the component that covers most of the invoice', () => {
+    const components = [
+      component({ self_retention: 600 }),
+      component({
+        id: 'comp-2',
+        kind: 'zahn',
+        self_retention: 50,
+        bre_relevant: false,
+        included_benefits: fullCover('zahnbehandlung'),
+      }),
+    ];
+    const preview = previewSettlement({
+      invoice: submitted(
+        position({ id: 'z', benefit_category: 'zahnbehandlung', charged_amount: 200 }),
+        position({ id: 'a', benefit_category: 'ambulant', charged_amount: 30 }),
+      ),
+      refunds: recognised(['z', 180], ['a', 30]),
+      history: [settledBefore(200)],
+      components,
+    });
+    expect(preview).toEqual({
+      credited: 80, // 50 € of the dental component, 30 € of the main one
+      paidOut: 130,
+      year: 2026,
+      deductible: 50,
+      deductibleUsed: 50,
+      // The dental component does not count for the refund.
+      streakHolds: true,
+    });
   });
 });

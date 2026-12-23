@@ -17,15 +17,14 @@
     formatEur,
     insuredPersonLabel,
     leistungsjahrOf,
-    rollupYearToRY,
     type BREHistory,
     type InsuredPerson,
+    type InvoiceWithPositions,
     type YearStats,
   } from '@selbstbehalt/shared';
   import { settings } from '#lib/stores/settings.js';
-  import { radarForPerson } from '#lib/utils/selbstbehalt-radar.js';
   import { partialFailureMessage, settledTuple, settledValues } from '#lib/utils/partial-load.js';
-  import { loadPersonRollups, type PersonRollups } from '#lib/api/person-rollups.js';
+  import { createRadarLookup } from '#lib/utils/today-tasks.js';
   import { readNumberParam, readParam, withParam } from '#lib/utils/url-state.js';
   import CostsRefundsChart from '#lib/components/CostsRefundsChart.svelte';
   import BreProgressionChart from '#lib/components/BreProgressionChart.svelte';
@@ -50,10 +49,9 @@
   let hasInvoiceYears = $state(false);
   let personOptions = $state<PersonOption[]>([]);
   let insuredPersons = $state<InsuredPerson[]>([]);
-  // A `null` roll-up means "did not load" — kept apart from a loaded roll-up that
-  // simply has no row for the year, which genuinely is R_Y = 0 (issue #381).
-  let rollups = $state<PersonRollups['rollups']>(new Map());
-  let rollupWarning = $state<string | null>(null);
+  // `null` means "did not load" — kept apart from a loaded list without an invoice of the
+  // year, which genuinely is R_Y = 0 (issue #381).
+  let invoices = $state<InvoiceWithPositions[] | null>(null);
   let availableYears = $state<number[]>([currentYear]);
 
   // Filterzustand lebt in der URL (issue #461): Reload und Zurück-Navigation
@@ -111,10 +109,11 @@
       // name for the person label comes from the contracts, matched client-side.
       const settled = await Promise.allSettled([
         api.contracts.list(),
-        api.invoices.list(),
+        api.invoices.listWithPositions(),
         api.insured.listAll(),
       ]);
-      const [contracts, invoices, insured] = settledTuple(settled);
+      const [contracts, loadedInvoices, insured] = settledTuple(settled);
+      invoices = loadedInvoices;
       if (contracts === null && invoices === null && insured === null) {
         const failure = settled.find((r) => r.status === 'rejected');
         const reason = failure?.status === 'rejected' ? failure.reason : undefined;
@@ -145,8 +144,6 @@
             : insuredPersonLabel(person),
         };
       });
-
-      ({ rollups, warning: rollupWarning } = await loadPersonRollups(insuredPersons));
     } finally {
       loading = false;
     }
@@ -190,27 +187,22 @@
 
   // Forward-looking Selbstbehalt/Einreich-Ampel per person for the current Leistungsjahr
   // (issue #234) — always the current year, independent of the retrospective year selector.
-  const personRadars = $derived(
-    insuredPersons.flatMap((ip) => {
-      const rollup = rollups.get(ip.id);
-      // No roll-up means the value is unknown, not zero — render nothing rather
-      // than a confident "nothing claimed yet" verdict (issue #381).
-      if (!rollup) return [];
-      const row = rollup.years.find((y) => y.year === currentYear);
-      return {
-        ip,
-        label: personOptions.find((o) => o.id === ip.id)?.label ?? insuredPersonLabel(ip),
-        radar: radarForPerson(
-          ip,
-          // Safe now: a missing row on a *loaded* roll-up genuinely is R_Y = 0.
-          { R_Y: rollupYearToRY(row), alreadyReimbursed: row?.refund_amount ?? 0 },
-          currentYear,
-          $settings,
-          asOf,
-        ),
-      };
-    }),
-  );
+  // Without the invoices the value is unknown, not zero: then there is no radar rather than
+  // a confident "nothing claimed yet" verdict (issue #381).
+  const personRadars = $derived.by(() => {
+    if (!invoices) return [];
+    const { discountRate, claimFreeProbability } = $settings;
+    const radarOf = createRadarLookup(insuredPersons, invoices, {
+      discountRate,
+      claimFreeProbability,
+      asOf,
+    });
+    return insuredPersons.map((ip) => ({
+      ip,
+      label: personOptions.find((o) => o.id === ip.id)?.label ?? insuredPersonLabel(ip),
+      radar: radarOf(ip.id, currentYear)!,
+    }));
+  });
 
   onMount(loadBase);
   $effect(() => {
@@ -361,14 +353,6 @@
     </section>
 
     <!-- Selbstbehalt-Ausschöpfung & Einreich-Ampel — laufendes Leistungsjahr (issue #234) -->
-    {#if rollupWarning}
-      <ErrorState
-        variant="warning"
-        title="Selbstbehalt-Stand unvollständig"
-        message={rollupWarning}
-        onRetry={loadBase}
-      />
-    {/if}
     {#if personRadars.length > 0}
       <section class="space-y-3">
         <h2 class="text-xs font-semibold uppercase tracking-widest text-muted-foreground">

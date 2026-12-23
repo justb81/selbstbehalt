@@ -3,7 +3,7 @@
 import { z } from 'zod';
 
 import { auditFields, isoDate, money, uuid } from '../common.js';
-import { includedBenefitsSchema } from './included-benefits.js';
+import { tariffComponentCreateSchema, tariffComponentSchema } from './tariff-component.js';
 
 /**
  * One tier of a premium-refund (Beitragsrückerstattung) ladder: stay
@@ -40,38 +40,37 @@ export const breStructureSchema = z
 /**
  * A versicherte Person on a contract — the link between `persons` and
  * `contracts` that carries the individual cover (§5.5 `insured_persons`). Each
- * one has its own Krankenversichertennummer (`kvnr`), tariff, premium,
- * Selbstbehalt and BRE structure.
+ * one has its own Krankenversichertennummer (`kvnr`), BRE structure and Tarifbausteine,
+ * at least one, which hold premium, Selbstbehalt and benefits.
  */
 export const insuredPersonCreateSchema = z
   .object({
     contract_id: uuid,
     person_id: uuid,
     kvnr: z.string().nullish(),
-    tariff_name: z.string().nullish(),
-    monthly_premium: money,
-    // NOT NULL DEFAULT 0 in the DB — omittable on create, the DB supplies 0.
-    self_retention: money.optional(),
     bre_structure: breStructureSchema.nullish(),
-    included_benefits: includedBenefitsSchema.nullish(),
     start_date: isoDate.nullish(),
     end_date: isoDate.nullish(),
     notes: z.string().nullish(),
+    components: z.array(tariffComponentCreateSchema).min(1, 'Mindestens ein Baustein ist nötig'),
   })
   .strict();
 
 export const insuredPersonSchema = insuredPersonCreateSchema.extend({
   ...auditFields,
-  // Always present when read back (DB default applied).
-  self_retention: money,
+  /** In the order of `compareComponents`: the first one is the main component. */
+  components: z.array(tariffComponentSchema).min(1),
   // Read-only display name joined from `persons` (§5.4): the versicherte Person
   // is a person first, so every view that names her can say who she is instead
-  // of falling back to tariff or KVNR (#358). Never accepted on write — the
+  // of falling back to the KVNR (#358). Never accepted on write — the
   // name lives in `persons` and is edited there.
   person_name: z.string(),
 });
 
-export const insuredPersonUpdateSchema = insuredPersonCreateSchema.partial();
+/** Components have endpoints of their own, so that one change cannot undo another. */
+export const insuredPersonUpdateSchema = insuredPersonCreateSchema
+  .omit({ components: true })
+  .partial();
 
 export type BRELevel = z.infer<typeof breLevelSchema>;
 export type BREStructure = z.infer<typeof breStructureSchema>;

@@ -46,6 +46,8 @@
     edit: 'Bearbeiten',
     submit: 'Einreichen',
     refund: 'Abrechnung',
+    premiums: 'Neue Beiträge',
+    benefits: 'Leistungen',
   };
 
   function buildCrumbs(pathname: string, entity: BreadcrumbEntity | null): Crumb[] {
@@ -75,16 +77,20 @@
 
     // The real object name once the detail page has loaded it (keyed by the
     // [id] segment so a previous page's label can't leak in); generic until then.
-    const objectLabel = entity && entity.id === id ? entity.label : meta.entityFallback;
+    const shown = entity?.id === id ? entity : null;
+    const objectLabel = shown?.label ?? meta.entityFallback;
+    if (action === undefined) return [...crumbs, { label: objectLabel }];
+    crumbs.push({ label: objectLabel, href: `/${section}/${id}` });
 
-    if (action !== undefined) {
-      crumbs.push({ label: objectLabel, href: `/${section}/${id}` });
-      crumbs.push({ label: actionLabels[action] ?? action });
-    } else {
-      crumbs.push({ label: objectLabel });
+    // A Tarifbaustein has a page of its own below its person: /insured/[id]/components/[…].
+    if (action === 'components') {
+      const component = shown?.part ?? 'Baustein';
+      const below = parts[4];
+      if (below === undefined) return [...crumbs, { label: component }];
+      const href = `/${parts.slice(0, 4).join('/')}`;
+      return [...crumbs, { label: component, href }, { label: actionLabels[below] ?? below }];
     }
-
-    return crumbs;
+    return [...crumbs, { label: actionLabels[action] ?? action }];
   }
 
   const crumbs = $derived(buildCrumbs(page.url.pathname, $breadcrumbEntity));

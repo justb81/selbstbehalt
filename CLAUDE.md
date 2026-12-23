@@ -34,9 +34,9 @@ These override convenience:
 
 Keep both algorithms well-tested.
 
-- **Data model (§5.5):** a `contract` holds insurer, number and `policyholder_id`; tariff, premium, Selbstbehalt, BRE and benefits sit per person in `insured_persons`. Invoices and BRE periods reference the **insured person**, not the contract. IDs are UUIDs (TEXT PK), money is `REAL` in EUR, JSON columns are TEXT.
+- **Data model (§5.5):** a `contract` holds insurer, number and `policyholder_id`; BRE sits per person in `insured_persons`; tariff, premium history, Selbstbehalt and benefits sit per Tarifbaustein in `tariff_components` (at least one per insured person, ADR-0025). Invoices and BRE periods reference the **insured person**, not the contract. IDs are UUIDs (TEXT PK), money is `REAL` in EUR, JSON columns are TEXT.
 - **Invoice check (§8.3):** deterministic parser plus static tables in `packages/fee-rules` (`src/goae-parser.ts`, `src/data/{goae,goz,got}.json`, ~4 000 codes). It checks every rule of a code — §5 Steigerungsfaktor, amount = Basis × Faktor × Anzahl, cross-Ziffer constraints — and flags `is_valid = false` with `flag_reason`. The tables are generated, never hand-edited, and maintained exclusively by the maintainer (@justb81); external PRs need his review and merge (§2.2).
-- **Günstigerprüfung (§8.5, `apps/frontend/src/lib/utils/guenstiger-pruefung.ts`):** per insured person × Leistungsjahr, submit when `max(0, R_Y − S) > NPV(ΔBRE)` (`R_Y` reimbursable amount of the year, `S` Selbstbehalt, NPV of the forfeited BRE, default 3 % p.a.). There is **no tax term**: a §33-EStG Steuervorteil is deliberately out of scope (§8.5.4, issue #64 not planned) — do not reintroduce it. Reimbursement estimates come from the Erstattungs-Engine (§8.4).
+- **Günstigerprüfung (§8.5, `apps/frontend/src/lib/utils/guenstiger-pruefung.ts`):** per insured person × Leistungsjahr, submit when `max(0, R_Y − S) > NPV(ΔBRE)` (`R_Y` reimbursable amount of the year, `S` Selbstbehalt, summed per Tarifbaustein; NPV of the forfeited BRE, default 3 % p.a.). There is **no tax term**: a §33-EStG Steuervorteil is deliberately out of scope (§8.5.4, issue #64 not planned) — do not reintroduce it. Reimbursement estimates come from the Erstattungs-Engine (§8.4).
 - **REST (§5.4** is the authoritative list): a new endpoint needs a matching MCP tool in `apps/backend/src/mcp/`. Auth is reverse-proxy Basic Auth or an optional `X-API-Key` (§7.3).
 
 ## Conventions
@@ -55,12 +55,13 @@ Keep both algorithms well-tested.
 - **One engine (§8.4/§8.5):** never re-implement the decision, reimbursement or label rules in a view. `lostBREValue_NPV` is `0` below `S` or with a broken streak; the potential value is `calculateBRELadderNPV`. Invoices need `priorClaims` for cross-invoice tariff caps.
 - **`refund_amount` is recognised, not paid out** (§8.5.1): never compute „selbst getragen“ as Σ charged − Σ refund.
 - **`0` ≠ unknown** (§5.5, §8.6): `eligible_amount = 0` is „nothing reimbursable“, `null` is unknown; a value that failed to load renders `—`, never `0`. Independent reads use `allSettled` + `partial-load.ts`, not `.catch(() => [])`; „server unreachable“ is not offline.
+- **Tarifbausteine (§5.5, §8.5.1):** which one pays a position (whose Selbstbehalt applies) decides only `componentFor`; a premium is read for a day or year (`monthlyPremiumAt`, `brePremiumOfYear`), never as „the" premium. A paying component without benefits makes the refund unknown (`coverOf`), not 0.
 - **`goae_category` ≠ `benefit_category`** (§8.4): fee schedule vs. tariff area; only the latter sets the reimbursement %.
 - **Practices (§5.5):** `invoices.provider_name` always equals the name of its practice. Write it only through `apps/backend/src/lib/providers.ts`; link by equal name or learned spelling, and make anything merely similar a question to the user, never an automatic match.
 - **Billing services (§5.5, ADR-0024):** `invoices.payee_name` of a linked invoice always equals the name of its billing service. Write it only through `apps/backend/src/lib/billing-services.ts`; who is the practice itself decides `isPracticeItself`.
 - **Zahlungsziel ≠ Zahlungsdatum** (§5.5): use `resolvePaymentDueDate`; a future `paid_on` is a Terminüberweisung, never overdue.
 - **Transfer data (§5.5, ADR-0023):** `iban`, `payee_name`, `payment_reference` are a copy per invoice; `null` payee = the practice, `null` reference = the invoice number, so read them through `transferOf`. Only **paid** invoices vouch for an IBAN (`checkAccount`).
-- **Naming (§5.4):** insured persons only via `insuredPersonLabel(...)`, never `tariff_name ?? kvnr`.
+- **Naming (§5.4):** insured persons only via `insuredPersonLabel(...)`, never the tariff or `kvnr`.
 - **„Heute“ (§5.2):** new states or tracks go into its rule table, not into another list or tile. The invoice list (`utils/invoice-groups.ts`) reuses its tasks and always gets **all** invoices plus a filter, never a pre-filtered list. The invoice page (`utils/invoice-steps.ts`) takes its one main button from the same rules. The list stays beside it (`routes/invoices/+layout.svelte`): call `markInvoicesChanged()` after a change, else it shows the old state.
 - **No fan-outs** (§5.4): `insured.listAll()` and `invoices.listWithPositions()`, not one request per row.
 - **`CORS_ORIGINS` is also the CSRF write allow-list** (§7.3); `*` does not count.

@@ -25,6 +25,7 @@ import { createPersonsRoute } from './routes/persons.js';
 import { createBillingServicesRoute } from './routes/billing-services.js';
 import { createProvidersRoute } from './routes/providers.js';
 import { createStatsRoute } from './routes/stats.js';
+import { createTariffComponentsRoute } from './routes/tariff-components.js';
 
 export interface AppDeps {
   db: Database;
@@ -94,6 +95,7 @@ export function createApp({ db, config }: AppDeps) {
   app.route('/api/contracts', createContractsRoute(db));
   // Insured-person endpoints: /api/contracts/:id/insured and /api/insured/:id.
   app.route('/api', createInsuredRoute(db));
+  app.route('/api', createTariffComponentsRoute(db));
   app.route('/api/providers', createProvidersRoute(db));
   app.route('/api/billing-services', createBillingServicesRoute(db));
   app.route('/api/invoices', createInvoicesRoute(db));

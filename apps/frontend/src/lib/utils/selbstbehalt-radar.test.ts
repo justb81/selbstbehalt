@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BREStructure } from '@selbstbehalt/shared';
 import { describe, expect, it } from 'vitest';
-import { fixedLadder } from '@selbstbehalt/shared/testing';
+import { breLadder, component, fixedLadder, premium } from '@selbstbehalt/shared/testing';
 
-import { calculateBRELadderNPV } from './guenstiger-pruefung.js';
+import { calculateBRELadderNPV, type GCP_ComponentYear } from './guenstiger-pruefung.js';
 import {
   ampelPriority,
   computeSelbstbehaltRadar,
@@ -26,14 +26,22 @@ function ladder525(currentStreakStart: string | null): BREStructure {
   return fixedLadder(currentStreakStart, 200, 350, 500);
 }
 
-function radarInput(overrides: Partial<SBRadarInput> = {}): SBRadarInput {
+/** One Tarifbaustein with these amounts over a premium that never changes. */
+function radarInput({
+  R_Y = 300,
+  alreadyReimbursed = 0,
+  selbstbehalt = 500,
+  ...overrides
+}: Partial<SBRadarInput> & {
+  R_Y?: number;
+  alreadyReimbursed?: number;
+  selbstbehalt?: number;
+} = {}): SBRadarInput {
   return {
     year: 2024,
-    R_Y: 300,
-    alreadyReimbursed: 0,
-    selbstbehalt: 500,
+    components: [{ selfRetention: selbstbehalt, breRelevant: true, R_Y, alreadyReimbursed }],
     breStructure: ladder525('2022-07-01'),
-    monthlyPremium: 1, // ladder uses fixed_amount_eur → premium is irrelevant
+    premiumOf: () => 1, // ladder uses fixed_amount_eur → premium is irrelevant
     discountRate: 0.03,
     claimFreeProbability: 0.7,
     payoutMonth: 7,
@@ -46,7 +54,7 @@ function radarInput(overrides: Partial<SBRadarInput> = {}): SBRadarInput {
 const FIXTURE_NPV = calculateBRELadderNPV({
   year: 2024,
   breStructure: ladder525('2022-07-01'),
-  monthlyPremium: 1,
+  premiumOf: () => 1,
   discountRate: 0.03,
   claimFreeProbability: 0.7,
   payoutMonth: 7,
@@ -131,7 +139,7 @@ describe('computeSelbstbehaltRadar — figures', () => {
     const expected = calculateBRELadderNPV({
       year: 2024,
       breStructure: ladder525('2022-07-01'),
-      monthlyPremium: 1,
+      premiumOf: () => 1,
       discountRate: 0.03,
       claimFreeProbability: 0.7,
       payoutMonth: 7,
@@ -218,27 +226,70 @@ describe('ampelPriority', () => {
   });
 });
 
+describe('computeSelbstbehaltRadar — several components', () => {
+  const health = { selfRetention: 600, breRelevant: true, R_Y: 100, alreadyReimbursed: 0 };
+  const dental = { selfRetention: 0, breRelevant: true, R_Y: 80, alreadyReimbursed: 0 };
+
+  it('counts what the main component still takes until submitting is worthwhile', () => {
+    const radar = computeSelbstbehaltRadar(radarInput({ components: [health, dental] }));
+    // 80 € are paid out already, but they cost the refund. Further costs go to the main
+    // component: 500 € of its Selbstbehalt first, then the rest of the refund.
+    expect(radar).toMatchObject({ state: 'sb_erreicht_unter_schwelle', R_Y: 180 });
+    expect(radar.restBisEinreichen).toBeCloseTo(500 + FIXTURE_NPV - 80, 2);
+  });
+
+  it('is worthwhile at once when only a component outside the BRE pays out', () => {
+    const radar = computeSelbstbehaltRadar(
+      radarInput({ components: [health, { ...dental, breRelevant: false }] }),
+    );
+    expect(radar).toMatchObject({
+      state: 'ueber_schwelle',
+      npvThreshold: 0,
+      restBisEinreichen: 0,
+    });
+  });
+});
+
 describe('radarForPerson', () => {
+  const settings = { discountRate: 0.05, claimFreeProbability: 0.5 };
+  const base = radarInput(settings);
+  const person = {
+    components: [
+      component({
+        self_retention: 500,
+        premiums: [...premium(1), ...premium(2, '2025-01-01')],
+      }),
+    ],
+    bre_structure: breLadder('2022-07-01'),
+  };
+
   it('takes the tariff from the person and the forecast parameters from the settings', () => {
-    const base = radarInput({ discountRate: 0.05, claimFreeProbability: 0.5 });
     const radar = radarForPerson(
-      {
-        self_retention: base.selbstbehalt,
-        bre_structure: base.breStructure ?? undefined,
-        monthly_premium: base.monthlyPremium,
-      },
-      { R_Y: base.R_Y, alreadyReimbursed: base.alreadyReimbursed },
-      base.year,
-      { discountRate: 0.05, claimFreeProbability: 0.5 },
+      person,
+      [{ year: 2024, components: base.components as GCP_ComponentYear[] }],
+      2024,
+      settings,
       base.asOf,
     );
-    expect(radar).toEqual(computeSelbstbehaltRadar(base));
+    expect(radar).toEqual(
+      computeSelbstbehaltRadar({
+        ...base,
+        payoutMonth: undefined,
+        breStructure: person.bre_structure,
+        premiumOf: (year) => (year < 2025 ? 1 : 2),
+      }),
+    );
+  });
+
+  it('reads a year without invoices as a real zero', () => {
+    const radar = radarForPerson(person, [], 2024, settings, base.asOf);
+    expect(radar).toMatchObject({ R_Y: 0, selbstbehalt: 500, state: 'unter_sb' });
   });
 
   it('reports no engine verdict for a person without a BRE ladder', () => {
     const radar = radarForPerson(
-      { self_retention: 500, bre_structure: undefined, monthly_premium: 400 },
-      { R_Y: 100, alreadyReimbursed: 0 },
+      { ...person, bre_structure: undefined },
+      [],
       2024,
       {},
       '2024-07-01',

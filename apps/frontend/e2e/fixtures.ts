@@ -5,6 +5,7 @@
 // more than one spec needs.
 import {
   billingService,
+  component,
   invoice,
   MUSTERMANN_MAX,
   position,
@@ -43,17 +44,38 @@ export const CONTRACT = {
   created_at: NOW,
 };
 
+/** Where the pages of {@link HEALTH_COMPONENT} are. */
+export const COMPONENT_PATH = `/insured/${INSURED_ID}/components/10000000-0000-4000-8000-000000000012`;
+
+export const HEALTH_COMPONENT = component({
+  id: '10000000-0000-4000-8000-000000000012',
+  insured_person_id: INSURED_ID,
+  tariff_name: 'PrivatComfort',
+  self_retention: 500,
+  premiums: [
+    { valid_from: '2025-01-01', monthly_premium: 420 },
+    { valid_from: '2026-01-01', monthly_premium: 450 },
+  ],
+  created_at: NOW,
+});
+
+export const CARE_COMPONENT = component({
+  id: '10000000-0000-4000-8000-000000000013',
+  insured_person_id: INSURED_ID,
+  kind: 'pflege',
+  bre_relevant: false,
+  premiums: [{ valid_from: '2026-01-01', monthly_premium: 58.9 }],
+  created_at: NOW,
+});
+
 export const INSURED = {
   id: INSURED_ID,
   contract_id: CONTRACT_ID,
   person_id: PERSON_ID,
   person_name: PERSON.name,
   kvnr: 'A123456789',
-  tariff_name: 'PrivatComfort',
-  monthly_premium: 450,
-  self_retention: 500,
   bre_structure: null,
-  included_benefits: null,
+  components: [HEALTH_COMPONENT, CARE_COMPONENT],
   start_date: null,
   end_date: null,
   notes: null,
@@ -248,9 +270,12 @@ export async function mockBackend(page: Page, options: MockBackendOptions): Prom
   await page.route('**/api/contracts/*/insured', (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: insuredList }) : route.fallback(),
   );
-  await page.route('**/api/insured/*', (route) =>
-    route.request().method() === 'GET' ? route.fulfill({ json: INSURED }) : route.fallback(),
-  );
+  await page.route('**/api/insured/*', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const id = new URL(route.request().url()).pathname.split('/').pop();
+    const found = insuredList.find((item) => item.id === id);
+    return found ? route.fulfill({ json: found }) : route.fallback();
+  });
   await page.route('**/api/providers', (route) =>
     route.request().method() === 'GET' ? route.fulfill({ json: providers }) : route.fallback(),
   );
@@ -339,26 +364,6 @@ export async function mockBackend(page: Page, options: MockBackendOptions): Prom
         })
       : route.fallback(),
   );
-  // Positions roll-up per Leistungsjahr (#239) — feeds the Selbstbehalt radar (#234).
-  await page.route('**/api/stats/positions/*', (route) =>
-    route.request().method() === 'GET'
-      ? route.fulfill({
-          json: populated
-            ? {
-                insured_person_id: INSURED_ID,
-                years: [
-                  {
-                    year: new Date().getFullYear(),
-                    charged_amount: 58,
-                    eligible_amount: 54.89,
-                    refund_amount: 0,
-                  },
-                ],
-              }
-            : { insured_person_id: INSURED_ID, years: [] },
-        })
-      : route.fallback(),
-  );
   // Playwright matches the last registered route first, so this has to stay after
   // the `**/api/invoices*` read mock above.
   if (onInvoicePost) {
@@ -370,20 +375,18 @@ export async function mockBackend(page: Page, options: MockBackendOptions): Prom
   }
 }
 
-/**
- * On a contract's detail page: opens the form for a new versicherte Person and
- * unfolds all four repeaters (BRE ladder, Erstattungsstaffel, Summengrenzen,
- * Aufbaujahre). `onBreLadder` runs while only the first one is open.
- */
-export async function openFullyExpandedInsuredForm(
-  page: Page,
-  onBreLadder?: () => Promise<void>,
-): Promise<void> {
+/** On a contract's detail page: the form for a new versicherte Person with the BRE ladder. */
+export async function openInsuredForm(page: Page): Promise<void> {
   await page.getByRole('button', { name: '+ Person hinzufügen' }).click();
   await page.getByRole('checkbox', { name: 'BRE-Staffel konfigurieren' }).click();
   await expect(page.getByRole('columnheader', { name: 'Leistungsfreie Jahre' })).toBeVisible();
-  await onBreLadder?.();
+}
 
+/**
+ * On the benefits page of a Tarifbaustein: adds an area and unfolds its three repeaters
+ * (Erstattungsstaffel, Summengrenzen, Aufbaujahre).
+ */
+export async function addFullBenefitArea(page: Page): Promise<void> {
   await page.getByRole('checkbox', { name: 'Enthaltene Leistungen konfigurieren' }).click();
   await page.getByRole('button', { name: /Leistungsbereich hinzufügen/ }).click();
   for (const box of ['Erstattungsstaffel', 'Summengrenzen', 'Aufbaujahre (Zahnstaffel)']) {

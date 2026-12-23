@@ -6,7 +6,7 @@ import { allocatePayouts, type RecognisedShare } from './invoice-amounts.js';
 
 const share = (invoiceId: string, amount: number, extra: Partial<RecognisedShare> = {}) => ({
   invoiceId,
-  insuredPersonId: 'anna',
+  componentId: 'kranken',
   year: 2026,
   amount,
   selfRetention: 600,
@@ -31,10 +31,10 @@ describe('allocatePayouts', () => {
     expect(allocatePayouts([share('a', 50, { selfRetention: 0 })]).get('a')).toBe(50);
   });
 
-  it('keeps a separate Selbstbehalt per person', () => {
+  it('keeps a separate Selbstbehalt per component', () => {
     const payouts = allocatePayouts([
       share('a', 700),
-      share('b', 700, { insuredPersonId: 'mia', selfRetention: 300 }),
+      share('b', 700, { componentId: 'zahn', selfRetention: 300 }),
     ]);
     expect(payouts.get('a')).toBe(100);
     expect(payouts.get('b')).toBe(400);

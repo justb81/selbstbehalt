@@ -3,8 +3,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   breLadder,
+  insuredPerson,
   invoice as baseInvoice,
   position,
+  premium,
   STEIGERUNG_FLAG_REASON,
 } from '@selbstbehalt/shared/testing';
 import type {
@@ -53,7 +55,7 @@ const paid = { payment: 'bezahlt', paid_on: '2026-06-05' } as const;
 
 /** Submitting pays off as soon as the Selbstbehalt of `self_retention` is passed. */
 const person = (self_retention: number, bre_structure: InsuredPerson['bre_structure'] = null) =>
-  ({ id: 'ip-1', self_retention, monthly_premium: 400, bre_structure }) as InsuredPerson;
+  insuredPerson({ bre_structure, cover: { self_retention, premiums: premium(400) } });
 
 const submission = (over: Partial<Submission> = {}): Submission => ({
   id: 'sub-1',

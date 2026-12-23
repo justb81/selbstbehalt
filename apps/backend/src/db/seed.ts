@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Development seed data. Wipes the tables and inserts representative invoice
-// chains (Person → Vertrag → versicherte Person → Praxis → Rechnung → Positionen →
+// chains (Person → Vertrag → versicherte Person → Bausteine → Praxis → Rechnung → Positionen →
 // Statusereignisse → Einreichung → BRE-Periode) so the API has something to
 // serve locally. Run via `pnpm --filter backend db:seed`.
 //
@@ -42,6 +42,7 @@ import {
   providers,
   schema,
   submissions,
+  tariffComponents,
 } from './schema.js';
 
 /** Insert the example dataset into an already-migrated database. */
@@ -69,36 +70,60 @@ export function seed(handle: DbHandle): void {
     .returning()
     .get();
 
-  // The policyholder's own cover on the contract (own KVNR, tariff, SB, BRE).
+  // The policyholder's own cover on the contract: KVNR and BRE, then two components.
   const insured = db
     .insert(insuredPersons)
     .values({
       contract_id: contract.id,
       person_id: person.id,
       kvnr: 'A123456780',
-      tariff_name: 'KomfortSelect',
-      ...MUSTERMANN_ERIKA_COVER,
       start_date: '2024-01-01',
       bre_structure: breLadder('2025-07-01'),
-      included_benefits: {
-        benefits: [
-          ...fullCover('ambulant', 'stationaer', 'zahnbehandlung').benefits,
-          { category: 'zahnersatz', waiting_period_months: 8, tiers: [{ up_to: null, pct: 80 }] },
-        ],
-      },
     })
     .returning()
     .get();
+  db.insert(tariffComponents)
+    .values([
+      {
+        insured_person_id: insured.id,
+        ...MUSTERMANN_ERIKA_COVER,
+        tariff_name: 'KomfortSelect',
+        premiums: [
+          { valid_from: '2024-01-01', monthly_premium: 421.8 },
+          { valid_from: '2026-01-01', monthly_premium: 452.3 },
+        ],
+        included_benefits: {
+          benefits: [
+            ...fullCover('ambulant', 'stationaer', 'zahnbehandlung').benefits,
+            { category: 'zahnersatz', waiting_period_months: 8, tiers: [{ up_to: null, pct: 80 }] },
+          ],
+        },
+      },
+      {
+        insured_person_id: insured.id,
+        kind: 'pflege',
+        tariff_name: 'PVN',
+        bre_relevant: false,
+        premiums: [{ valid_from: '2024-01-01', monthly_premium: 48.2 }],
+      },
+    ])
+    .run();
 
   // A second insured person (child) on the same contract, own KVNR and tariff.
-  db.insert(insuredPersons)
+  const insuredChild = db
+    .insert(insuredPersons)
     .values({
       contract_id: contract.id,
       person_id: child.id,
       kvnr: 'A123456781',
-      ...MUSTERMANN_LENA_COVER,
-      self_retention: 0,
       start_date: '2024-01-01',
+    })
+    .returning()
+    .get();
+  db.insert(tariffComponents)
+    .values({
+      insured_person_id: insuredChild.id,
+      ...MUSTERMANN_LENA_COVER,
       included_benefits: fullCover('ambulant', 'stationaer', 'zahnbehandlung'),
     })
     .run();

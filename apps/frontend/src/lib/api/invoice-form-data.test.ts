@@ -43,17 +43,15 @@ describe('loadInsuredOptions', () => {
         contract_id: 'c-1',
         person_id: 'p-1',
         person_name: 'Anna',
-        tariff_name: 'Komfort',
       },
       {
         id: 'ip-2',
         contract_id: 'c-1',
         person_id: 'p-2',
         person_name: 'Ben',
-        tariff_name: null,
         kvnr: 'A123',
       },
-      { id: 'ip-3', contract_id: 'c-2', person_id: 'p-3', tariff_name: null, kvnr: null },
+      { id: 'ip-3', contract_id: 'c-2', person_id: 'p-3', kvnr: null },
     ]);
 
     const options = await loadInsuredOptions();
@@ -68,7 +66,6 @@ describe('loadInsuredOptions', () => {
           contract_id: 'c-1',
           person_id: 'p-1',
           person_name: 'Anna',
-          tariff_name: 'Komfort',
         },
         birthDate: '1985-04-01',
       },
@@ -80,20 +77,18 @@ describe('loadInsuredOptions', () => {
           contract_id: 'c-1',
           person_id: 'p-2',
           person_name: 'Ben',
-          tariff_name: null,
           kvnr: 'A123',
         },
         birthDate: null,
       },
       {
         id: 'ip-3',
-        // No joined name, no tariff, no KVNR: insuredPersonLabel's generic fallback.
+        // No joined name, no KVNR: insuredPersonLabel's generic fallback.
         label: 'Versicherte Person · Zusatz eG',
         insuredPerson: {
           id: 'ip-3',
           contract_id: 'c-2',
           person_id: 'p-3',
-          tariff_name: null,
           kvnr: null,
         },
         // Unknown person → no birth date, so age-bound limits stay skipped.

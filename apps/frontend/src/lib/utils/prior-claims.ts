@@ -13,11 +13,11 @@
  *
  * A cap's scope decides which invoices count as "prior":
  *
- * | Window           | Positions counted                                   |
- * | ---------------- | --------------------------------------------------- |
- * | `jahr`           | per Leistungsjahr of the `treatment_date`           |
- * | `lebenslang`     | the whole history                                    |
- * | `annual_staffel` | `treatment_date` on/after the coverage start          |
+ * | Window           | Positions counted                                      |
+ * | ---------------- | ------------------------------------------------------ |
+ * | `jahr`           | per Leistungsjahr of the `treatment_date`              |
+ * | `lebenslang`     | the whole history                                      |
+ * | `annual_staffel` | `treatment_date` on/after the start of the area's cover |
  *
  * ## Which amount counts
  *
@@ -35,6 +35,7 @@ import {
   roundCents,
   toCalendarDate,
   type BenefitCategory,
+  type Cover,
   type DateInput,
   type GoaeCategory,
   type InvoiceStatus,
@@ -77,6 +78,8 @@ export interface PriorClaimsInput {
   excludeInvoiceId?: string | null;
   /** Start of the person's cover (`insured_persons.start_date`) — opens the `annual_staffel` window. */
   coverageStart: DateInput;
+  /** Benefit areas whose Tarifbaustein was added later, with its start (`coverOf`). */
+  laterStarts?: Cover['laterStarts'];
 }
 
 /**
@@ -84,7 +87,8 @@ export interface PriorClaimsInput {
  * the Erstattungs-Engine subtracts from a cap.
  */
 export function aggregatePriorClaims(input: PriorClaimsInput): Required<PriorClaims> {
-  const coverageStart = toCalendarDate(input.coverageStart);
+  const startOf = (category: BenefitCategory) =>
+    toCalendarDate(input.laterStarts?.[category] ?? input.coverageStart);
   const jahr: Partial<Record<number, CategoryAmounts>> = {};
   const lebenslang: CategoryAmounts = {};
   const annualStaffel: CategoryAmounts = {};
@@ -103,7 +107,7 @@ export function aggregatePriorClaims(input: PriorClaimsInput): Required<PriorCla
 
       add(lebenslang, category, amount);
       add((jahr[leistungsjahrOf(treatment)] ??= {}), category, amount);
-      if (!isBefore(treatment, coverageStart)) add(annualStaffel, category, amount);
+      if (!isBefore(treatment, startOf(category))) add(annualStaffel, category, amount);
     }
   }
 

@@ -319,9 +319,12 @@ die ONNX-Runtime-WASM (`scripts/copy-ort-wasm.mjs`).
 /                       → Heute (was zu tun ist: je Rechnung der nächste Schritt — kein Ersatz für Auswertung)
 /contracts              → Vertragsliste
 /contracts/[id]         → Vertragsdetail + Verwaltung der versicherten Personen
+/contracts/[id]/premiums → Neue Beiträge: das Beitragsschreiben der Kasse für alle Bausteine des Vertrags auf einmal
 /contracts/new          → Neuer Vertrag
 /insured                → Alle versicherten Personen (Top-Level-Einstieg, gruppiert nach Vertrag)
-/insured/[id]           → Versicherte Person: BRE-Staffel + Günstigerprüfungs-Verdikt je Leistungsjahr + Rechnungsliste
+/insured/[id]           → Versicherte Person: Tarifbausteine, BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr, Rechnungsliste
+/insured/[id]/components/[componentId] → Tarifbaustein: Tarif, Selbstbehalt, Beitragsverlauf
+/insured/[id]/components/[componentId]/benefits → Leistungen des Bausteins: Erstattung je Leistungsbereich
 /invoices               → Rechnungsliste (alle Rechnungen, nach nächstem Schritt oder je Praxis; Person, Jahr, Suche)
 /invoices/new           → Rechnung erfassen: erst aufnehmen (Foto, PDF) oder von Hand, dann das Formular (§6.1)
 /invoices/[id]          → Rechnung: ihre Schritte, der nächste als Hauptknopf, Beträge, Positionen, Verlauf
@@ -365,9 +368,10 @@ Listen-Layouts, der nur in diesem Tab gilt.
 - **Praxen** — kein eigener Menüpunkt, sondern der zweite Blick auf dieselben Rechnungen: „Nach Praxis" in der Liste summiert je Praxis, was der Filter durchlässt (`lib/utils/provider-groups.ts`), und führt auf `/providers/[id]`. Anlegen kann man eine Praxis nicht, sie entsteht mit ihrer ersten Rechnung (§5.5); löschen nur, wenn sie keine Rechnung hat. Bekommt eine Praxis den Namen einer anderen, bietet „Praxis ändern" an, beide zusammenzulegen.
 - **Abrechnungsstellen** — stehen in „Nach Praxis" unter den Praxen, wenn eine Rechnung im Filter an sie geht (`lib/utils/billing-service-groups.ts`), und auf der Seite der Praxis unter „Zahlung an". `/billing-services/[id]` zeigt, wie man sie wegen einer Zahlung erreicht, an welche Konten schon überwiesen wurde und für wen sie abrechnet. Eine IBAN, die nur auf einer unbezahlten Rechnung steht, erscheint dort nicht: Sie könnte gefälscht sein. Entstehen, Löschen und Zusammenlegen wie bei den Praxen.
 - **Auswertung** (`/stats`) — vollständige Jahresanalyse (Kosten, Erstattungen, BRE-Jahresverlauf). Der CSV-/PDF-Export für die Steuererklärung ist ausgegliedert (Issue #184).
-- **Versicherte** (`/insured`, `/insured/[id]`) — zentraler Knoten für versicherte Personen: Tarif, KVNR, Selbstbehalt, BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr, Rechnungsliste. Primärer Ort für BRE-Information (vollständig).
-- **Verträge** (`/contracts/[id]`) — Verwaltung des Vertrags und seiner versicherten Personen (kompakter BRE-Status mit Link auf `/insured/[id]`).
-- **Personen** (`/persons`) — Verwaltung natürlicher Personen (Versicherungsnehmer, Haushaltsmitglieder). Versicherungsspezifische Daten (KVNR, Tarif, BRE) leben ausschließlich in `insured_persons`, nicht hier.
+- **Versicherte** (`/insured`, `/insured/[id]`) — zentraler Knoten für versicherte Personen: Tarifbausteine, KVNR, BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr, Rechnungsliste. Primärer Ort für BRE-Information (vollständig).
+- **Tarifbausteine** (`/insured/[id]/components/[componentId]`) — was ein Teil des Versicherungsschutzes kostet und erstattet. Der Beitrag ist ein Verlauf: „Neuer Beitrag" ergänzt einen Eintrag mit seinem Beginn, die früheren bleiben stehen, weil jedes Jahr mit dem Beitrag rechnet, der damals galt (§8.5). Fehlen einem Baustein, der Rechnungen bezahlt, die Leistungen, sagt das schon die Zeile bei der Person: Solange ist jede Erstattung unbekannt. Den einzigen Baustein einer Person kann man nicht löschen.
+- **Verträge** (`/contracts/[id]`) — Verwaltung des Vertrags und seiner versicherten Personen (kompakter BRE-Status mit Link auf `/insured/[id]`). „Neue Beiträge" nimmt das jährliche Schreiben der Kasse in einem Zug auf: ein Datum, alle Personen und Bausteine, unten die Summe und der Unterschied zu bisher. Gespeichert wird nur, was sich ändert. Vorgeschlagen ist der nächste 1. Januar, in der ersten Jahreshälfte der vergangene (`lib/utils/new-premiums.ts`).
+- **Personen** (`/persons`) — Verwaltung natürlicher Personen (Versicherungsnehmer, Haushaltsmitglieder). Versicherungsspezifische Daten (KVNR, BRE, Tarif) leben ausschließlich in `insured_persons` und `tariff_components`, nicht hier.
 
 **Der nächste Schritt auf „Heute"** (`lib/utils/today-tasks.ts`) — die erste zutreffende
 Zeile gilt:
@@ -469,7 +473,8 @@ die Abrechnung einzelne Positionen aus, lassen sie sich einzeln eintragen.
 |---|---|---|
 | Person | Natürliche Person (Name, Geburtsdatum) | `/persons` |
 | Versicherungsnehmer (VN) | Person als Vertragsinhaber | `/contracts/[id]` |
-| Versicherte Person | Person mit Tarif, KVNR, BRE auf einem Vertrag | `/insured/[id]` |
+| Versicherte Person | Person mit KVNR, BRE und Tarifbausteinen auf einem Vertrag | `/insured/[id]` |
+| Baustein | Teil ihres Versicherungsschutzes mit eigenem Beitrag, z. B. „Zahnversicherung" | `/insured/[id]/components/[componentId]` |
 
 Das **maßgebliche Günstigerprüfungs-Verdikt** liegt auf `/insured/[id]` (pro Leistungsjahr,
 aggregiert über alle Rechnungen der Person, §8.5). Rechnungsseite und „Einreichen" geben dasselbe
@@ -492,6 +497,8 @@ nicht.
 | `InvoiceRefundForm` | `lib/components/InvoiceRefundForm.svelte` | Die Seite „Abrechnung eintragen": ein Betrag oder je Position; Zeilen und Verteilung in `lib/utils/refund-rows.ts` |
 | `ContractCard` | `lib/components/ContractCard.svelte` | Vertragszusammenfassung |
 | `BRETracker` | `lib/components/BRETracker.svelte` | BRE-Staffel-Fortschrittsanzeige; `compact` + optionaler `href` für verlinkte Kompaktkarten (Versicherte, Vertragsdetail) |
+| `TariffComponentList` / `TariffComponentDialog` / `PremiumDialog` | `lib/components/{TariffComponentList,TariffComponentDialog,PremiumDialog}.svelte` | Bausteine einer Person mit dem heutigen Beitrag; Baustein hinzufügen oder ändern; Eintrag im Beitragsverlauf |
+| `IncludedBenefitsEditor` | `lib/components/IncludedBenefitsEditor.svelte` | Leistungen eines Bausteins: Erstattungsstaffel, Summengrenzen, Aufbaujahre, Wartezeit und Beihilfe-Satz je Leistungsbereich |
 | `TodayRow` | `lib/components/TodayRow.svelte` | Zeile der Startseite: welche Rechnung, warum sie dort steht, genau eine Aktion |
 | `InvoiceList` | `lib/components/InvoiceList.svelte` | Rechnungsliste in Abschnitten, eine Zeile = ein Link; den Filter besitzt, wer sie einbettet |
 | `InvoicePersonField` | `lib/components/InvoicePersonField.svelte` | Für wen die Rechnung ist: Auswahl mit der auf der Rechnung erkannten Person, oder die Nachfrage, wenn der Name nur in der Anschrift steht (Kapitel 6.1) |
@@ -612,10 +619,16 @@ DELETE /api/contracts/:id             → Vertrag löschen
 GET    /api/insured                   → Alle versicherten Personen über alle Verträge
                                          (optional ?contract_id=; ein Request statt einem je Vertrag, Issue #463)
 GET    /api/contracts/:id/insured     → Versicherte Personen eines Vertrags
-POST   /api/contracts/:id/insured     → Versicherte Person hinzufügen (mit KVNR, Tarif, SB, BRE)
+POST   /api/contracts/:id/insured     → Versicherte Person hinzufügen (mit KVNR, BRE und mindestens einem Baustein)
+PUT    /api/contracts/:id/premiums    → Neue Beiträge ab einem Tag für Bausteine des Vertrags; ein Eintrag desselben Tages
+                                         wird ersetzt, die übrigen bleiben; antwortet mit den versicherten Personen
 GET    /api/insured/:id               → Detail einer versicherten Person
-PUT    /api/insured/:id               → Versicherte Person aktualisieren
+PUT    /api/insured/:id               → Versicherte Person aktualisieren (ohne ihre Bausteine)
 DELETE /api/insured/:id               → Versicherte Person entfernen
+
+POST   /api/insured/:id/components    → Baustein hinzufügen (kein GET: Bausteine kommen mit der versicherten Person)
+PUT    /api/tariff-components/:id     → Baustein ändern; premiums ersetzt den ganzen Beitragsverlauf
+DELETE /api/tariff-components/:id     → Baustein löschen (409 beim einzigen einer Person)
 
 GET    /api/providers                 → Alle Praxen mit Schreibweisen und Anzahl ihrer Rechnungen
 POST   /api/providers                 → Praxis anlegen (sonst entsteht sie mit ihrer ersten Rechnung)
@@ -680,17 +693,21 @@ IDs im Pfad (`:id`, `:insuredPersonId`) sind UUIDs: ein anderer Wert wird mit **
 Die Lese-Antworten der `insured`-Routen (`GET /api/insured`,
 `GET /api/contracts/:id/insured`, `GET /api/insured/:id` sowie die Rückgaben von `POST`/`PUT`)
 tragen zusätzlich zu den Spalten aus
-`insured_persons` das Feld **`person_name`** — der Anzeigename der Person, per Join aus `persons`.
-Eine versicherte Person ist zuerst eine Person; Tarifname und KVNR sind Vertragsdaten und für
-Geschwister im selben Tarif identisch, taugen also nicht als Benennung (Issues #351, #358). Das
-Feld ist ausschließlich lesend: geschrieben wird der Name über `/api/persons/:id`, die
-Create-/Update-Schemata weisen ihn zurück. Die UI benennt eine versicherte Person nirgends selbst,
-sondern über `insuredPersonLabel(...)` aus `packages/shared` (Name → Tarif → KVNR → „Versicherte
-Person").
+`insured_persons` ihre Bausteine als **`components`**, den Hauptbaustein zuerst
+(`compareComponents`), und das Feld **`person_name`** — der Anzeigename der Person, per Join aus
+`persons`. Eine versicherte Person ist zuerst eine Person; Tarif und KVNR sind Vertragsdaten und
+taugen nicht als Benennung (Issues #351, #358). Der Name ist ausschließlich lesend: geschrieben
+wird er über `/api/persons/:id`, die Create-/Update-Schemata weisen ihn zurück. Die UI benennt eine
+versicherte Person nirgends selbst, sondern über `insuredPersonLabel(...)` aus `packages/shared`
+(Name → KVNR → „Versicherte Person").
+
+Zwei Bausteine einer Person mit demselben Leistungsbereich ergeben **409**: Es bliebe offen, wessen
+Selbstbehalt gilt.
 
 `GET /api/stats/positions/:insuredPersonId` liefert je Leistungsjahr `eligible_amount` (nicht
 erstattete) und `refund_amount` (erstattete Positionen) getrennt: `R_Y` ist ihre Summe,
-`alreadyReimbursed` gleich `refund_amount` (§8.5.1, Issue #239).
+`alreadyReimbursed` gleich `refund_amount` (§8.5.1, Issue #239). Die Summe steht über allen
+Bausteinen der Person; was davon ausgezahlt wird, rechnet erst die Günstigerprüfung je Baustein.
 
 **Konstante Anzahl Requests je Seite.** Die flache Liste `GET /api/insured`
 (`api.insured.listAll()`) und der Parameter `?include=positions`
@@ -728,8 +745,8 @@ Authentifizierung und Zugangsschutz sind Betriebsthemen und stehen in Kapitel 7.
 `packages/shared` ist die kanonische Quelle der Entitätsformen: je Entität ein
 Zod-Schema mit daraus abgeleiteten Typen, dazu die gemeinsamen Enums und die
 Domänen-Helfer, die Frontend und Backend gleich benutzen müssen — BRE-Staffel
-(`utils/bre.ts`), Leistungsbereich (`utils/benefit-category.ts`), Zahlungsziel
-(`utils/payment-due.ts`), IBAN-Prüfung (`utils/iban.ts`).
+(`utils/bre.ts`), Tarifbausteine und Beiträge (`utils/tariff.ts`), Leistungsbereich
+(`utils/benefit-category.ts`), Zahlungsziel (`utils/payment-due.ts`), IBAN-Prüfung (`utils/iban.ts`).
 
 Der Subpath `@selbstbehalt/shared/testing` (`src/testing/fixtures.ts`) hält die
 Test- und Seed-Daten der Pakete: Fabriken für Rechnung, Position, BRE-Staffel und
@@ -743,6 +760,7 @@ erDiagram
     persons ||--o{ contracts : "policyholder_id (Versicherungsnehmer)"
     persons ||--o{ insured_persons : "person_id"
     contracts ||--o{ insured_persons : "contract_id"
+    insured_persons ||--|{ tariff_components : "insured_person_id"
     insured_persons ||--o{ invoices : "insured_person_id"
     insured_persons ||--o{ bre_periods : "insured_person_id"
     providers ||--o{ invoices : "provider_id"
@@ -771,11 +789,20 @@ erDiagram
         TEXT contract_id FK
         TEXT person_id FK
         TEXT kvnr
-        TEXT tariff_name
-        REAL monthly_premium
-        REAL self_retention
         JSON bre_structure
+        DATE start_date
+        DATE end_date
+    }
+    tariff_components {
+        TEXT id PK
+        TEXT insured_person_id FK
+        TEXT kind "kranken | ambulant | zahn | pflege | …"
+        TEXT tariff_name
+        REAL self_retention
+        BOOLEAN bre_relevant
+        DATE start_date "NULL = wie die Person"
         JSON included_benefits
+        JSON premiums "Beitragsverlauf"
     }
     providers {
         TEXT id PK
@@ -858,9 +885,10 @@ gezeichnet.
 Ein **Vertrag** (Hauptvertrag/Versicherungsschein) hat genau einen **Versicherungsnehmer**
 (`persons`-Eintrag, der den Vertrag hält und die Beiträge zahlt) und ein oder mehrere
 **versicherte Personen**. Jede versicherte Person hat eine eigene **Krankenversichertennummer
-(KVNR)** sowie einen eigenen Tarif, Beitrag, Selbstbehalt und eigene Beitragsrückerstattung auf
-dem gemeinsamen Vertrag. Rechnungen und BRE-Perioden hängen daher an der **versicherten Person**,
-nicht am Vertrag.
+(KVNR)**, eine eigene Beitragsrückerstattung und einen oder mehrere **Tarifbausteine** auf dem
+gemeinsamen Vertrag, etwa Kranken, Pflege und Ausland. Beitrag, Selbstbehalt und Leistungen gehören
+zum Baustein ([ADR-0025](./adr/0025-tarifbausteine-mit-beitragsverlauf.md)). Rechnungen und
+BRE-Perioden hängen an der **versicherten Person**, nicht am Vertrag und nicht am Baustein.
 
 #### Tabellen-Schema (SQLite / Drizzle ORM)
 
@@ -879,8 +907,8 @@ aus den Verknüpfungen (`contracts.policyholder_id` bzw. `insured_persons.person
 #### `contracts`
 
 Der Hauptvertrag (Versicherungsschein): Versicherer, Vertragsnummer und Versicherungsnehmer. Die
-tarifspezifischen Größen (Tarif, Beitrag, Selbstbehalt, BRE, Leistungen) liegen je versicherter
-Person in `insured_persons`.
+BRE liegt je versicherter Person in `insured_persons`, Tarif, Beitrag, Selbstbehalt und Leistungen
+in deren `tariff_components`.
 
 ```sql
 id                    TEXT PRIMARY KEY
@@ -897,8 +925,8 @@ created_at            DATETIME
 #### `insured_persons`
 
 Eine versicherte Person auf einem Vertrag — die Verknüpfung von `persons` und `contracts`, die den
-individuellen Versicherungsschutz trägt. Jeder Eintrag hat eine eigene KVNR und eigene Tarif-,
-Beitrags-, Selbstbehalt- und BRE-Werte.
+individuellen Versicherungsschutz trägt. Jeder Eintrag hat eine eigene KVNR, eine eigene BRE-Staffel
+und mindestens einen Eintrag in `tariff_components`.
 
 Der Anzeigename steht **nicht** hier, sondern in `persons` — die Lese-DTOs joinen ihn als
 `person_name` dazu (siehe 5.4).
@@ -908,11 +936,7 @@ id                    TEXT PRIMARY KEY
 contract_id           TEXT REFERENCES contracts(id)
 person_id             TEXT REFERENCES persons(id)
 kvnr                  TEXT                   -- Krankenversichertennummer dieser Person auf dem Vertrag
-tariff_name           TEXT                   -- z.B. "KomfortSelect"
-monthly_premium       REAL NOT NULL          -- Monatsbeitrag dieser Person in EUR
-self_retention        REAL DEFAULT 0         -- Selbstbehalt p.a. dieser Person in EUR
 bre_structure         TEXT                   -- JSON: Staffelung der Beitragsrückerstattung
-included_benefits     TEXT                   -- JSON: Objekt { benefits: [...] } der enthaltenen Leistungen
 start_date            DATE                   -- Beginn des Versicherungsschutzes dieser Person
 end_date              DATE                   -- NULL = laufend
 notes                 TEXT
@@ -934,12 +958,44 @@ created_at            DATETIME
 
 Jede Stufe (`level`) bindet eine Anzahl **leistungsfreier Kalenderjahre** (`claim_free_years`) an
 eine Rückerstattung — entweder im Prozent-Modus (`bre_years × Monatsbeitrag × pct_of_premium / 100`)
-oder als Festbetrag (`fixed_amount_eur`). `current_streak_start` ist der Beginn der aktuell
-laufenden leistungsfreien Strähne (ISO `YYYY-MM-TT`).
+oder als Festbetrag (`fixed_amount_eur`). Der Monatsbeitrag ist die Summe der Bausteine mit
+`bre_relevant`, wie sie am Ende des Leistungsjahrs galt (`brePremiumOfYear`). `current_streak_start`
+ist der Beginn der aktuell laufenden leistungsfreien Strähne (ISO `YYYY-MM-TT`).
+
+#### `tariff_components`
+
+```sql
+id                    TEXT PRIMARY KEY
+insured_person_id     TEXT REFERENCES insured_persons(id)
+kind                  TEXT NOT NULL          -- kranken | ambulant | stationaer | zahn | pflege | ausland | tagegeld | sonstiges
+tariff_name           TEXT                   -- wie im Versicherungsschein, z.B. "KomfortSelect"
+self_retention        REAL NOT NULL DEFAULT 0     -- Selbstbehalt p.a. nur dieses Bausteins in EUR; 0 = keiner
+bre_relevant          BOOLEAN NOT NULL DEFAULT 1  -- zählt für die Beitragsrückerstattung
+start_date            DATE                   -- nur, wenn der Baustein später dazukam; NULL = start_date der Person
+included_benefits     TEXT                   -- JSON: Objekt { benefits: [...] } der enthaltenen Leistungen
+premiums              TEXT NOT NULL          -- JSON: Beitragsverlauf
+created_at            DATETIME
+```
+
+Ein **Tarifbaustein** ist ein Teil des Versicherungsschutzes einer Person mit eigenem Beitrag. Der
+**Hauptbaustein** ist der erste nach `kind`, also in der Regel `kranken`.
+
+**`premiums`** ist ein Verlauf aus `{ "valid_from": "2026-01-01", "monthly_premium": 512.4 }`, nie
+leer, ältester Eintrag zuerst, ein Eintrag je Tag. Ein Beitrag gilt bis zum nächsten; ein `valid_to`
+gibt es nicht und damit weder Lücken noch Überschneidungen. Vor dem ersten Eintrag gilt dieser. Ein
+Beginn in der Zukunft ist erlaubt: So geht eine angekündigte Erhöhung in die Entscheidung am
+Jahresende ein.
+
+**Welcher Baustein eine Position bezahlt**, beantwortet allein `componentFor`: der, in dessen
+Leistungen ihr Leistungsbereich steht, sonst der Hauptbaustein. Frontend und Backend benutzen
+dieselbe Funktion, Empfehlung und Auszahlung rechnen also immer mit demselben Selbstbehalt.
+
+**Ein Baustein mit `bre_relevant = 0`** erhöht die Rückerstattung nicht und beendet auch die
+leistungsfreie Zeit nicht, wenn er etwas auszahlt. Vorbelegt ist das für Pflege, Ausland und Tagegeld.
 
 **`included_benefits` JSON-Beispiel:**
 
-Bildet die tarifspezifischen Erstattungsregeln je Leistungsbereich ab. Pro Baustein lassen sich
+Bildet die tarifspezifischen Erstattungsregeln je Leistungsbereich ab. Pro Leistungsbereich lassen sich
 die vier in der PKV-/Zusatzwelt üblichen Stellschrauben kombinieren: **Erstattungssatz** (Prozent),
 **Schwellen-Staffel** innerhalb eines Falls/Jahres (z.B. „bis 500 € zu 100 %, darüber 70 %"),
 **Summenbegrenzungen** (pro Fall / pro Jahr / lebenslang, optional altersabhängig) und die
@@ -1230,7 +1286,7 @@ Auswahl des Nutzers.
 ##### Generell nicht erstattungsfähige Rechnungen
 
 Manche Belege sind im Tarif **generell nicht erstattungsfähig** — der Regelfall ist eine reine
-Hilfsmittel-Rechnung (Sanitätshaus: Einlagen, Bandagen) in einem Tarif ohne Hilfsmittel-Baustein. Sie
+Hilfsmittel-Rechnung (Sanitätshaus: Einlagen, Bandagen) in einem Tarif, der keine Hilfsmittel abdeckt. Sie
 werden trotzdem vollständig erfasst; dafür braucht es **kein** Kennzeichen an der Rechnung:
 
 - Die Positionen tragen die `benefit_category`, für die der Tarif keine Regel hat. Die
@@ -1240,7 +1296,8 @@ werden trotzdem vollständig erfasst; dafür braucht es **kein** Kennzeichen an 
 - `total_amount` und `self_paid_amount` bleiben unverändert, die Kosten erscheinen also vollständig
   in der Jahresauswertung (Gesamtkosten, „Selbst getragen").
 - `eligible_amount = 0` heißt „nachweislich nichts erstattungsfähig", `NULL` dagegen „unbekannt"
-  (kein Tarif konfiguriert oder keine Positionen). Die UI unterscheidet beides: Bei
+  (kein Versicherungsbeginn, keine Positionen, oder einem Baustein, der Rechnungen bezahlt, fehlen
+  die Leistungen; `coverOf`). Die UI unterscheidet beides: Bei
   `eligible_amount = 0` und `submission = nicht_eingereicht` sagt die Rechnungsseite im Schritt
   Einreichung, dass der Tarif hierfür nichts erstattet, und lässt den Schritt Abrechnung weg;
   „Einreichen" rät zum Behalten, bleibt aber möglich. Der Zustand ist rein **abgeleitet** — es gibt
@@ -1668,13 +1725,13 @@ Zeitstempel eines Zahlungsereignisses trägt das vom Nutzer angegebene
 Beides läuft im Client, auf denselben Positionsdaten, in dieser Reihenfolge:
 
 1. **Je Position** bestimmt die Erstattungs-Engine den Leistungsbereich
-   (`benefit_category`) und daraus über den Tarifbaustein den erstattungsfähigen
-   Betrag `eligible_amount` (Kapitel 8.4). Fehlt der passende Baustein, ist das
-   Ergebnis `0 €` mit Begründung — die Kosten bleiben in der Gesamtsumme und im
+   (`benefit_category`) und daraus über die Leistungen der Tarifbausteine den
+   erstattungsfähigen Betrag `eligible_amount` (Kapitel 8.4). Steht der Bereich in keinem
+   Baustein, ist das Ergebnis `0 €` mit Begründung — die Kosten bleiben in der Gesamtsumme und im
    selbst getragenen Anteil.
 2. **Je versicherter Person und Leistungsjahr** (`treatment_date` der Position,
    nicht Rechnungs- oder Einreichungsdatum) aggregiert `aggregateByYear` daraus
-   `R_Y`. Rechnungen mit `review = neu` bleiben außen vor; der Submission-Track
+   `R_Y` je Baustein. Rechnungen mit `review = neu` bleiben außen vor; der Submission-Track
    entscheidet, ob ein Jahr als realisiert oder als Schätzung geführt wird.
 3. **Das Verdikt** rechnet die Günstigerprüfungs-Engine daraus für das ganze Jahr —
    einreichen oder selbst zahlen, all-or-nothing (Kapitel 8.5). Beim Einreichen
@@ -2079,8 +2136,8 @@ CI-Validierungsregeln und der Generierungs-Workflow — ist vollständig in
 ### 8.4 Erstattungs-Engine
 
 Die Günstigerprüfung setzt den Erstattungsbetrag $$R$$ (`eligible_amount`) als gegeben voraus.
-Dieser wird von der **Erstattungs-Engine** aus den `included_benefits` der versicherten Person und den
-geprüften Rechnungspositionen berechnet — sie übersetzt die tarifspezifischen Bausteine
+Dieser wird von der **Erstattungs-Engine** aus den `included_benefits` aller Tarifbausteine der
+versicherten Person und den geprüften Rechnungspositionen berechnet — sie übersetzt die Regeln des Tarifs
 (Erstattungssätze, Schwellen-Staffeln, Summengrenzen, Aufbaujahres-Staffel, Wartezeiten;
 siehe `included_benefits` in §5.5) in den konkret erstattungsfähigen Betrag.
 
@@ -2095,9 +2152,10 @@ interface ErstattungPosition {
 
 interface ErstattungInput {
   positions: ErstattungPosition[];  // aus dem GOÄ-Parser (charged_amount, benefitCategory)
-  benefits: IncludedBenefits;       // included_benefits der versicherten Person
+  benefits: IncludedBenefits;       // die included_benefits aller Bausteine zusammen (coverOf)
   invoiceDate: Date | string;       // nur Ersatz für Positionen ohne treatmentDate
   coverageStart: Date | string;     // Beginn des Versicherungsschutzes der Person (insured_persons.start_date)
+  laterStarts?: Partial<Record<BenefitCategory, string>>; // Beginn der Bereiche später hinzugekommener Bausteine
   birthDate?: Date | string | null; // Geburtsdatum, für altersabhängige limits (Alter am Leistungsdatum)
   priorClaims?: PriorClaims;        // je Fenster bereits ausgeschöpfte Volumina der übrigen Rechnungen
 }
@@ -2124,6 +2182,12 @@ interface ErstattungResult {
 }
 ```
 
+Was die Person abgedeckt hat, stellt `coverOf` (`packages/shared`, `utils/tariff.ts`) aus ihren
+Bausteinen zusammen. Es liefert `null`, der Betrag bleibt also unbekannt, solange der
+Versicherungsbeginn fehlt oder ein Baustein, der Rechnungen bezahlt, noch keine Leistungen hat: Ein
+Bereich, der nirgends steht, wird mit 0 € erstattet, und so darf ein nur noch nicht eingetragener
+nicht aussehen. Pflege, Ausland und Tagegeld brauchen keine Leistungen (`paysInvoices`).
+
 Die Positionen tragen ihre `benefitCategory` standardmäßig aus der Fee-Schedule-Tabelle
 (§8.3, `FeeEntry.benefitCategory`); fehlt dort eine (unbekannte Ziffer, Nicht-GOÄ/GOZ-Bereiche),
 greift der rechnungsweite Default aus `provider_type` (`defaultBenefitCategoryForProvider`:
@@ -2148,7 +2212,9 @@ Welchen Leistungsbereich eine Position hat, beantwortet genau ein Helfer,
 (unten) und zuletzt der `provider_type`-Default. Berechnungsschritte je Kategorie-Gruppe:
 
 1. **Wartezeit prüfen** — je Position: liegt ihr Leistungsdatum (ersatzweise `invoiceDate`) vor `coverageStart + waiting_period_months`,
-   ist der Betrag nicht erstattungsfähig (`appliedPct = 0`, `cappedBy = 'waiting_period'`).
+   ist der Betrag nicht erstattungsfähig (`appliedPct = 0`, `cappedBy = 'waiting_period'`). Bei einem
+   später hinzugekommenen Baustein zählen Wartezeit und Aufbaujahre ab dessen Beginn (`laterStarts`);
+   was davor behandelt wurde, erstattet er nicht.
 2. **Schwellen-Staffel (`tiers`) anwenden** — den Rechnungsbetrag entlang der `up_to`-Grenzen
    in Tranchen aufteilen und je Tranche mit `pct` erstatten.
 3. **Beihilfe berücksichtigen** — bei `beihilfe_satz > 0` deckt der Tarif nur die Restquote
@@ -2181,7 +2247,7 @@ ihre eigene Grenze nicht verbraucht). Beide Aufrufstellen — `InvoiceForm` (Pro
 |---|---|---|
 | `jahr` | je Leistungsjahr des `treatment_date` | Scope `jahr` |
 | `lebenslang` | gesamte Historie | Scope `lebenslang` |
-| `annual_staffel` | `treatment_date` ab `coverageStart` | kumuliertes Staffel-Limit |
+| `annual_staffel` | `treatment_date` ab `coverageStart`, bei einem späteren Baustein ab dessen Beginn | kumuliertes Staffel-Limit |
 
 Je Position zählt der realisierte `refund_amount`, sobald der Versicherer erstattet hat
 (`submission = erstattet`), sonst die Schätzung `eligible_amount` — dieselbe Regel wie in
@@ -2196,10 +2262,10 @@ in unterschiedliche Leistungsjahre fallen können. Verteilungsregel: **anteilig 
 `charged_amount`** innerhalb der Kategorie; eine Grenze aus Schritt 4 oder 5 kürzt nur die
 Positionen, für die sie gilt.
 
-Das Ergebnis (`eligibleAmount` gesamt bzw. je Position) fließt als `erstattungsBetrag` (= $$R$$) in
-die Günstigerprüfung (§8.5/§8.5.6) ein — dort aggregiert pro versicherter Person und Leistungsjahr.
+Das Ergebnis je Position fließt als $$R$$ in die Günstigerprüfung (§8.5/§8.5.6) ein — dort aggregiert
+pro versicherter Person, Leistungsjahr und Tarifbaustein.
 
-**Nicht gedeckte Leistungsbereiche.** Gibt es in `included_benefits` **keinen** Baustein für die
+**Nicht gedeckte Leistungsbereiche.** Gibt es in `included_benefits` **keinen** Eintrag für die
 `category` einer Positions-Gruppe, ist der Bereich nicht versichert: die Gruppe ergibt
 `eligibleAmount = 0`, `appliedPct = 0` und eine `note`, die den Bereich benennt. Das ist der Weg, auf
 dem generell nicht erstattungsfähige Rechnungen erfasst werden, ohne die Kennzahlen zu verfälschen
@@ -2264,11 +2330,18 @@ Person, über alle Rechnungen außer im Prüfstatus `review = neu`. Der pro Jahr
 | `nicht_eingereicht` / `eingereicht` | `eligible_amount` (Schätzung der Erstattungs-Engine §8.4) |
 | `review = neu` | — (ignoriert) |
 
+**Der Selbstbehalt gehört zum Baustein.** Hat eine Person mehrere Tarifbausteine, wird das Jahr je
+Baustein abgerechnet: Jede Position zählt bei dem Baustein, der sie bezahlt (`componentFor`, §5.5),
+und jeder zieht nur seinen eigenen Selbstbehalt ab. Eine Zahnrechnung verbraucht also nichts vom
+Selbstbehalt der Krankenversicherung. Die Entscheidung bleibt trotzdem **eine** je Person und Jahr,
+weil die Staffel alle Bausteine gemeinsam betrifft: Verglichen wird die Summe der Auszahlungen mit
+dem BRE-Verlust.
+
 **Anerkannt ist nicht ausgezahlt.** `refund_amount` ist der Betrag, den der Versicherer anerkennt.
 Solange der Selbstbehalt des Leistungsjahres nicht verbraucht ist, zieht er ihn davon ab, statt ihn
 zu überweisen. Die Auszahlung wird nicht erfasst, sondern abgeleitet
-(`apps/backend/src/lib/invoice-amounts.ts`): je versicherter Person und Leistungsjahr verbrauchen die
-erstatteten Rechnungen den Selbstbehalt in der Reihenfolge ihres Erstattungsdatums, ausgezahlt ist,
+(`apps/backend/src/lib/invoice-amounts.ts`): je Tarifbaustein und Leistungsjahr verbrauchen die
+erstatteten Rechnungen dessen Selbstbehalt in der Reihenfolge ihres Erstattungsdatums, ausgezahlt ist,
 was darüber hinausgeht. Daraus folgen der selbst getragene Anteil (Σ `charged_amount` − Auszahlung)
 und „Erstattet" in der Jahresauswertung. Beispiel: 60 € Rechnung, 50 € anerkannt, Selbstbehalt noch
 offen → ausgezahlt 0 €, selbst getragen 60 €. Der selbst getragene Anteil ist deshalb **nie**
@@ -2282,8 +2355,8 @@ und nichts überwiesen wird.
 | Variable | Quelle |
 |---|---|
 | $$R_Y$$ | Summe der maßgeblichen Positionsbeträge mit `treatment_date` in Jahr $$Y$$ (s. Tabelle oben) |
-| $$S$$ | Selbstbehalt p.a. der versicherten Person (`self_retention`) |
-| $$B(k)$$ | Jahres-BRE bei $$k$$ aufeinanderfolgenden leistungsfreien Jahren (aus `bre_structure`); $$B(0)=0$$ |
+| $$S$$ | Selbstbehalt p.a. (`self_retention`). Bei mehreren Bausteinen steht $$\max(0, R_Y - S)$$ für die Summe über die Bausteine: $$\sum_b \max(0, R_{Y,b} - S_b)$$ |
+| $$B(k)$$ | Jahres-BRE bei $$k$$ aufeinanderfolgenden leistungsfreien Jahren (aus `bre_structure`); $$B(0)=0$$. Im Prozent-Modus mit dem Beitrag des Leistungsjahrs, für das sie gezahlt wird |
 | $$s$$ | Aktuelle leistungsfreie Jahre vor $$Y$$ |
 | $$n_{\max}$$ | Höchste Staffel-Stufe |
 | $$i$$ | Diskontierungsrate (Standard: 3 % p.a.) |
@@ -2308,7 +2381,7 @@ als $$0$$ aus. Erst die Rechnung, die $$R_Y$$ über $$S$$ hebt, ist entscheidend
 **Sonderfall „Staffel bereits gebrochen":** Die Staffel für $$Y$$ ist erst dann unwiderruflich
 gebrochen, wenn die **bereits anerkannten** Beträge des Jahres den Selbstbehalt übersteigen —
 also die Summe der `refund_amount` über `erstattet`-Positionen mit `treatment_date` in $$Y$$ größer
-als $$S$$ ist. Dann ist die BRE für $$Y$$ versenkt: $$\text{NPV}(\Delta \text{BRE}) = 0$$ ⇒ für $$Y$$
+als $$S$$ ist, bei mehreren Bausteinen in einem, der für die BRE zählt. Dann ist die BRE für $$Y$$ versenkt: $$\text{NPV}(\Delta \text{BRE}) = 0$$ ⇒ für $$Y$$
 **alles einreichen**. Eine einzelne kleine Erstattung, die unter dem Selbstbehalt bleibt, bricht die
 Staffel **nicht**.
 
@@ -2365,11 +2438,10 @@ mehrjährige Hochklettern kostet.
 #### 8.5.6 Implementierung
 
 Die Engine arbeitet **pro versicherter Person × Leistungsjahr**. Ein vorgelagerter Aggregations-
-Helfer bündelt die Positionen aller Rechnungen (außer `neu`) nach Leistungsjahr und liefert je Jahr
-`R_Y` (statusabhängig: anerkannt vs. geschätzt) sowie die bereits **anerkannte**
-Summe `alreadyReimbursed` (Σ `refund_amount` der `erstattet`-Positionen). Ob damit die Staffel
-gebrochen ist, entscheidet erst der Vergleich mit dem Selbstbehalt in `calculateGCP` — der Helfer
-kennt `S` nicht und liefert daher die Summe, nicht das Verdikt.
+Helfer (`aggregateByYear`) bündelt die Positionen aller Rechnungen (außer `neu`) nach Leistungsjahr und
+Tarifbaustein und liefert je Paar `R_Y` (statusabhängig: anerkannt vs. geschätzt) sowie die bereits
+**anerkannte** Summe `alreadyReimbursed` (Σ `refund_amount` der `erstattet`-Positionen). `settleYear`
+rechnet daraus das Jahr ab: was ausgezahlt wird, ob das die Staffel bricht und ob sie es schon ist.
 
 ```typescript
 // guenstiger-pruefung.ts
@@ -2379,17 +2451,23 @@ kennt `S` nicht und liefert daher die Summe, nicht das Verdikt.
 interface GCP_LadderNPVInput {
   year: number;                    // Leistungsjahr Y
   breStructure: BREStructure;
-  monthlyPremium: number;
+  premiumOf: (year: number) => number; // Beitrag, aus dem die BRE eines Leistungsjahrs entsteht
   discountRate?: number;           // i — Default: 0.03
   claimFreeProbability?: number;   // p — Default: 0.7
   payoutMonth?: number;            // BRE-Auszahlungsmonat (1–12); Default: 7 (Juli)
   asOf?: DateInput;                // Stichtag; injizierbar (kein verstecktes Date.now())
 }
 
+// Ein Tarifbaustein in einem Leistungsjahr
+interface GCP_ComponentYear {
+  selfRetention: number;           // S des Bausteins (self_retention)
+  breRelevant: boolean;            // zählt für die BRE; sonst bricht seine Auszahlung die Staffel nicht
+  R_Y: number;                     // aggregiert über seine Positionen mit treatment_date in Y
+  alreadyReimbursed: number;       // davon bereits anerkannt, vor Selbstbehalt (Σ refund_amount)
+}
+
 interface GCP_YearInput extends GCP_LadderNPVInput {
-  erstattungsBetrag: number;       // R_Y — aggregiert über Positionen mit treatment_date in Y
-  alreadyReimbursed: number;       // bereits anerkannt für Y, vor Selbstbehalt (Σ refund_amount)
-  selbstbehalt: number;            // S — Selbstbehalt p.a. der Person (self_retention)
+  components: GCP_ComponentYear[]; // der Hauptbaustein zuerst
 }
 
 interface GCP_Result {
@@ -2397,12 +2475,12 @@ interface GCP_Result {
   netBenefitOfSubmitting: number;  // > 0 = Einreichen lohnt; ≤ 0 = selbst zahlen
   breakdown: {
     year: number;
-    relevantAmount: number;        // R_Y
-    selbstbehalt: number;          // S
-    refundAfterDeductible: number; // max(0, R_Y − S)
+    relevantAmount: number;        // R_Y über alle Bausteine
+    selbstbehalt: number;          // S, gegen das dieses Jahr gerechnet wird
+    refundAfterDeductible: number; // max(0, R_Y − S), je Baustein
     currentStreakYears: number;    // s
     alreadyReimbursed: number;     // bereits anerkannt für Y, vor Selbstbehalt
-    alreadyBroken: boolean;        // alreadyReimbursed > S ⇒ Staffel für Y unwiderruflich gebrochen
+    alreadyBroken: boolean;        // alreadyReimbursed > S in einem Baustein ⇒ Staffel für Y unwiderruflich gebrochen
     lostBREValue_NPV: number;      // Σ über j (= 0 unter Selbstbehalt ODER wenn bereits gebrochen)
     ladderTerms: Array<{           // Aufschlüsselung der NPV-Summe (Transparenz/UI)
       j: number;
@@ -2632,6 +2710,7 @@ Architecture Decision Record unter [`docs/adr/`](./adr/README.md).
 | [0022](./adr/0022-praxis-aus-dem-rechnungsnamen.md) | **Praxen entstehen aus den Rechnungen, und nur der gleiche Name verknüpft** | 5.2, 5.5, 6.1 (Issue #361) |
 | [0023](./adr/0023-ueberweisung-je-rechnung-girocode-im-client.md) | **Das Konto steht an der Rechnung, und der GiroCode entsteht im Browser** | 5.2, 5.5, 6.1 |
 | [0024](./adr/0024-abrechnungsstelle-aus-dem-zahlungsempfaenger.md) | **Abrechnungsstellen entstehen aus dem Empfänger der Rechnung** | 5.2, 5.4, 5.5 |
+| [0025](./adr/0025-tarifbausteine-mit-beitragsverlauf.md) | **Beitrag, Selbstbehalt und Leistungen gehören zum Tarifbaustein**, der Beitrag als Verlauf | 5.2, 5.4, 5.5, 8.4, 8.5 (Issues #363, #365) |
 
 Eine neue Entscheidung bekommt ein ADR nach der Vorlage dort **und** eine Zeile
 hier; eine geänderte wird nicht umgeschrieben, sondern durch ein neues ADR
@@ -2683,7 +2762,7 @@ Qualität
 | Q8 | Funktionale Eignung | Eine Rechnung enthält zwei Ziffern, die sich nach der Gebührenordnung ausschließen. | Beide Positionen werden mit Begründung beanstandet (`is_valid = false`, `flag_reason`). | Parser-Regelprüfung (8.3), Unit-Tests je Constraint-Typ |
 | Q9 | Funktionale Eignung | Eine Position wird mit einem Steigerungsfaktor über dem Regelhöchstsatz abgerechnet. | Beanstandung mit dem konkreten Grenzwert der Kategorie. | §5-Prüfung (8.3), Unit-Tests |
 | Q10 | Funktionale Eignung | Dieselben Rechnungsdaten werden mit demselben Stichtag zweimal bewertet. | Identisches Ergebnis — kein verstecktes `Date.now()`, keine Zufallsgröße. | injizierbarer `asOf` (8.8), Tests mit festem Stichtag |
-| Q11 | Funktionale Eignung | Eine Position gehört zu einem Leistungsbereich, für den der Tarif keinen Baustein hat. | `eligible_amount = 0` mit Begründung; die Kosten bleiben in der Gesamtsumme und im selbst getragenen Anteil, das Jahr wird nicht verfälscht. | Erstattungs-Engine (8.4), Unit-Tests |
+| Q11 | Funktionale Eignung | Eine Position gehört zu einem Leistungsbereich, den kein Tarifbaustein abdeckt. | `eligible_amount = 0` mit Begründung; die Kosten bleiben in der Gesamtsumme und im selbst getragenen Anteil, das Jahr wird nicht verfälscht. | Erstattungs-Engine (8.4), Unit-Tests |
 | Q12 | Benutzbarkeit | Der Nutzer zweifelt eine erkannte Position an. | Die Seitenvorschau hebt die Quellzeile hervor — am Bild, bei einer Textlayer-Seite in der Zeilenliste. | `InvoicePagePreview` (5.3, 6.1) |
 | Q13 | Benutzbarkeit | Eine Hauptroute wird mit einem Barrierefreiheits-Audit geprüft. | Keine `axe`-Verstöße; Tastaturbedienung der Dialoge und Formulare intakt. | `e2e/a11y.spec.ts` über alle Routen und Zustände plus Tastatur-/Fokus-Tests (8.7) |
 | Q14 | Benutzbarkeit | Ein Domänen-Helfer unter `src/lib/utils/**` wird ergänzt. | Die Abdeckung bleibt ≥ 90 % in allen vier Maßen. | v8-Schranke in der Vitest-Konfiguration, CI |
@@ -2704,6 +2783,10 @@ Qualität
 | Schlechte Vorlage (unscharf/dunkel/Reflexion) | ⚠️ Limitiert | Qualitätsprüfung vor dem OCR-Lauf warnt mit konkreten Hinweisen (§6.1, Issue #279); Schwellen sind heuristisch und nicht an einem Referenzkorpus kalibriert – die Warnung ist daher bewusst nie blockierend |
 | OCR-Bindung Lizenz | ✅ OK | `ppu-paddle-ocr` MIT, ONNX Runtime MIT [^6] |
 | SvelteKit Lizenz | ✅ OK | MIT |
+| Verlauf nur für Beiträge | ⚠️ Limitiert | Selbstbehalt und Leistungen eines Tarifbausteins gelten für alle Jahre; ändert sich einer, rechnen auch vergangene Jahre damit. Ein Baustein hat kein Enddatum |
+| Gemeinsamer Selbstbehalt mehrerer Bausteine | ❌ Nicht abbildbar | Er gehört immer zu genau einem Baustein (§8.5.1); teilen sich Ambulant und Zahn einen, erfasst man sie als einen Baustein `kranken` |
+| Auszahlung ohne Einfluss auf die BRE | ⚠️ Limitiert | Zahlen in einem Jahr ein Baustein mit und einer ohne `bre_relevant` aus, entscheidet die Günstigerprüfung über beide zusammen, statt den zweiten für sich einzureichen |
+| Mengen- und Intervall-Grenzen | ❌ Nicht abbildbar | Höchstzahl an Sitzungen im Jahr oder eine Brille alle 24 Monate (Issue #365) |
 
 ### 11.2 Technische Schulden
 
@@ -2732,9 +2815,9 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **PKV** | Private Krankenversicherung (im Unterschied zur gesetzlichen, GKV) | — |
 | **Person** | natürliche Person: Name, Geburtsdatum. Trägt **keine** versicherungsspezifischen Daten | `persons`, Route `/persons` |
 | **Versicherungsnehmer (VN)** | die Person, die den Vertrag hält und die Beiträge zahlt | `contracts.policyholder_id` |
-| **Versicherte Person** | eine Person mit eigenem Tarif, eigener KVNR, eigenem Selbstbehalt und eigener BRE auf einem Vertrag. Rechnungen und BRE-Perioden hängen hier, **nicht** am Vertrag | `insured_persons`, Route `/insured/[id]` |
+| **Versicherte Person** | eine Person mit eigener KVNR, eigener BRE und eigenen Tarifbausteinen auf einem Vertrag. Rechnungen und BRE-Perioden hängen hier, **nicht** am Vertrag | `insured_persons`, Route `/insured/[id]` |
 | **KVNR** | Krankenversichertennummer der versicherten Person | `insured_persons.kvnr` |
-| **Selbstbehalt (SB)** | vertraglich vereinbarter Eigenanteil **pro Kalenderjahr**, bis zu dem der Versicherer nicht leistet | `insured_persons.self_retention`, Größe `S` in 8.5.2 |
+| **Selbstbehalt (SB)** | vertraglich vereinbarter Eigenanteil **pro Kalenderjahr**, bis zu dem der Versicherer nicht leistet; je Tarifbaustein | `tariff_components.self_retention`, Größe `S` in 8.5.2 |
 | **Beitragsrückerstattung (BRE)** | Rückzahlung eines Teils der Jahresbeiträge, wenn im Leistungsjahr keine Erstattung in Anspruch genommen wurde. Meist als Staffel: je länger leistungsfrei, desto mehr Monatsbeiträge | `insured_persons.bre_structure`, `bre_periods`, `utils/bre.ts` |
 | **Leistungsfreiheit** | ein Jahr, in dem keine Erstattung beim Versicherer geltend gemacht wurde — Voraussetzung für die BRE | abgeleitet aus dem Submission-Track (6.2) |
 | **Aufbaujahr / Zahnstaffel** | Staffelstufen, die sich über mehrere Jahre aufbauen (BRE-Leiter bzw. das über Jahre steigende kumulierte Zahn-Limit) | `bre_structure.levels`, `included_benefits.benefits[].annual_staffel` |
@@ -2751,10 +2834,11 @@ Hier stehen die Begriffe, die dieses Dokument voraussetzt.
 | **Beihilfe** | Zuschuss des öffentlichen Dienstgebers zu Krankheitskosten; ergänzt einen PKV-Resttarif | `included_benefits`, Issue #36 |
 | **GiroCode** | QR-Code nach EPC069-12, aus dem eine Bank-App eine ausgefüllte Überweisung macht | `utils/giro-code.ts`, Kapitel 5.2 |
 | **Terminüberweisung** | vorgemerkte, noch nicht ausgeführte Zahlung — im Modell `payment = bezahlt` mit `paid_on` in der Zukunft, daher nie überfällig | 6.2, `utils/payment-due.ts` |
-| **Vertrag (Hauptvertrag)** | der Versicherungsschein: Versicherer, Vertragsnummer, Versicherungsnehmer und Laufzeit. Trägt **keine** Tarifdaten — die liegen je versicherter Person | `contracts`, Route `/contracts` |
+| **Vertrag (Hauptvertrag)** | der Versicherungsschein: Versicherer, Vertragsnummer, Versicherungsnehmer und Laufzeit. Trägt **keine** Tarifdaten — die liegen in den Bausteinen je versicherter Person | `contracts`, Route `/contracts` |
 | **Vollversicherung / Zusatztarif / Beihilfe** | die drei Vertragstypen: volle Absicherung der Krankheitskosten; Ergänzung einer anderen Absicherung (z. B. Zahn, stationär); Resttarif zum Beihilfe-Zuschuss des öffentlichen Dienstgebers | `contracts.type` |
-| **Tarifbaustein** | ein Leistungsbereich mit Erstattungssatz (und ggf. Staffel, Grenzen) im Tarif einer versicherten Person; der Baustein entscheidet, ob und zu welchem Satz ein Leistungsbereich erstattet wird | `insured_persons.included_benefits.benefits[]` |
-| **Erstattungssatz** | Prozentsatz, zu dem ein Tarifbaustein den erstattungsfähigen Betrag ersetzt (z. B. Zahnersatz 60 %, Zahnstaffel auf 80 %) | `included_benefits.benefits[].tiers[].pct`, Kapitel 8.4 |
+| **Tarifbaustein** | ein Teil des Versicherungsschutzes einer versicherten Person mit eigenem Beitrag, Selbstbehalt und eigenen Leistungen, z. B. Kranken-, Zahn- oder Pflegeversicherung; der erste ist der Hauptbaustein | `tariff_components`, `utils/tariff.ts`, Route `/insured/[id]/components/[componentId]` |
+| **Beitragsverlauf** | die Monatsbeiträge eines Tarifbausteins mit ihrem Beginn; jeder gilt bis zum nächsten | `tariff_components.premiums`, `premiumEntryAt`, `brePremiumOfYear` |
+| **Erstattungssatz** | Prozentsatz, zu dem ein Tarifbaustein die Kosten eines Leistungsbereichs ersetzt (z. B. Zahnersatz 60 %, Zahnstaffel auf 80 %) | `included_benefits.benefits[].tiers[].pct`, Kapitel 8.4 |
 | **Rechnungsposition** | eine abgerechnete Zeile der Rechnung: Ziffer, Leistungsdatum, Faktor, Betrag — die kleinste Einheit von Prüfung und Erstattung | `invoice_positions` |
 | **Praxis** | wer die Rechnung stellt, auch Labor, Apotheke oder Krankenhaus; entsteht mit der ersten Rechnung und merkt sich, unter welchen Schreibweisen sie gelesen wurde | `providers`, `provider_aliases`, Route `/providers/[id]` |
 | **Abrechnungsstelle** | wer für eine Praxis kassiert; entsteht, wenn eine Rechnung einen anderen Empfänger als die Praxis nennt | `billing_services`, Route `/billing-services/[id]` |

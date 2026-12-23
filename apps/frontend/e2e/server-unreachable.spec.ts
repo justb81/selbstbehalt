@@ -35,17 +35,15 @@ test.describe('Backend nicht erreichbar', () => {
     ).toBeVisible();
   });
 
-  test('/stats zeigt keine grüne Ampel aus fehlenden Roll-up-Daten', async ({ page }) => {
+  test('/stats zeigt keine grüne Ampel, wenn die Rechnungen fehlen', async ({ page }) => {
     await mockBackend(page, { populated: true });
-    await abortApi(page, '/api/stats/positions/');
+    await abortApi(page, '/api/invoices');
 
     await page.goto('/stats');
     await expect(page.getByRole('heading', { level: 1, name: 'Auswertung' })).toBeVisible();
 
-    await expect(
-      page.getByText('Selbstbehalt-Werte: 1 von 1 konnten nicht geladen werden.'),
-    ).toBeVisible();
-    // Ohne Roll-up darf gar keine Ampel gerendert werden — auch keine grüne.
+    await expect(page.getByText('Basisdaten: 1 von 3 konnten nicht geladen werden.')).toBeVisible();
+    // Ohne Rechnungen darf gar keine Ampel gerendert werden — auch keine grüne.
     await expect(page.getByText('Selbstbehalt-Ausschöpfung')).toHaveCount(0);
   });
 

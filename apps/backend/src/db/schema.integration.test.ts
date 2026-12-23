@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { uuid, type GoaeCategory } from '@selbstbehalt/shared';
-import { breLadder } from '@selbstbehalt/shared/testing';
+import { breLadder, fullCover, premium } from '@selbstbehalt/shared/testing';
 import { eq, getTableName } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 
@@ -26,6 +26,7 @@ import {
   persons,
   schema,
   submissions,
+  tariffComponents,
 } from './schema.js';
 import { useTestApp } from '../test/setup.js';
 
@@ -68,12 +69,10 @@ describe('entity chain', () => {
         contract_id: contract.id,
         person_id: person.id,
         kvnr: 'A123456789',
-        monthly_premium: 400,
       })
       .returning()
       .get();
     // DEFAULT 0 applied by the DB.
-    expect(insured.self_retention).toBe(0);
 
     const invoice = db
       .insert(invoices)
@@ -122,7 +121,7 @@ describe('entity chain', () => {
     expect(readBack[0]?.goae_number).toBe('0340');
   });
 
-  it('stores and round-trips JSON columns (bre_structure, included_benefits)', () => {
+  it('stores and round-trips JSON columns (bre_structure, included_benefits, premiums)', () => {
     const { db } = ctx;
     const person = db.insert(persons).values({ name: 'JSON Tester' }).returning().get();
     const contract = db
@@ -140,8 +139,16 @@ describe('entity chain', () => {
       .values({
         contract_id: contract.id,
         person_id: person.id,
-        monthly_premium: 80,
         bre_structure: breLadder('2025-01-01', 1),
+      })
+      .returning()
+      .get();
+    const cover = db
+      .insert(tariffComponents)
+      .values({
+        insured_person_id: insured.id,
+        kind: 'zahn',
+        premiums: premium(80),
         included_benefits: {
           benefits: [
             { category: 'zahnbehandlung', tiers: [{ up_to: null, pct: 90 }] },
@@ -153,8 +160,10 @@ describe('entity chain', () => {
       .get();
 
     expect(insured.bre_structure?.levels[0]?.bre_years).toBe(1);
-    expect(insured.included_benefits?.benefits[0]?.category).toBe('zahnbehandlung');
-    expect(insured.included_benefits?.benefits[1]?.tiers?.[0]?.pct).toBe(100);
+    expect(cover.included_benefits?.benefits[0]?.category).toBe('zahnbehandlung');
+    expect(cover.included_benefits?.benefits[1]?.tiers?.[0]?.pct).toBe(100);
+    expect(cover.premiums).toEqual(premium(80));
+    expect(cover).toMatchObject({ self_retention: 0, bre_relevant: true });
   });
 
   it('cascades deletes from contract down to insured persons, invoices and positions', () => {
@@ -167,6 +176,7 @@ describe('entity chain', () => {
     db.delete(contracts).run();
 
     expect(db.select().from(insuredPersons).all()).toHaveLength(0);
+    expect(db.select().from(tariffComponents).all()).toHaveLength(0);
     expect(db.select().from(invoices).all()).toHaveLength(0);
     expect(db.select().from(invoicePositions).all()).toHaveLength(0);
     expect(db.select().from(invoiceStatusEvents).all()).toHaveLength(0);
@@ -188,10 +198,7 @@ describe('entity chain', () => {
       .returning()
       .get();
     const insure = () =>
-      db
-        .insert(insuredPersons)
-        .values({ contract_id: contract.id, person_id: person.id, monthly_premium: 400 })
-        .run();
+      db.insert(insuredPersons).values({ contract_id: contract.id, person_id: person.id }).run();
     insure();
     expect(insure).toThrow();
   });
@@ -252,7 +259,7 @@ describe('migration 0005 — non-fee-schedule base_amount backfill', () => {
       .get();
     const insured = db
       .insert(insuredPersons)
-      .values({ contract_id: contract.id, person_id: person.id, monthly_premium: 100 })
+      .values({ contract_id: contract.id, person_id: person.id })
       .returning()
       .get();
     const invoice = db
@@ -382,7 +389,7 @@ describe('migration 0010 — bre_structure level keys', () => {
       .get();
     const { id } = db
       .insert(insuredPersons)
-      .values({ contract_id: contract.id, person_id: person.id, monthly_premium: 100 })
+      .values({ contract_id: contract.id, person_id: person.id })
       .returning()
       .get();
     ctx.handle.sqlite
@@ -555,6 +562,76 @@ describe('migration 0014 — billing services', () => {
       { id: 'b', billing_service_id: id, payee_name: 'Muster-Abrechnung GmbH' },
       { id: 'c', billing_service_id: null, payee_name: null },
     ]);
+    expect(sqlite.pragma('foreign_key_check')).toEqual([]);
+    sqlite.close();
+  });
+});
+
+describe('migration 0015 — tariff components', () => {
+  it('turns the cover of every insured person into one component, losing nothing', () => {
+    const sqlite = databaseBefore('0015_tariff_components');
+    const dental = JSON.stringify(fullCover('zahnersatz'));
+    sqlite.exec(`
+      INSERT INTO contracts (id, policyholder_id, insurer_name, type, start_date, created_at)
+        VALUES ('z', 'p', 'Y', 'zusatztarif', '2021-04-01', '2026-01-01T00:00:00Z');
+      INSERT INTO persons (id, name, created_at) VALUES ('q', 'Lea', '2026-01-01T00:00:00Z');
+      UPDATE insured_persons SET kvnr = 'A123456780', notes = 'Notiz' WHERE id = 'ip';
+      INSERT INTO insured_persons
+        (id, contract_id, person_id, tariff_name, monthly_premium, self_retention,
+         included_benefits, start_date, created_at)
+        VALUES
+        ('zp', 'z', 'p', 'Zahn Plus', 32.4, 50, '${dental}', '2022-01-01', '2026-01-01T00:00:00Z'),
+        ('zq', 'z', 'q', NULL, 0, 0, NULL, NULL, '2026-01-01T00:00:00Z');
+      INSERT INTO invoices
+        (id, insured_person_id, invoice_date, provider_name, total_amount, created_at)
+        VALUES ('a', 'ip', '2026-01-10', 'Klinik am Park', 10, '2026-01-01T00:00:00Z');
+    `);
+    sqlite.exec(migrationSql('0015_tariff_components'));
+
+    const rows = sqlite
+      .prepare('SELECT * FROM tariff_components ORDER BY insured_person_id')
+      .all() as Record<string, unknown>[];
+    expect(
+      rows.map((row) => ({
+        ...row,
+        premiums: JSON.parse(row.premiums as string),
+        included_benefits: JSON.parse((row.included_benefits as string) ?? 'null'),
+      })),
+    ).toMatchObject([
+      {
+        insured_person_id: 'ip',
+        kind: 'kranken',
+        tariff_name: null,
+        self_retention: 0,
+        bre_relevant: 1,
+        included_benefits: null,
+        // Without a start of its own the cover began with the contract.
+        premiums: premium(100),
+      },
+      {
+        insured_person_id: 'zp',
+        kind: 'zahn',
+        tariff_name: 'Zahn Plus',
+        self_retention: 50,
+        start_date: null,
+        included_benefits: fullCover('zahnersatz'),
+        premiums: premium(32.4, '2022-01-01'),
+      },
+      { insured_person_id: 'zq', kind: 'sonstiges', premiums: premium(0, '2021-04-01') },
+    ]);
+    for (const { id } of rows) expect(uuid.safeParse(id).success).toBe(true);
+    expect(sqlite.prepare("SELECT * FROM insured_persons WHERE id = 'ip'").get()).toEqual({
+      id: 'ip',
+      contract_id: 'c',
+      person_id: 'p',
+      kvnr: 'A123456780',
+      bre_structure: null,
+      start_date: null,
+      end_date: null,
+      notes: 'Notiz',
+      created_at: '2026-01-01T00:00:00Z',
+    });
+    expect(sqlite.prepare('SELECT count(*) FROM invoices').pluck().get()).toBe(1);
     expect(sqlite.pragma('foreign_key_check')).toEqual([]);
     sqlite.close();
   });

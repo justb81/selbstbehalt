@@ -5,7 +5,7 @@
  *
  * Some invoices are generally non-reimbursable under the tariff — the typical case
  * is a pure Hilfsmittel-Rechnung (Sanitätshaus: Einlagen, Bandagen) in a tariff
- * without a Hilfsmittel-Baustein. They are still recorded: their cost belongs in the
+ * that does not cover Hilfsmittel. They are still recorded: their cost belongs in the
  * Jahresauswertung and they are a real payment obligation. What must **not** happen
  * is that they look like unfinished work in the Einreichungs-Track, or that their
  * amount lands in `R_Y` and consumes the Selbstbehalt.
@@ -30,8 +30,8 @@ export type ReimbursabilityInvoice = Pick<Invoice, 'eligible_amount' | 'status'>
  *
  * Three cases it deliberately excludes:
  *  - `eligible_amount === null` means **unknown**, not zero: the insured person has no
- *    `included_benefits`/`start_date`, or the invoice has no positions. Strict `=== 0`
- *    keeps those on the ordinary "nicht eingereicht" path.
+ *    `start_date` or a Tarifbaustein lacks its benefits (`coverOf`), or the invoice has no
+ *    positions. Strict `=== 0` keeps those on the ordinary "nicht eingereicht" path.
  *  - An already `eingereicht`/`erstattet` invoice was evidently worth submitting;
  *    its history wins over the estimate.
  *  - A mixed invoice (GOÄ 400 € + Hilfsmittel 300 €) has `eligible_amount = 400` and

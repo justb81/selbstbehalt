@@ -5,11 +5,11 @@
 // with invoices, submissions and BRE periods spanning several years, then the
 // year roll-up and the BRE history are asserted against the known totals.
 
-import { breLadder } from '@selbstbehalt/shared/testing';
+import { breLadder, fullCover, premium } from '@selbstbehalt/shared/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { brePeriods, insuredPersons, invoicePositions, invoices } from '../db/schema.js';
-import { seedInsured, useTestApp } from '../test/setup.js';
+import { brePeriods, invoicePositions, invoices, tariffComponents } from '../db/schema.js';
+import { seedComponent, seedInsured, useTestApp } from '../test/setup.js';
 
 const ctx = useTestApp();
 let insuredPersonId: string;
@@ -147,7 +147,7 @@ describe('GET /api/stats/year/:year', () => {
   });
 
   it('counts as refund only what was paid out after the Selbstbehalt', async () => {
-    ctx.db.update(insuredPersons).set({ self_retention: 100 }).run();
+    ctx.db.update(tariffComponents).set({ self_retention: 100 }).run();
 
     // 2025: anerkannt 80 € < 100 € Selbstbehalt — nothing was transferred.
     expect(await (await ctx.app.request('/api/stats/year/2025')).json()).toMatchObject({
@@ -183,15 +183,10 @@ describe('GET /api/stats/year/:year', () => {
 
 describe('GET /api/stats/bre/:insuredPersonId', () => {
   /** A further insured person on a Zusatztarif of their own. */
-  const makeInsured = (
-    name: string,
-    insurerName: string,
-    insured: Partial<typeof insuredPersons.$inferInsert>,
-  ) =>
+  const makeInsured = (name: string, insurerName: string) =>
     seedInsured(ctx.db, {
       person: { name },
       contract: { insurer_name: insurerName, type: 'zusatztarif' },
-      insured,
     }).insuredPersonId;
 
   it('returns the ladder progression with helper-computed projections', async () => {
@@ -210,9 +205,32 @@ describe('GET /api/stats/bre/:insuredPersonId', () => {
     });
   });
 
+  it('projects each year from the premium of the components that count', async () => {
+    ctx.db
+      .update(tariffComponents)
+      .set({
+        premiums: [
+          { valid_from: '2020-01-01', monthly_premium: 200 },
+          { valid_from: '2026-01-01', monthly_premium: 230 },
+        ],
+      })
+      .run();
+    seedComponent(ctx.db, insuredPersonId, { kind: 'zahn', premiums: premium(20) });
+    seedComponent(ctx.db, insuredPersonId, {
+      kind: 'pflege',
+      bre_relevant: false,
+      premiums: premium(50),
+    });
+
+    const body = await (await ctx.app.request(`/api/stats/bre/${insuredPersonId}`)).json();
+    expect(body.years.map((y: { projected_bre: number }) => y.projected_bre)).toEqual([
+      220, 220, 500,
+    ]);
+  });
+
   it('falls back to the stored projection when the insured person has no bre_structure', async () => {
     const db = ctx.db;
-    const bareId = makeInsured('Max', 'Allianz', { monthly_premium: 50 });
+    const bareId = makeInsured('Max', 'Allianz');
     db.insert(brePeriods)
       .values([
         {
@@ -235,7 +253,7 @@ describe('GET /api/stats/bre/:insuredPersonId', () => {
   });
 
   it('returns an empty history for an insured person without BRE periods', async () => {
-    const freshId = makeInsured('Lea', 'Barmenia', { monthly_premium: 300 });
+    const freshId = makeInsured('Lea', 'Barmenia');
     const res = await ctx.app.request(`/api/stats/bre/${freshId}`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ insured_person_id: freshId, years: [] });
@@ -316,7 +334,6 @@ describe('GET /api/stats/positions/:insuredPersonId', () => {
     const { insuredPersonId: freshId } = seedInsured(ctx.db, {
       person: { name: 'Lea' },
       contract: { insurer_name: 'Barmenia', type: 'zusatztarif' },
-      insured: { monthly_premium: 300 },
     });
 
     const res = await ctx.app.request(`/api/stats/positions/${freshId}`);
@@ -335,12 +352,12 @@ describe('GET /api/stats/reductions', () => {
     const db = ctx.db;
     const { insuredPersonId: insuredA } = seedInsured(db, {
       person: { name: 'Person A' },
-      insured: { tariff_name: 'Komfort' },
+      cover: { tariff_name: 'Komfort' },
     });
     const { insuredPersonId: insuredB } = seedInsured(db, {
       person: { name: 'Person B' },
       contract: { insurer_name: 'Allianz' },
-      insured: { monthly_premium: 150, tariff_name: 'Basis' },
+      cover: { tariff_name: 'Basis' },
     });
 
     const invA = db
@@ -442,6 +459,49 @@ describe('GET /api/stats/reductions', () => {
         eligible_amount: 40,
       })
       .run();
+  });
+
+  it('credits a position to the tariff of the component that covers its area', async () => {
+    const { insuredPersonId: personId } = seedInsured(ctx.db, {
+      person: { name: 'Person C' },
+      cover: { tariff_name: 'Ambulant C' },
+    });
+    seedComponent(ctx.db, personId, {
+      kind: 'zahn',
+      tariff_name: 'Zahn C',
+      included_benefits: fullCover('zahnbehandlung', 'zahnersatz'),
+    });
+    const { id } = ctx.db
+      .insert(invoices)
+      .values({
+        insured_person_id: personId,
+        invoice_date: '2026-05-01',
+        provider_name: 'Dr. Zahn',
+        total_amount: 60,
+      })
+      .returning()
+      .get();
+    const line = { invoice_id: id, goae_number: '1', treatment_date: '2026-05-01', multiplier: 1 };
+    ctx.db
+      .insert(invoicePositions)
+      .values(
+        (['zahnbehandlung', 'zahnersatz', null] as const).map((benefit_category, i) => ({
+          ...line,
+          base_amount: 20,
+          charged_amount: 20,
+          eligible_amount: 20,
+          refund_amount: 10 + i,
+          benefit_category,
+        })),
+      )
+      .run();
+    await markReimbursed(id);
+
+    const body = await (await ctx.app.request('/api/stats/reductions?group_by=tariff')).json();
+    const refundOf = (tariff: string) =>
+      body.groups.find((g: { group: string | null }) => g.group === tariff)?.refund_amount;
+    expect(refundOf('Zahn C')).toBe(21);
+    expect(refundOf('Ambulant C')).toBe(12);
   });
 
   it('groups the Kürzungs-Roll-up by tariff', async () => {

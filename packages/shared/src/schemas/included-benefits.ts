@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Structured `insured_persons.included_benefits` (stored as JSON TEXT, §5.5).
+// Structured `tariff_components.included_benefits` (stored as JSON TEXT, §5.5).
 // Per-category tariff reimbursement rules — the data the Erstattungs-Engine
-// (§8.4) turns into a concrete `eligible_amount` per insured person. Each
+// (§8.4) turns into a concrete `eligible_amount`. Each
 // benefit block combines the four usual PKV/Zusatz knobs:
 //   - Erstattungssatz / Schwellen-Staffel (`tiers`),
 //   - Summengrenzen (`limits`, per case / year / lifelong, optionally age-bound),
@@ -146,7 +146,7 @@ function validateAnnualStaffel(
   }
 }
 
-/** Structured `insured_persons.included_benefits` (stored as JSON TEXT). */
+/** Structured `tariff_components.included_benefits` (stored as JSON TEXT). */
 export const includedBenefitsSchema = z
   .object({
     benefits: z.array(includedBenefitSchema),

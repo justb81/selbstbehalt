@@ -110,10 +110,31 @@ describe('/api/mcp', () => {
     const insured = await call(client, 'create_insured', {
       contract_id: contract.id,
       person_id: person.id,
-      monthly_premium: 400,
-      self_retention: 500,
+      components: [
+        {
+          kind: 'kranken',
+          self_retention: 500,
+          premiums: [{ valid_from: '2020-01-01', monthly_premium: 400 }],
+        },
+      ],
     });
     expect(insured.isError).toBe(false);
+
+    const care = await call(client, 'add_tariff_component', {
+      insured_person_id: insured.body.id,
+      kind: 'pflege',
+      premiums: [{ valid_from: '2020-01-01', monthly_premium: 40 }],
+    });
+    expect(care.body.insured_person_id).toBe(insured.body.id);
+    const raised = await call(client, 'set_contract_premiums', {
+      id: contract.id,
+      valid_from: '2026-01-01',
+      premiums: [{ component_id: care.body.id, monthly_premium: 45 }],
+    });
+    expect(raised.body[0].components[1].premiums).toHaveLength(2);
+    expect((await call(client, 'delete_tariff_component', { id: care.body.id })).isError).toBe(
+      false,
+    );
 
     const invoice = await call(client, 'create_invoice', {
       insured_person_id: insured.body.id,

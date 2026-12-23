@@ -264,12 +264,12 @@ test (below) fails if it is ever removed.
 |---|---|---|---|
 | `persons` | `DELETE /api/persons/:id` | Cascade **two** ways: `contracts.policyholder_id` and `insured_persons.person_id` → transitively everything below | **Yes** — `persons.test.ts` |
 | `contracts` | `DELETE /api/contracts/:id` | `insured_persons.contract_id` → invoices → positions/status-events/submissions; + bre_periods | **Yes** — `contracts.test.ts`, `schema.integration.test.ts` |
-| `insured_persons` | `DELETE /api/insured/:id` | `invoices.insured_person_id`, `bre_periods.insured_person_id` | **Yes** — `insured.test.ts`, integration |
+| `insured_persons` | `DELETE /api/insured/:id` | `invoices.insured_person_id`, `bre_periods.insured_person_id`, `tariff_components.insured_person_id` | **Yes** — `insured.test.ts`, integration |
 | `invoices` | `DELETE /api/invoices/:id` | `invoice_positions`, `invoice_status_events`, `submissions` | **Yes** — `invoices.test.ts`, integration |
 | `invoice_positions` | via invoice cascade | `ON DELETE CASCADE` from `invoices` | integration |
 | `invoice_status_events` | via invoice cascade | `ON DELETE CASCADE` from `invoices` | integration |
 | `submissions` | via invoice cascade | `ON DELETE CASCADE` from `invoices` | integration |
-| `bre_periods` | via insured cascade | `ON DELETE CASCADE` from `insured_persons` | integration |
+| `bre_periods`, `tariff_components` | via insured cascade; a single component also with `DELETE /api/tariff-components/:id` | `ON DELETE CASCADE` from `insured_persons` | integration, `tariff-components.test.ts` |
 | `providers`, `billing_services` | `DELETE /api/providers/:id`, `DELETE /api/billing-services/:id`; refused (409) while an invoice names them | with their last invoice, see below | **Yes** — `providers.test.ts`, `billing-services.test.ts`, `cascade-delete.test.ts` |
 
 The child/audit tables (positions, status-events, submissions, BRE periods) are
@@ -332,7 +332,7 @@ Each row of the architecture doc's data-category table (§8.1), checked against 
 | Strukturierte Rechnungsdaten (JSON) | Backend (SQLite), keine Bilder | ✅ `invoices` + `invoice_positions`: metadata/numeric/text only. |
 | GOÄ-Ziffern & Beträge | Backend (SQLite) | ✅ In `invoice_positions`; GOÄ lookup tables are static local JSON. |
 | Überweisungsdaten (IBAN, Empfänger, Verwendungszweck) | Backend (SQLite) | ✅ Text columns of `invoices`: the payee's account, never the user's. The GiroCode is not stored (§3). |
-| Vertragsangaben | Backend (SQLite) | ✅ `contracts`, `insured_persons`. |
+| Vertragsangaben | Backend (SQLite) | ✅ `contracts`, `insured_persons`, `tariff_components`. |
 
 No category is stored anywhere the table doesn't allow; images are stored
 nowhere at all.

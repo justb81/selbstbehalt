@@ -6,7 +6,12 @@ import type {
   InvoiceStatus,
   InvoiceWithPositions,
 } from '@selbstbehalt/shared';
-import { invoiceStatus, STEIGERUNG_FLAG_REASON } from '@selbstbehalt/shared/testing';
+import {
+  insuredPerson,
+  invoiceStatus,
+  premium,
+  STEIGERUNG_FLAG_REASON,
+} from '@selbstbehalt/shared/testing';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -69,16 +74,14 @@ function invoice(id: string, { status, ...over }: InvoiceOver = {}): InvoiceWith
 const paid = { payment: 'bezahlt', paid_on: '2026-06-05' } as const;
 const flagged = [position({ is_valid: false, flag_reason: STEIGERUNG_FLAG_REASON })];
 
-const person = (over: Partial<InsuredPerson> = {}): InsuredPerson =>
-  ({
+const person = (over: Partial<InsuredPerson> = {}) =>
+  insuredPerson({
     id: 'ip-anna',
     person_id: 'p-anna',
     person_name: 'Anna Muster',
-    self_retention: 300,
-    monthly_premium: 400,
-    bre_structure: null,
+    cover: { self_retention: 300, premiums: premium(400) },
     ...over,
-  }) as InsuredPerson;
+  });
 
 function groups(
   invoices: InvoiceWithPositions[],

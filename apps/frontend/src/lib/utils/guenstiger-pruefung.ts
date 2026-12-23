@@ -8,7 +8,8 @@
  * One of the two domain-critical algorithms (see docs/architecture.md §8.4/§8.5, CLAUDE.md).
  * Engine redesign (issue #140): the decision now falls **per versicherter Person
  * × Leistungsjahr** instead of per invoice. The Selbstbehalt (deductible) is
- * an annual figure applied once to the full year's eligible amount; the BRE loss
+ * an annual figure of each Tarifbaustein, applied once to the year's eligible amount
+ * that falls into it ({@link settleYear}); the BRE loss
  * is discounted to the payout date of the **service year** (July of Y+1 by
  * default), not to the current calendar year-end.
  *
@@ -53,15 +54,18 @@
  */
 
 import {
+  componentFor,
   formatEur,
   getCurrentStreakYears,
+  leistungsjahrOf,
   projectedBREForStreak,
   roundCents,
   toCalendarDate,
+  type BenefitCategory,
   type BREStructure,
   type DateInput,
   type InvoiceStatus,
-  leistungsjahrOf,
+  type TariffComponent,
 } from '@selbstbehalt/shared';
 
 /** Default annual discount rate for the NPV of the forfeited BRE (architecture §8.5.2). */
@@ -81,68 +85,134 @@ export interface GCP_InvoiceData {
   status: Pick<InvoiceStatus, 'review' | 'submission'>;
   positions: Array<{
     treatment_date: string;
+    benefit_category?: BenefitCategory | null;
     eligible_amount?: number | null;
     refund_amount?: number | null;
   }>;
+}
+
+/** What the engine reads of a Tarifbaustein. */
+export type GCP_Component = Pick<
+  TariffComponent,
+  'self_retention' | 'bre_relevant' | 'included_benefits'
+>;
+
+/** One Tarifbaustein in one Leistungsjahr. */
+export interface GCP_ComponentYear {
+  /** Its annual deductible in EUR (`tariff_components.self_retention`). */
+  selfRetention: number;
+  /**
+   * Whether it counts for the BRE (`tariff_components.bre_relevant`). One that does not
+   * neither raises the refund nor ends the streak when it pays out.
+   */
+  breRelevant: boolean;
+  /**
+   * Relevant amount (architecture §8.5.1): recognised amount for reimbursed
+   * (`submission = erstattet`) invoices, `eligible_amount` estimate otherwise.
+   */
+  R_Y: number;
+  /**
+   * Amounts already recognised, before the deductible — Σ `refund_amount` over
+   * `erstattet` positions. The streak is gone only once they exceed the deductible.
+   */
+  alreadyReimbursed: number;
 }
 
 /** Aggregated treatment-year data for one person, produced by {@link aggregateByYear}. */
 export interface GCP_YearAggregate {
   /** Service year (Leistungsjahr Y). */
   year: number;
-  /**
-   * Relevant amount R_Y for year Y (architecture §8.5.1): recognised amount for reimbursed
-   * (`submission = erstattet`) invoices, `eligible_amount` estimate otherwise.
-   */
-  R_Y: number;
-  /**
-   * Amounts already recognised for year Y, before the deductible — Σ `refund_amount`
-   * over `erstattet` positions. Whether this breaks the BRE streak depends on S: the
-   * streak is gone only once `alreadyReimbursed` exceeds S (see {@link calculateGCP}).
-   * The aggregation itself doesn't know S, so it reports the sum, not the verdict.
-   */
-  alreadyReimbursed: number;
+  /** In the order of the person's components, the main one first. */
+  components: GCP_ComponentYear[];
+}
+
+/** A Leistungsjahr without any invoice: a real zero for every component. */
+export function emptyYear(components: readonly GCP_Component[]): GCP_ComponentYear[] {
+  return components.map((component) => ({
+    selfRetention: component.self_retention,
+    breRelevant: component.bre_relevant,
+    R_Y: 0,
+    alreadyReimbursed: 0,
+  }));
 }
 
 /**
- * Aggregate invoice positions by service year (Leistungsjahr = `treatment_date` year).
+ * Aggregate invoice positions by service year (Leistungsjahr = `treatment_date` year) and
+ * the person's Tarifbaustein that covers them (`componentFor`).
  *
  * Rules (architecture §8.5.1):
  * - Skips unreviewed invoices (`review = neu`).
  * - Reimbursed invoices (`submission = erstattet`) contribute `refund_amount` per
  *   position (recognised by the insurer); all other reviewed invoices contribute
  *   `eligible_amount` (estimate). The payment track is irrelevant here.
- * - `alreadyReimbursed` sums `refund_amount` over `erstattet` positions per year;
- *   the caller compares it against the Selbstbehalt to decide whether the streak
- *   is already broken — a small refund that stays under S does *not* break it.
  */
-export function aggregateByYear(invoices: GCP_InvoiceData[]): GCP_YearAggregate[] {
-  const byYear = new Map<number, { R_Y: number; alreadyReimbursed: number }>();
+export function aggregateByYear(
+  invoices: readonly GCP_InvoiceData[],
+  components: readonly GCP_Component[],
+): GCP_YearAggregate[] {
+  const byYear = new Map<number, GCP_ComponentYear[]>();
 
   for (const invoice of invoices) {
     if (invoice.status.review === 'neu') continue;
+    const reimbursed = invoice.status.submission === 'erstattet';
 
     for (const position of invoice.positions) {
       const year = leistungsjahrOf(position.treatment_date);
-      const entry = byYear.get(year) ?? { R_Y: 0, alreadyReimbursed: 0 };
+      const parts = byYear.get(year) ?? emptyYear(components);
+      byYear.set(year, parts);
 
-      if (invoice.status.submission === 'erstattet') {
-        const refund = position.refund_amount ?? 0;
-        entry.R_Y += refund;
-        entry.alreadyReimbursed += refund;
-      } else {
-        entry.R_Y += position.eligible_amount ?? 0;
-      }
-
-      byYear.set(year, entry);
+      const component = componentFor(components, position.benefit_category);
+      const part = component && parts[components.indexOf(component)];
+      if (!part) continue;
+      const amount = (reimbursed ? position.refund_amount : position.eligible_amount) ?? 0;
+      part.R_Y = roundCents(part.R_Y + amount);
+      if (reimbursed) part.alreadyReimbursed = roundCents(part.alreadyReimbursed + amount);
     }
   }
 
-  return Array.from(byYear.entries()).map(([year, { R_Y, alreadyReimbursed }]) => ({
-    year,
-    R_Y: roundCents(R_Y),
-    alreadyReimbursed: roundCents(alreadyReimbursed),
-  }));
+  return Array.from(byYear, ([year, parts]) => ({ year, components: parts }));
+}
+
+/** A Leistungsjahr after every component's deductible has been taken off. */
+export interface GCP_Settlement {
+  /** R_Y over all components in EUR. */
+  relevantAmount: number;
+  /** Already recognised over all components in EUR, before the deductibles. */
+  alreadyReimbursed: number;
+  /** Σ max(0, R − S) over the components in EUR. */
+  refundAfterDeductible: number;
+  /**
+   * The deductible S the year is measured against in EUR. For a person with one component
+   * that is its own. With several, the ones without costs play no part: S is what the
+   * year's amounts are credited against, plus {@link openDeductible} while nothing is paid
+   * out. So `refundAfterDeductible = max(0, relevantAmount − selbstbehalt)` always holds.
+   */
+  selbstbehalt: number;
+  /** What is left of the main component's deductible, where further costs are expected. */
+  openDeductible: number;
+  /** Whether a payout ends the BRE streak: a component that counts for it pays out. */
+  breaksStreak: boolean;
+  /** Whether the recognised amounts alone already did so, irrevocably. */
+  alreadyBroken: boolean;
+}
+
+/** Settle a Leistungsjahr component by component (architecture §8.5.1). */
+export function settleYear(components: readonly GCP_ComponentYear[]): GCP_Settlement {
+  const sum = (of: (part: GCP_ComponentYear) => number) =>
+    roundCents(components.reduce((total, part) => total + of(part), 0));
+  const main = components[0];
+  const refundAfterDeductible = sum((c) => Math.max(0, c.R_Y - c.selfRetention));
+  const credited = sum((c) => Math.min(c.R_Y, c.selfRetention));
+  const openDeductible = main ? roundCents(Math.max(0, main.selfRetention - main.R_Y)) : 0;
+  return {
+    relevantAmount: sum((c) => c.R_Y),
+    alreadyReimbursed: sum((c) => c.alreadyReimbursed),
+    refundAfterDeductible,
+    selbstbehalt: refundAfterDeductible > 0 ? credited : roundCents(credited + openDeductible),
+    openDeductible,
+    breaksStreak: components.some((c) => c.breRelevant && c.R_Y > c.selfRetention),
+    alreadyBroken: components.some((c) => c.breRelevant && c.alreadyReimbursed > c.selfRetention),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -175,17 +245,17 @@ export interface GCP_Result {
     year: number;
     /** Relevant amount R_Y for the year in EUR (aggregated over all its invoices). */
     relevantAmount: number;
-    /** Annual deductible S in EUR. */
+    /** Annual deductible S in EUR ({@link GCP_Settlement.selbstbehalt}). */
     selbstbehalt: number;
-    /** max(0, R_Y − S) in EUR. */
+    /** max(0, R_Y − S) in EUR, component by component. */
     refundAfterDeductible: number;
     /** Completed claim-free years s before year Y. */
     currentStreakYears: number;
     /** Amounts already recognised for Y in EUR, before the deductible (Σ `refund_amount`). */
     alreadyReimbursed: number;
     /**
-     * Whether the BRE streak for year Y is already, irrevocably gone — i.e.
-     * `alreadyReimbursed > selbstbehalt`.
+     * Whether the BRE streak for year Y is already, irrevocably gone — i.e. the
+     * recognised amounts of a component exceed its deductible.
      */
     alreadyBroken: boolean;
     /**
@@ -249,9 +319,9 @@ function buildExplanation(
   // 1. Streak already broken: recognised amounts already exceed the deductible.
   if (alreadyBroken) {
     return (
-      `Die bereits anerkannten Beträge für Leistungsjahr ${year} ` +
-      `(${formatEur(breakdown.alreadyReimbursed)}) übersteigen den Selbstbehalt ` +
-      `(${formatEur(selbstbehalt)}) — die BRE-Staffel für ${year} ist damit bereits gebrochen. ` +
+      `Für Leistungsjahr ${year} sind bereits ${formatEur(breakdown.alreadyReimbursed)} ` +
+      `anerkannt und der Selbstbehalt ist überschritten — die BRE-Staffel für ${year} ist ` +
+      `damit bereits gebrochen. ` +
       `Weitere Rechnungen dieses Jahres kosten keine zusätzliche BRE; Einreichen empfohlen.`
     );
   }
@@ -310,8 +380,11 @@ export interface GCP_LadderNPVInput {
   year: number;
   /** The insured person's BRE ladder (`insured_persons.bre_structure`). */
   breStructure: BREStructure;
-  /** Monthly premium in EUR — the base of the projected refund. */
-  monthlyPremium: number;
+  /**
+   * Monthly premium in EUR that the refund for a year is calculated from
+   * (`brePremiumOfYear`): each year of the ladder is paid at its own premium.
+   */
+  premiumOf: (year: number) => number;
   /** Annual discount rate i. Defaults to {@link DEFAULT_DISCOUNT_RATE}. */
   discountRate?: number;
   /** Probability p of remaining claim-free in a future year. Defaults to {@link DEFAULT_CLAIM_FREE_PROBABILITY}. */
@@ -327,26 +400,8 @@ export interface GCP_LadderNPVInput {
 
 /** Inputs for {@link calculateGCP}. Mirrors `GCP_YearInput` in architecture §8.5.6. */
 export interface GCP_YearInput extends GCP_LadderNPVInput {
-  /** Eligible amount R_Y for year Y — aggregated over positions with `treatment_date` in Y. */
-  erstattungsBetrag: number;
-  /**
-   * Amounts already recognised for Y (`alreadyReimbursed` from
-   * {@link aggregateByYear}). The streak counts as already broken — NPV(ΔBRE) = 0 —
-   * only when this exceeds {@link selbstbehalt}; a smaller recognised sum leaves
-   * the year leistungsfrei and the streak intact.
-   */
-  alreadyReimbursed: number;
-  /** Annual deductible S in EUR (`insured_persons.self_retention`). */
-  selbstbehalt: number;
-}
-
-/**
- * Whether the BRE streak of a year is irrevocably gone: the recognised amounts
- * exceed the Selbstbehalt. A smaller refund keeps the year leistungsfrei
- * (architecture §8.5.1, point 2).
- */
-export function isStreakBroken(alreadyReimbursed: number, selbstbehalt: number): boolean {
-  return alreadyReimbursed > selbstbehalt;
+  /** What each Tarifbaustein contributes to year Y (from {@link aggregateByYear}). */
+  components: readonly GCP_ComponentYear[];
 }
 
 /** Parameter ranges both engines require. */
@@ -391,7 +446,7 @@ export function calculateBRELadderNPV(input: GCP_LadderNPVInput): {
   const {
     year,
     breStructure,
-    monthlyPremium,
+    premiumOf,
     discountRate = DEFAULT_DISCOUNT_RATE,
     claimFreeProbability = DEFAULT_CLAIM_FREE_PROBABILITY,
     payoutMonth = DEFAULT_PAYOUT_MONTH,
@@ -405,9 +460,10 @@ export function calculateBRELadderNPV(input: GCP_LadderNPVInput): {
 
   const ladderTerms: GCP_LadderTerm[] = [];
   for (let j = 0; j < nMax; j++) {
+    const premium = premiumOf(year + j);
     const gross = roundCents(
-      breAtStreak(breStructure, monthlyPremium, Math.min(currentStreakYears + 1 + j, nMax)) -
-        breAtStreak(breStructure, monthlyPremium, Math.min(j, nMax)),
+      breAtStreak(breStructure, premium, Math.min(currentStreakYears + 1 + j, nMax)) -
+        breAtStreak(breStructure, premium, Math.min(j, nMax)),
     );
     if (gross === 0) break; // both paths have reached nMax — no further gain
     const probability = roundCents(Math.pow(claimFreeProbability, j));
@@ -442,11 +498,9 @@ export function calculateBRELadderNPV(input: GCP_LadderNPVInput): {
 export function calculateGCP(input: GCP_YearInput): GCP_Result {
   const {
     year,
-    erstattungsBetrag,
-    alreadyReimbursed,
-    selbstbehalt,
+    components,
     breStructure,
-    monthlyPremium,
+    premiumOf,
     discountRate = DEFAULT_DISCOUNT_RATE,
     claimFreeProbability = DEFAULT_CLAIM_FREE_PROBABILITY,
     payoutMonth = DEFAULT_PAYOUT_MONTH,
@@ -455,19 +509,14 @@ export function calculateGCP(input: GCP_YearInput): GCP_Result {
 
   assertEngineParams(discountRate, claimFreeProbability, payoutMonth);
 
-  const refundAfterDeductible = roundCents(Math.max(0, erstattungsBetrag - selbstbehalt));
+  const settled = settleYear(components);
+  const { refundAfterDeductible, breaksStreak, alreadyBroken } = settled;
   const currentStreakYears = getCurrentStreakYears(breStructure, asOf);
-
-  const alreadyBroken = isStreakBroken(alreadyReimbursed, selbstbehalt);
-  // Submitting everything triggers a payout (and therefore risks the streak) only
-  // when the year's reimbursable sum exceeds the deductible. Below it, submitting
-  // is inconsequential: the insurer pays nothing and the streak is preserved.
-  const crossesDeductible = refundAfterDeductible > 0;
 
   let ladderTerms: GCP_LadderTerm[] = [];
   let lostBREValue_NPV = 0;
 
-  if (crossesDeductible && !alreadyBroken) {
+  if (breaksStreak && !alreadyBroken) {
     // Only here is a BRE loss actually at stake: submitting would cross the
     // deductible and break an intact streak. Delegate to the shared ladder-NPV
     // helper so the verdict and the Selbstbehalt radar (issue #234) share one
@@ -475,7 +524,7 @@ export function calculateGCP(input: GCP_YearInput): GCP_Result {
     const ladder = calculateBRELadderNPV({
       year,
       breStructure,
-      monthlyPremium,
+      premiumOf,
       discountRate,
       claimFreeProbability,
       payoutMonth,
@@ -491,11 +540,11 @@ export function calculateGCP(input: GCP_YearInput): GCP_Result {
 
   const breakdown: GCP_Result['breakdown'] = {
     year,
-    relevantAmount: roundCents(erstattungsBetrag),
-    selbstbehalt: roundCents(selbstbehalt),
+    relevantAmount: settled.relevantAmount,
+    selbstbehalt: settled.selbstbehalt,
     refundAfterDeductible,
     currentStreakYears,
-    alreadyReimbursed: roundCents(alreadyReimbursed),
+    alreadyReimbursed: settled.alreadyReimbursed,
     alreadyBroken,
     lostBREValue_NPV,
     ladderTerms,

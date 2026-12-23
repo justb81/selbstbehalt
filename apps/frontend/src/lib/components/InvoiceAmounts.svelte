@@ -12,6 +12,7 @@
 <script lang="ts">
   import {
     BENEFIT_CATEGORY_LABELS,
+    coverOf,
     formatEur,
     type InsuredPerson,
     type InvoiceWithPositions,
@@ -39,9 +40,8 @@
   const settled = $derived(settlementAmounts(invoice));
 
   const erstattung = $derived.by(() => {
-    if (settled || !history || !insuredPerson?.included_benefits || !insuredPerson.start_date) {
-      return null;
-    }
+    const cover = insuredPerson && coverOf(insuredPerson);
+    if (settled || !history || !cover) return null;
     const categories = resolveInvoiceBenefitCategories(invoice.positions, invoice.provider_type);
     return computeErstattung({
       positions: invoice.positions.map((position, i) => ({
@@ -49,15 +49,14 @@
         chargedAmount: position.charged_amount,
         treatmentDate: position.treatment_date || invoice.invoice_date,
       })),
-      benefits: insuredPerson.included_benefits,
+      ...cover,
       invoiceDate: invoice.invoice_date,
-      coverageStart: insuredPerson.start_date,
       // Caps that span invoices (jahr/lebenslang limits, Zahnstaffel) are shared with
       // the person's other invoices; this one must not be measured on its own (#370).
       priorClaims: aggregatePriorClaims({
         invoices: history,
         excludeInvoiceId: invoice.id,
-        coverageStart: insuredPerson.start_date,
+        ...cover,
       }),
       birthDate,
     });

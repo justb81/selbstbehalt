@@ -115,6 +115,35 @@ describe('Breadcrumbs', () => {
     expect(screen.queryByText('Neu')).not.toBeInTheDocument();
   });
 
+  it('leads from a Tarifbaustein back to its person', () => {
+    nav.pathname = '/insured/abc-123/components/comp-1';
+    setBreadcrumbEntity('abc-123', 'Erika Mustermann', 'Zahnversicherung');
+    render(Breadcrumbs);
+    expect(screen.getByRole('link', { name: 'Erika Mustermann' })).toHaveAttribute(
+      'href',
+      '/insured/abc-123',
+    );
+    expect(screen.getByText('Zahnversicherung')).not.toHaveAttribute('href');
+  });
+
+  it('leads from the benefits back to their Tarifbaustein', () => {
+    nav.pathname = '/insured/abc-123/components/comp-1/benefits';
+    render(Breadcrumbs);
+    expect(screen.getByRole('link', { name: 'Baustein' })).toHaveAttribute(
+      'href',
+      '/insured/abc-123/components/comp-1',
+    );
+    expect(screen.getByText('Leistungen')).toBeInTheDocument();
+  });
+
+  it('shows "Neue Beiträge" below the contract', () => {
+    nav.pathname = '/contracts/abc-123/premiums';
+    setBreadcrumbEntity('abc-123', 'Muster-PKV');
+    render(Breadcrumbs);
+    expect(screen.getByRole('link', { name: 'Muster-PKV' })).toBeInTheDocument();
+    expect(screen.getByText('Neue Beiträge')).toBeInTheDocument();
+  });
+
   it('shows breadcrumbs for /persons/[id]', () => {
     nav.pathname = '/persons/some-uuid';
     render(Breadcrumbs);
