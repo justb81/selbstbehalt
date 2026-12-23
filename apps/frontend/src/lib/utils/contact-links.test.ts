@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 
-import { mailDraft, mailHref, phoneHref } from './contact-links';
+import { mailDraft, mailHref, phoneHref, shownAddress, webAddress } from './contact-links';
 
 describe('phoneHref', () => {
   it.each([
@@ -14,6 +14,27 @@ describe('phoneHref', () => {
     ['0049 (0) 30 23125410', 'tel:00493023125410'],
   ])('dials %s', (phone, href) => {
     expect(phoneHref(phone)).toBe(href);
+  });
+});
+
+describe('webAddress', () => {
+  it.each([
+    [' portal.example.org ', 'https://portal.example.org'],
+    ['portal.example.org:8443/login', 'https://portal.example.org:8443/login'],
+    ['http://portal.example.org', 'http://portal.example.org'],
+  ])('completes %j', (text, address) => {
+    expect(webAddress(text)).toBe(address);
+  });
+
+  it('makes no script out of what was typed', () => {
+    expect(webAddress('javascript:alert(1)')).toMatch(/^https:/);
+  });
+});
+
+describe('shownAddress', () => {
+  it('leaves out scheme and closing slash', () => {
+    expect(shownAddress('https://portal.example.org/')).toBe('portal.example.org');
+    expect(shownAddress('http://portal.example.org/login')).toBe('portal.example.org/login');
   });
 });
 

@@ -178,3 +178,37 @@ test('Verlauf und Sperren spiegeln die echten Serverregeln', async ({ page, seed
   await page.getByRole('button', { name: 'Verlauf' }).click();
   await expect(page.getByText('GOÄ-Prüfung abgeschlossen')).toBeVisible();
 });
+
+test('Eine Abrechnungsstelle entsteht mit der Rechnung und wird überall umbenannt', async ({
+  page,
+  seed,
+}) => {
+  const { insured } = await scenarios.baseline(seed);
+  const capture = (provider_name: string, payee_name: string) =>
+    seed.createInvoice({
+      insured_person_id: insured.id,
+      invoice_date: `${CURRENT_YEAR}-01-20`,
+      provider_name,
+      payee_name,
+      total_amount: 50,
+    });
+  const first = await capture('Augenzentrum am Ring', 'Muster-Abrechnnug GmbH');
+  const second = await capture('Klinik am Park', 'MUSTER ABRECHNNUG GMBH');
+  expect(second.billing_service_id).toBe(first.billing_service_id);
+
+  await page.goto('/invoices?group=provider');
+  await page.getByRole('link', { name: /Muster-Abrechnnug GmbH/ }).click();
+  await expect(page.getByText('Abrechnungsstelle · 2 Rechnungen')).toBeVisible();
+  await page.getByRole('button', { name: 'Abrechnungsstelle ändern' }).click();
+  await page.getByLabel('Name').fill('Muster-Abrechnung GmbH');
+  await page.getByLabel('Kundenportal').fill('portal.muster-abrechnung.example');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Muster-Abrechnung GmbH' }),
+  ).toBeVisible();
+  await expect(page.getByRole('link', { name: /Kundenportal/ })).toHaveAttribute(
+    'href',
+    'https://portal.muster-abrechnung.example',
+  );
+  expect(await seed.getInvoice(second.id)).toMatchObject({ payee_name: 'Muster-Abrechnung GmbH' });
+});

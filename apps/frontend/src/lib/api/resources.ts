@@ -6,6 +6,7 @@
 // schemas so callers get validated, fully-typed data.
 
 import {
+  billingServiceSchema,
   breHistorySchema,
   contractSchema,
   healthBodySchema,
@@ -18,6 +19,7 @@ import {
   providerSchema,
   submissionSchema,
   yearStatsSchema,
+  type BillingServiceUpdate,
   type ContractCreate,
   type ContractUpdate,
   type InsuredPersonCreate,
@@ -128,6 +130,28 @@ export function createResources(request: ApiRequester) {
       request(`/api/providers/${id(providerId)}`, { method: 'DELETE' }),
   };
 
+  const billingServices = {
+    /** Every billing service with its invoice count. */
+    list: () => request('/api/billing-services', { schema: z.array(billingServiceSchema) }),
+    get: (serviceId: string) =>
+      request(`/api/billing-services/${id(serviceId)}`, { schema: billingServiceSchema }),
+    update: (serviceId: string, data: BillingServiceUpdate) =>
+      request(`/api/billing-services/${id(serviceId)}`, {
+        method: 'PUT',
+        body: data,
+        schema: billingServiceSchema,
+      }),
+    /** Hands the invoices of `sourceId` over to `serviceId` and deletes it. */
+    merge: (serviceId: string, sourceId: string) =>
+      request(`/api/billing-services/${id(serviceId)}/merge`, {
+        method: 'POST',
+        body: { source_id: sourceId },
+        schema: billingServiceSchema,
+      }),
+    remove: (serviceId: string) =>
+      request(`/api/billing-services/${id(serviceId)}`, { method: 'DELETE' }),
+  };
+
   const invoices = {
     list: (filters?: Record<string, QueryValue>) =>
       request('/api/invoices', { query: filters, schema: invoiceListSchema }),
@@ -211,5 +235,5 @@ export function createResources(request: ApiRequester) {
       request(`/api/stats/positions/${id(insuredPersonId)}`, { schema: positionYearRollupSchema }),
   };
 
-  return { health, persons, contracts, insured, providers, invoices, stats };
+  return { health, persons, contracts, insured, providers, billingServices, invoices, stats };
 }

@@ -128,6 +128,19 @@ export const providerAliases = sqliteTable('provider_aliases', {
   alias: text('alias').notNull(),
 });
 
+/**
+ * Someone who collects the money for practices (Abrechnungsstelle). Created by the first
+ * invoice that is to be paid to it (`lib/billing-services.ts`).
+ */
+export const billingServices = sqliteTable('billing_services', {
+  id: uuidPk(),
+  name: text('name').notNull(),
+  phone: text('phone'),
+  portal_url: text('portal_url'),
+  notes: text('notes'),
+  created_at: createdAt(),
+});
+
 export const invoices = sqliteTable('invoices', {
   id: uuidPk(),
   insured_person_id: text('insured_person_id')
@@ -152,6 +165,13 @@ export const invoices = sqliteTable('invoices', {
   iban: text('iban'),
   /** Account holder; NULL = the practice itself. */
   payee_name: text('payee_name'),
+  /**
+   * Set while `payee_name` is someone else than the practice, and then always the one of
+   * this name (`lib/billing-services.ts` keeps both in step).
+   */
+  billing_service_id: text('billing_service_id').references(() => billingServices.id, {
+    onDelete: 'set null',
+  }),
   /** Verwendungszweck; NULL = the invoice number. */
   payment_reference: text('payment_reference'),
   // Server-computed: Σ positions.eligible_amount (read-only from the client).
@@ -271,6 +291,7 @@ export const schema = {
   insuredPersons,
   providers,
   providerAliases,
+  billingServices,
   invoices,
   invoicePositions,
   invoiceStatusEvents,

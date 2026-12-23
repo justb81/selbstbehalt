@@ -26,7 +26,8 @@ import { z } from 'zod';
 
 import type { Database } from '../db/client.js';
 import { contracts, insuredPersons, persons } from '../db/schema.js';
-import { assertFkExists, deleteOr404, requireRow, updateOrReturn } from '../lib/db-helpers.js';
+import { deleteWithInvoices } from '../lib/cascade-delete.js';
+import { assertFkExists, requireRow, updateOrReturn } from '../lib/db-helpers.js';
 import { serializeInsuredPerson } from '../lib/serialize.js';
 import { idParam, jsonBody, pathParams, queryParams } from '../lib/validation.js';
 
@@ -170,7 +171,7 @@ export function createInsuredRoute(db: Database) {
         // Cascades to the insured person's invoices (and their positions and
         // submissions) and BRE periods (FK ON DELETE CASCADE, §5.5).
         return c.body(
-          deleteOr404(db, insuredPersons, id, 'Versicherte Person nicht gefunden'),
+          deleteWithInvoices(db, insuredPersons, id, 'Versicherte Person nicht gefunden'),
           204,
         );
       })

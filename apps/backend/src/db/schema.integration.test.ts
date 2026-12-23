@@ -446,28 +446,33 @@ describe('migration 0010 — bre_structure level keys', () => {
   });
 });
 
-describe('migration 0012 — practices', () => {
-  // Runs against a database that stopped at 0011, because the statements create tables.
+const migrationSql = (tag: string) =>
+  readFileSync(fileURLToPath(new URL(`./migrations/${tag}.sql`, import.meta.url)), 'utf8');
+
+/** A database with one insured person `ip` that stopped right before the migration `tag`. */
+function databaseBefore(tag: string) {
   const { entries } = JSON.parse(
     readFileSync(
       fileURLToPath(new URL('./migrations/meta/_journal.json', import.meta.url)),
       'utf8',
     ),
   ) as { entries: { tag: string }[] };
-  const sqlOf = (tag: string) =>
-    readFileSync(fileURLToPath(new URL(`./migrations/${tag}.sql`, import.meta.url)), 'utf8');
-  const at = entries.findIndex(({ tag }) => tag === '0012_providers');
+  const { sqlite } = createDb(':memory:');
+  const at = entries.findIndex((entry) => entry.tag === tag);
+  for (const entry of entries.slice(0, at)) sqlite.exec(migrationSql(entry.tag));
+  sqlite.exec(`
+    INSERT INTO persons (id, name, created_at) VALUES ('p', 'Max', '2026-01-01T00:00:00Z');
+    INSERT INTO contracts (id, policyholder_id, insurer_name, type, start_date, created_at)
+      VALUES ('c', 'p', 'X', 'vollversicherung', '2020-01-01', '2026-01-01T00:00:00Z');
+    INSERT INTO insured_persons (id, contract_id, person_id, monthly_premium, created_at)
+      VALUES ('ip', 'c', 'p', 100, '2026-01-01T00:00:00Z');
+  `);
+  return sqlite;
+}
 
+describe('migration 0012 — practices', () => {
   function migrate(rows: { id: string; name: string; type?: string; date?: string }[]) {
-    const { sqlite } = createDb(':memory:');
-    for (const { tag } of entries.slice(0, at)) sqlite.exec(sqlOf(tag));
-    sqlite.exec(`
-      INSERT INTO persons (id, name, created_at) VALUES ('p', 'Max', '2026-01-01T00:00:00Z');
-      INSERT INTO contracts (id, policyholder_id, insurer_name, type, start_date, created_at)
-        VALUES ('c', 'p', 'X', 'vollversicherung', '2020-01-01', '2026-01-01T00:00:00Z');
-      INSERT INTO insured_persons (id, contract_id, person_id, monthly_premium, created_at)
-        VALUES ('ip', 'c', 'p', 100, '2026-01-01T00:00:00Z');
-    `);
+    const sqlite = databaseBefore('0012_providers');
     const insert = sqlite.prepare(`
       INSERT INTO invoices
         (id, insured_person_id, invoice_date, provider_name, provider_type, total_amount, created_at)
@@ -482,7 +487,7 @@ describe('migration 0012 — practices', () => {
         )
         .run(`e-${row.id}`, row.id);
     }
-    sqlite.exec(sqlOf('0012_providers'));
+    sqlite.exec(migrationSql('0012_providers'));
     return sqlite;
   }
 
@@ -519,6 +524,38 @@ describe('migration 0012 — practices', () => {
   it('runs on a database without invoices', () => {
     const sqlite = migrate([]);
     expect(sqlite.prepare('SELECT count(*) FROM providers').pluck().get()).toBe(0);
+    sqlite.close();
+  });
+});
+
+describe('migration 0014 — billing services', () => {
+  it('creates one per account holder and links its invoices, the others stay as they are', () => {
+    const sqlite = databaseBefore('0014_billing_services');
+    const insert = sqlite.prepare(`
+      INSERT INTO invoices
+        (id, insured_person_id, invoice_date, provider_name, payee_name, total_amount, created_at)
+        VALUES (?, 'ip', '2026-01-10', 'Klinik am Park', ?, 10, '2026-01-01T00:00:00Z')
+    `);
+    insert.run('a', 'Muster-Abrechnung GmbH');
+    insert.run('b', 'Muster-Abrechnung GmbH');
+    insert.run('c', null);
+    sqlite.exec(migrationSql('0014_billing_services'));
+
+    const services = sqlite.prepare('SELECT id, name FROM billing_services').all() as {
+      id: string;
+      name: string;
+    }[];
+    expect(services).toEqual([{ id: expect.any(String), name: 'Muster-Abrechnung GmbH' }]);
+    const { id } = services[0]!;
+    expect(uuid.safeParse(id).success).toBe(true);
+    expect(
+      sqlite.prepare('SELECT id, billing_service_id, payee_name FROM invoices ORDER BY id').all(),
+    ).toEqual([
+      { id: 'a', billing_service_id: id, payee_name: 'Muster-Abrechnung GmbH' },
+      { id: 'b', billing_service_id: id, payee_name: 'Muster-Abrechnung GmbH' },
+      { id: 'c', billing_service_id: null, payee_name: null },
+    ]);
+    expect(sqlite.pragma('foreign_key_check')).toEqual([]);
     sqlite.close();
   });
 });

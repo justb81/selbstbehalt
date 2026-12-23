@@ -56,6 +56,7 @@ function invoice(id: string, { status, ...over }: InvoiceOver = {}): InvoiceWith
     invoice_number: null,
     provider_id: `prov-${id}`,
     provider_name: `Praxis ${id}`,
+    billing_service_id: null,
     provider_type: 'arzt',
     total_amount: 100,
     eligible_amount: 100,

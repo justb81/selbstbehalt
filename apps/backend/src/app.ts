@@ -22,6 +22,7 @@ import { createHealthRoute } from './routes/health.js';
 import { createInsuredRoute } from './routes/insured.js';
 import { createInvoicesRoute } from './routes/invoices.js';
 import { createPersonsRoute } from './routes/persons.js';
+import { createBillingServicesRoute } from './routes/billing-services.js';
 import { createProvidersRoute } from './routes/providers.js';
 import { createStatsRoute } from './routes/stats.js';
 
@@ -94,6 +95,7 @@ export function createApp({ db, config }: AppDeps) {
   // Insured-person endpoints: /api/contracts/:id/insured and /api/insured/:id.
   app.route('/api', createInsuredRoute(db));
   app.route('/api/providers', createProvidersRoute(db));
+  app.route('/api/billing-services', createBillingServicesRoute(db));
   app.route('/api/invoices', createInvoicesRoute(db));
   app.route('/api/stats', createStatsRoute(db));
 

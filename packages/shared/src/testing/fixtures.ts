@@ -12,6 +12,7 @@ import type { IncludedBenefits } from '../schemas/included-benefits.js';
 import type { BRELevel, BREStructure } from '../schemas/insured-person.js';
 import type { Invoice, InvoiceStatus } from '../schemas/invoice.js';
 import type { InvoicePosition } from '../schemas/invoice-position.js';
+import type { BillingService } from '../schemas/billing-service.js';
 import type { Provider } from '../schemas/provider.js';
 
 /** A BRE ladder with the given levels. */
@@ -72,6 +73,7 @@ export function invoice(
     invoice_date: '2026-03-15',
     provider_id: 'prov-1',
     provider_name: 'Dr. Mustermann',
+    billing_service_id: null,
     total_amount: 100,
     self_paid_amount: 0,
     created_at: '2026-03-15T10:00:00Z',
@@ -87,6 +89,17 @@ export function provider(overrides: Partial<Provider> = {}): Provider {
     name: 'Dr. Mustermann',
     provider_type: 'arzt',
     aliases: [],
+    invoice_count: 1,
+    created_at: '2026-03-15T10:00:00Z',
+    ...overrides,
+  };
+}
+
+/** A persisted billing service without any contact details. */
+export function billingService(overrides: Partial<BillingService> = {}): BillingService {
+  return {
+    id: 'bill-1',
+    name: 'Muster-Abrechnung GmbH',
     invoice_count: 1,
     created_at: '2026-03-15T10:00:00Z',
     ...overrides,

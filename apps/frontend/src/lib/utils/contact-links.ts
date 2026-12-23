@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// Links that reach a practice through the phone or the mail app of the device
-// (docs/architecture.md §5.2). The app itself never calls or sends anything.
+// Links that reach a practice or a billing service through the phone, the mail app or the
+// browser of the device (docs/architecture.md §5.2). The app itself never calls or sends
+// anything.
 
 /**
  * Windows passes a link on to the mail app only up to a little over 2000 characters and
@@ -17,6 +18,16 @@ export function phoneHref(phone: string): string {
 }
 
 export const mailHref = (email: string): string => `mailto:${email}`;
+
+/** What someone types into an address bar, as a full address. */
+export function webAddress(text: string): string {
+  const address = text.trim();
+  return /^[a-z][a-z\d+.-]*:\/\//i.test(address) ? address : `https://${address}`;
+}
+
+/** A web address without what only the browser needs. */
+export const shownAddress = (url: string): string =>
+  url.replace(/^https?:\/\//i, '').replace(/\/$/, '');
 
 /** A mail with subject and text; `complete` is `false` when the text had to stay out. */
 export function mailDraft(

@@ -35,6 +35,7 @@ function invoice(
     invoice_number: null,
     provider_id: `prov-${id}`,
     provider_name: `Praxis ${id}`,
+    billing_service_id: null,
     provider_type: 'arzt',
     total_amount: 100,
     self_paid_amount: 0,

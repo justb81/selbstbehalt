@@ -244,6 +244,9 @@ Zero runtime leaks.
   reference, no treatment and nothing about the user's own account. It leaves the app only
   as a picture the user shares ("An Bank-App teilen") or saves ("Bild sichern"), or as
   single values they copy; from then on it is up to the user's device.
+- The **customer portal** of a billing service (`billing_services.portal_url`) is a plain
+  link the user typed in. The app never loads it; opening it sends no referrer and nothing
+  about the invoice.
 
 ---
 
@@ -335,8 +338,9 @@ nowhere at all.
 
 1. **Invoice images** (most sensitive; Art. 9) — raw scans/photos, may contain
    diagnoses/free text.
-2. **Structured health-adjacent data** (Art. 9) — practices with their contact
-   details and notes, GOÄ codes, `ocr_raw`, amounts, submission/refund history.
+2. **Structured health-adjacent data** (Art. 9) — practices and billing services with
+   their contact details and notes, GOÄ codes, `ocr_raw`, amounts, submission/refund
+   history.
 3. **Contract & identity data** — person names, birth dates, KVNR, insurer,
    tariff, premium.
 4. **The database at rest** — the aggregate of all of the above, plus exported

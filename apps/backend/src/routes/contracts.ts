@@ -20,13 +20,8 @@ import { z } from 'zod';
 
 import type { Database } from '../db/client.js';
 import { contracts, persons } from '../db/schema.js';
-import {
-  assertFkExists,
-  deleteOr404,
-  findById,
-  requireRow,
-  updateOrReturn,
-} from '../lib/db-helpers.js';
+import { deleteWithInvoices } from '../lib/cascade-delete.js';
+import { assertFkExists, findById, requireRow, updateOrReturn } from '../lib/db-helpers.js';
 import { idParam, jsonBody, queryParams } from '../lib/validation.js';
 
 const listQuerySchema = z.object({ policyholder_id: uuid.optional() });
@@ -83,6 +78,6 @@ export function createContractsRoute(db: Database) {
       // Deleting a contract cascades to its insured persons and, through them,
       // to their invoices, positions, submissions and BRE periods (FK ON DELETE
       // CASCADE, §5.5) — the defined behaviour for dependent records.
-      return c.body(deleteOr404(db, contracts, id, 'Vertrag nicht gefunden'), 204);
+      return c.body(deleteWithInvoices(db, contracts, id, 'Vertrag nicht gefunden'), 204);
     });
 }

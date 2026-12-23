@@ -3,13 +3,14 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { todayIso, type Invoice } from '@selbstbehalt/shared';
-import { invoice, provider } from '@selbstbehalt/shared/testing';
+import { billingService, invoice, provider } from '@selbstbehalt/shared/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('#lib/api/index.js', () => ({
   api: {
     invoices: { changePayment: vi.fn(), list: vi.fn(), update: vi.fn() },
     providers: { get: vi.fn() },
+    billingServices: { get: vi.fn() },
   },
 }));
 
@@ -53,6 +54,7 @@ beforeEach(() => {
   list.mockReset().mockResolvedValue([]);
   update.mockReset();
   vi.mocked(api.providers.get).mockReset().mockResolvedValue(provider());
+  vi.mocked(api.billingServices.get).mockReset().mockResolvedValue(billingService());
 });
 
 describe('PaymentDialog — the day', () => {
@@ -191,6 +193,19 @@ describe('PaymentDialog — the transfer', () => {
 
     await user.click(button('Stimmt so'));
     expect(screen.getByRole('img', { name: 'GiroCode' })).toBeVisible();
+  });
+
+  it.each([
+    ['the billing service', '030 5678', 'Abrechnungsstelle anrufen, 030 5678'],
+    ['the practice as long as that has no number', null, 'Praxis anrufen, 030 1234'],
+  ])('offers to call %s about a new account', async (_who, phone, name) => {
+    list.mockResolvedValue([
+      invoice({ id: 'old', iban: OTHER_IBAN, status: { payment: 'bezahlt' } }),
+    ]);
+    vi.mocked(api.providers.get).mockResolvedValue(provider({ phone: '030 1234' }));
+    vi.mocked(api.billingServices.get).mockResolvedValue(billingService({ phone }));
+    setup({ iban: IBAN, billing_service_id: 'bill-1', payee_name: 'Muster-Abrechnung GmbH' });
+    expect(await screen.findByRole('link', { name })).toBeVisible();
   });
 
   it('copies the data one by one, the IBAN and the amount as a bank takes them', async () => {

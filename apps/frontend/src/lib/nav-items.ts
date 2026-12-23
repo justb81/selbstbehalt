@@ -29,10 +29,10 @@ export const overflowItems = [
 
 /**
  * Whether `pathname` lies in the section at `href`; the root only matches itself. The
- * practices belong to the invoices, whose list leads to them.
+ * practices and billing services belong to the invoices, whose list leads to them.
  */
 export function isActive(href: string, pathname: string): boolean {
   if (href === '/') return pathname === '/';
-  if (href === '/invoices' && pathname.startsWith('/providers/')) return true;
+  if (href === '/invoices' && /^\/(?:providers|billing-services)\//.test(pathname)) return true;
   return pathname === href || pathname.startsWith(`${href}/`);
 }

@@ -55,6 +55,7 @@ import { z } from 'zod';
 
 import type { Database, Executor } from '../db/client.js';
 import {
+  billingServices,
   insuredPersons,
   invoiceCurrentStatus,
   invoicePositions,
@@ -63,6 +64,7 @@ import {
   providers,
   submissions,
 } from '../db/schema.js';
+import { assignBillingService, removeBillingServiceIfUnused } from '../lib/billing-services.js';
 import { assertFkExists, findById, requireRow, updateOrReturn } from '../lib/db-helpers.js';
 import { loadInvoiceAmounts } from '../lib/invoice-amounts.js';
 import { assignProvider, rememberType, removeIfUnused } from '../lib/providers.js';
@@ -253,9 +255,21 @@ export function createInvoicesRoute(db: Database) {
           provider_alias,
         });
         rememberType(tx, provider.id, invoiceInput.provider_type);
+        const { iban, payee_name } = invoiceInput;
+        const service = assignBillingService(tx, {
+          iban,
+          payee_name,
+          provider_name: provider.name,
+        });
         const invoice = tx
           .insert(invoices)
-          .values({ ...invoiceInput, provider_id: provider.id, provider_name: provider.name })
+          .values({
+            ...invoiceInput,
+            provider_id: provider.id,
+            provider_name: provider.name,
+            payee_name: service?.name ?? payee_name,
+            billing_service_id: service?.id,
+          })
           .returning()
           .get();
         const insertedPositions =
@@ -334,15 +348,31 @@ export function createInvoicesRoute(db: Database) {
                 },
                 current,
               );
+        const { iban, payee_name, provider_name } = {
+          ...invoice,
+          ...fields,
+          ...(provider && { provider_name: provider.name }),
+        };
+        const currentService = invoice.billing_service_id
+          ? findById(tx, billingServices, invoice.billing_service_id)
+          : undefined;
+        const service = assignBillingService(
+          tx,
+          { iban, payee_name, provider_name },
+          currentService,
+        );
         const changes = {
           ...fields,
-          ...(provider && { provider_id: provider.id, provider_name: provider.name }),
+          ...(provider && { provider_id: provider.id, provider_name }),
+          payee_name: service?.name ?? payee_name,
+          billing_service_id: service?.id ?? null,
         };
-        if (Object.keys(changes).length > 0) {
-          tx.update(invoices).set(changes).where(eq(invoices.id, id)).run();
-        }
+        tx.update(invoices).set(changes).where(eq(invoices.id, id)).run();
         if (provider) rememberType(tx, provider.id, fields.provider_type);
         if (current && current.id !== provider?.id) removeIfUnused(tx, current.id, provider);
+        if (currentService && currentService.id !== service?.id) {
+          removeBillingServiceIfUnused(tx, currentService.id);
+        }
 
         if (positions === undefined) return;
         tx.delete(invoicePositions).where(eq(invoicePositions.invoice_id, id)).run();
@@ -364,6 +394,9 @@ export function createInvoicesRoute(db: Database) {
           'Rechnung nicht gefunden',
         );
         if (deleted.provider_id) removeIfUnused(tx, deleted.provider_id);
+        if (deleted.billing_service_id) {
+          removeBillingServiceIfUnused(tx, deleted.billing_service_id);
+        }
       });
       return c.body(null, 204);
     })

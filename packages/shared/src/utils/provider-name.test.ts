@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
 
-import { isMisspelledProvider, isSimilarProvider, providerNameKey } from './provider-name.js';
+import {
+  isMisspelledProvider,
+  isPracticeItself,
+  isSimilarProvider,
+  providerNameKey,
+} from './provider-name.js';
 
 describe('providerNameKey', () => {
   it.each([
@@ -52,5 +57,24 @@ describe('isSimilarProvider', () => {
     ['Praxis Dr. med.', 'Praxis Dr. med. Anna Lindner'],
   ])('keeps %j and %j apart', (a, b) => {
     expect(isSimilarProvider(a, b)).toBe(false);
+  });
+});
+
+describe('isPracticeItself', () => {
+  it.each([
+    ['Klinik am Park gGmbH', 'Klinik am Park'],
+    ['Dr. med. Anna Lindner', 'Hautarztpraxis Dr. Lindner'],
+    // Nothing in common, but a doctor is nobody who bills for others.
+    ['Dr. med. Anna Lindner', 'Hautzentrum am Ring'],
+  ])('takes %j for %j', (payee, practice) => {
+    expect(isPracticeItself(payee, practice)).toBe(true);
+  });
+
+  it.each([
+    ['Muster-Abrechnung GmbH', 'Klinik am Park'],
+    ['Dr. Beispiel Rechenzentrum GmbH', 'Zahnarztpraxis am Markt'],
+    ['Verrechnungsstelle Nord', 'Praxis Dr. Seidel'],
+  ])('tells %j from %j', (payee, practice) => {
+    expect(isPracticeItself(payee, practice)).toBe(false);
   });
 });

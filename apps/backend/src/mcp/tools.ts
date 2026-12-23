@@ -7,6 +7,8 @@
 
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
+  billingServiceMergeSchema,
+  billingServiceUpdateSchema,
   clarificationStatusValues,
   contractCreateSchema,
   contractUpdateSchema,
@@ -53,13 +55,13 @@ interface RestTool {
 const byId = z.object({ id: uuid });
 const empty = z.object({});
 
-/** The CRUD quintet of one REST resource. */
+/** The CRUD quintet of one REST resource; `create` is `null` where there is no POST. */
 function crud(
   one: string,
   many: string,
   label: string,
   base: string,
-  create: z.ZodObject,
+  create: z.ZodObject | null,
   update: z.ZodObject,
   list: z.ZodObject = empty,
 ): RestTool[] {
@@ -78,13 +80,17 @@ function crud(
       method: 'GET',
       path: `${base}/{id}`,
     },
-    {
-      name: `create_${one}`,
-      description: `${label}: neu anlegen.`,
-      input: create,
-      method: 'POST',
-      path: base,
-    },
+    ...(create
+      ? [
+          {
+            name: `create_${one}`,
+            description: `${label}: neu anlegen.`,
+            input: create,
+            method: 'POST' as const,
+            path: base,
+          },
+        ]
+      : []),
     {
       name: `update_${one}`,
       description: `${label}: ändern (nur übergebene Felder).`,
@@ -158,6 +164,22 @@ const REST_TOOLS: RestTool[] = [
     method: 'POST',
     input: providerMergeSchema.extend({ id: uuid }),
     path: '/api/providers/{id}/merge',
+  },
+  ...crud(
+    'billing_service',
+    'billing_services',
+    'Abrechnungsstelle (Zahlungsempfänger einer Rechnung, wenn nicht die Praxis selbst; entsteht mit payee_name)',
+    '/api/billing-services',
+    null,
+    billingServiceUpdateSchema,
+  ),
+  {
+    name: 'merge_billing_services',
+    description:
+      'Zwei Abrechnungsstellen zusammenlegen: Rechnungen und Kontakt von source_id gehen auf id über, source_id wird gelöscht.',
+    method: 'POST',
+    input: billingServiceMergeSchema.extend({ id: uuid }),
+    path: '/api/billing-services/{id}/merge',
   },
   ...crud(
     'invoice',

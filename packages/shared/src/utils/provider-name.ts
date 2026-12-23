@@ -79,3 +79,14 @@ export function isSimilarProvider(a: string, b: string): boolean {
     shorter.length > 0 && shorter.every((word) => longer.some((other) => isCloseTo(word, other)))
   );
 }
+
+/** A doctor in person: starts with a title and is no company. */
+const isDoctor = (key: string): boolean =>
+  /^(?:dr|prof|priv|dipl) /.test(key) && !/ (?:gmbh|mbh|ag|kg|ohg|eg|ug)(?: |$)/.test(key);
+
+/**
+ * Whether the holder of an account is the practice itself: its name in another form, or the
+ * doctor in person. Anyone else collects the money for the practice — a billing service.
+ */
+export const isPracticeItself = (payee: string, practice: string): boolean =>
+  isDoctor(providerNameKey(payee)) || isSimilarProvider(payee, practice);

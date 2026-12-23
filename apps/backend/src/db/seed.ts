@@ -30,6 +30,7 @@ import { loadConfig } from '../config.js';
 import { createDb, type DbHandle } from './client.js';
 import { runMigrations } from './migrate.js';
 import {
+  billingServices,
   brePeriods,
   contracts,
   insuredPersons,
@@ -121,6 +122,16 @@ export function seed(handle: DbHandle): void {
     .returning()
     .get();
 
+  const billingService = db
+    .insert(billingServices)
+    .values({
+      name: 'Muster-Abrechnung GmbH',
+      phone: '030 23125 700',
+      portal_url: 'https://portal.muster-abrechnung.example',
+    })
+    .returning()
+    .get();
+
   // ── Invoice 1: geprüft, nicht eingereicht ──────────────────────────────────
   // Gemischte Rechnung: zwei GOÄ-Positionen (eine regelkonform, eine überschreitend)
   // plus eine Arznei-/Hilfsmittel-Position (Anzahl × Basis, pauschal 100 % erstattet).
@@ -138,7 +149,8 @@ export function seed(handle: DbHandle): void {
       provider_type: 'arzt',
       total_amount: 131.01,
       iban: 'DE02120300000000202051',
-      payee_name: 'Muster-Abrechnung GmbH',
+      payee_name: billingService.name,
+      billing_service_id: billingService.id,
       eligible_amount: 60.62,
     })
     .returning()

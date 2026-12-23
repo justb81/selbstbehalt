@@ -3,6 +3,7 @@
 import { z } from 'zod';
 
 import { auditFields, iban, isoDate, money, uuid } from '../common.js';
+import { payeeNameSchema } from './billing-service.js';
 import {
   clarificationStatusSchema,
   paymentStatusSchema,
@@ -63,7 +64,7 @@ export const invoiceCreateSchema = z
      */
     iban: iban.nullish(),
     /** Account holder; `null` when it is the practice itself. */
-    payee_name: z.string().trim().min(1).max(70, 'Empfänger ist zu lang (70 Zeichen)').nullish(),
+    payee_name: payeeNameSchema.nullish(),
     /** Verwendungszweck; `null` when it is the invoice number. */
     payment_reference: z
       .string()
@@ -98,6 +99,8 @@ export const invoiceSchema = invoiceCreateSchema.extend({
   ...auditFields,
   // Server-derived from `provider_name`; `null` only on rows written past the API.
   provider_id: uuid.nullable(),
+  // Server-derived from `payee_name`; `null` when the practice collects its money itself.
+  billing_service_id: uuid.nullable(),
   // Server-computed: Σ positions.eligible_amount (nullable until the engine has run).
   eligible_amount: money.nullish(),
   // Server-derived on read: Σ charged_amount − payout. The payout is what the insurer

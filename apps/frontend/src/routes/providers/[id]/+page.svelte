@@ -1,14 +1,15 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  One practice (docs/architecture.md §5.2): how to reach it, what the app remembers about
-  it, and its invoices. A practice comes into being with its first invoice, so there is no
+  One practice (docs/architecture.md §5.2): how to reach it, who collects its money, what
+  the app remembers about it, and its invoices. A practice comes into being with its first invoice, so there is no
   page to create one.
 -->
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
   import MailIcon from '@lucide/svelte/icons/mail';
   import PencilIcon from '@lucide/svelte/icons/pencil';
   import PhoneIcon from '@lucide/svelte/icons/phone';
@@ -24,12 +25,14 @@
   import { Card } from '@selbstbehalt/ui/card';
   import { api } from '#lib/api/index.js';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import ContactLink from '#lib/components/ContactLink.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';
   import InvoiceList from '#lib/components/InvoiceList.svelte';
   import LoadingState from '#lib/components/LoadingState.svelte';
   import ProviderEditDialog from '#lib/components/ProviderEditDialog.svelte';
   import { setBreadcrumbEntity } from '#lib/stores/breadcrumb.js';
   import { markInvoicesChanged } from '#lib/stores/invoice-revision.js';
+  import { billingServicesOf } from '#lib/utils/billing-service-groups.js';
   import { mailHref, phoneHref } from '#lib/utils/contact-links.js';
   import { NO_FILTER } from '#lib/utils/invoice-groups.js';
   import { groupByProvider } from '#lib/utils/provider-groups.js';
@@ -73,6 +76,7 @@
           ?.total ?? 0)
       : null,
   );
+  const billingServices = $derived(billingServicesOf(providerId, invoices ?? []));
   const summary = $derived.by(() => {
     if (!provider) return '';
     const { provider_type, invoice_count: count } = provider;
@@ -117,9 +121,6 @@
       deleting = false;
     }
   }
-
-  const contactClass =
-    'flex min-h-14 items-center justify-between gap-3 border-b border-border px-4 py-2 text-foreground no-underline last:border-b-0 hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset';
 </script>
 
 <svelte:head>
@@ -157,24 +158,20 @@
       {#if provider.phone || provider.email}
         <Card class="gap-0 py-0">
           {#if provider.phone}
-            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- leaves the app -->
-            <a href={phoneHref(provider.phone)} class={contactClass}>
-              <span class="min-w-0">
-                <span class="block text-sm text-muted-foreground">Telefon</span>
-                <span class="block break-words">{provider.phone}</span>
-              </span>
-              <PhoneIcon class="size-5 shrink-0 text-primary" aria-hidden="true" />
-            </a>
+            <ContactLink
+              label="Telefon"
+              text={provider.phone}
+              href={phoneHref(provider.phone)}
+              icon={PhoneIcon}
+            />
           {/if}
           {#if provider.email}
-            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- leaves the app -->
-            <a href={mailHref(provider.email)} class={contactClass}>
-              <span class="min-w-0">
-                <span class="block text-sm text-muted-foreground">E-Mail</span>
-                <span class="block break-words">{provider.email}</span>
-              </span>
-              <MailIcon class="size-5 shrink-0 text-primary" aria-hidden="true" />
-            </a>
+            <ContactLink
+              label="E-Mail"
+              text={provider.email}
+              href={mailHref(provider.email)}
+              icon={MailIcon}
+            />
           {/if}
         </Card>
       {:else}
@@ -183,6 +180,23 @@
         </Button>
       {/if}
     </section>
+
+    {#if billingServices.length > 0}
+      <section class="space-y-2" aria-labelledby="provider-payee">
+        <h2 id="provider-payee" class="text-base font-semibold">Zahlung an</h2>
+        <Card class="gap-0 py-0">
+          {#each billingServices as { id, name } (id)}
+            <a
+              href={resolve('/billing-services/[id]', { id })}
+              class="flex min-h-14 items-center justify-between gap-3 border-b border-border px-4 py-2 text-foreground no-underline last:border-b-0 hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+            >
+              <span class="min-w-0 break-words">{name}</span>
+              <ChevronRightIcon class="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </a>
+          {/each}
+        </Card>
+      </section>
+    {/if}
 
     {#if provider.notes}
       <section class="space-y-1" aria-labelledby="provider-notes-heading">

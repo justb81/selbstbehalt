@@ -11,6 +11,7 @@ export * from './common.js';
 export * from './api.js';
 export * from './schemas/person.js';
 export * from './schemas/provider.js';
+export * from './schemas/billing-service.js';
 export * from './schemas/contract.js';
 export * from './schemas/included-benefits.js';
 export * from './schemas/insured-person.js';
