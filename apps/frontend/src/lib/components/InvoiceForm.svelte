@@ -23,6 +23,7 @@
   import { SvelteMap } from 'svelte/reactivity';
   import {
     BENEFIT_CATEGORY_LABELS,
+    coverOf,
     formatEur,
     isNonScheduleCategory,
     isSimilarProvider,
@@ -317,7 +318,7 @@
   // ---------------------------------------------------------------------------
   // Reimbursement (eligible_amount) — tariff-dependent, computed here from the
   // reviewed positions' benefit_category (set by the fee-table lookup in the
-  // review component) plus the insured person's included_benefits. Shown as a
+  // review component) plus the benefits of the person's Tarifbausteine. Shown as a
   // summary line below, so a reduced or zero result is visible *before* saving,
   // and assembled into the save payload.
   // ---------------------------------------------------------------------------
@@ -389,13 +390,13 @@
 
   /**
    * The reimbursement breakdown for the current positions, or `null` when the tariff
-   * cannot be evaluated at all (no `included_benefits` or no `start_date` on the
-   * insured person) — then every `eligible_amount` stays `null`, i.e. "unknown",
+   * cannot be evaluated at all (`coverOf`: no `start_date` or a Tarifbaustein without
+   * benefits) — then every `eligible_amount` stays `null`, i.e. "unknown",
    * which is deliberately different from a computed 0 € ("not reimbursable").
    */
   const erstattung = $derived.by(() => {
-    if (!(selectedInsuredPerson?.included_benefits && selectedInsuredPerson.start_date))
-      return null;
+    const cover = selectedInsuredPerson && coverOf(selectedInsuredPerson);
+    if (!cover) return null;
     // Without the prior claims the caps look unused and the result would be too
     // high — unknown, not overstated (issue #396).
     if (historyFailed) return null;
@@ -406,15 +407,14 @@
     }));
     return computeErstattung({
       positions: erstattungPositions,
-      benefits: selectedInsuredPerson.included_benefits,
+      ...cover,
       invoiceDate,
-      coverageStart: selectedInsuredPerson.start_date,
       priorClaims: aggregatePriorClaims({
         invoices: history,
         // In edit mode the invoice is part of the loaded history: it must not consume
         // its own cap.
         excludeInvoiceId: initialData?.id ?? null,
-        coverageStart: selectedInsuredPerson.start_date,
+        ...cover,
       }),
       birthDate: selectedOption?.birthDate,
     });

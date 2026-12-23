@@ -5,7 +5,7 @@
 // list/create under a contract, the item operations at /api/insured/:id, the
 // bre_structure JSON round-trip, validation/404s, and the cascade on delete.
 
-import { breLadder } from '@selbstbehalt/shared/testing';
+import { breLadder, fullCover, premium } from '@selbstbehalt/shared/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { contracts, invoices, persons } from '../db/schema.js';
@@ -29,7 +29,8 @@ beforeEach(() => {
     .get().id;
 });
 
-const baseInsured = () => ({ person_id: personId, kvnr: 'A123456789', monthly_premium: 452.3 });
+const HEALTH = { kind: 'kranken', premiums: premium(452.3) };
+const baseInsured = () => ({ person_id: personId, kvnr: 'A123456789', components: [HEALTH] });
 
 describe('POST /api/contracts/:id/insured', () => {
   it('adds an insured person and returns 201 with its KVNR', async () => {
@@ -41,24 +42,45 @@ describe('POST /api/contracts/:id/insured', () => {
     expect(body.kvnr).toBe('A123456789');
     // The display name is joined from `persons` (#358).
     expect(body.person_name).toBe('Erika Mustermann');
-    // DB DEFAULT applied for the omitted Selbstbehalt.
-    expect(body.self_retention).toBe(0);
+    // DB DEFAULTs applied for what the component left out.
+    expect(body.components).toMatchObject([
+      { ...HEALTH, insured_person_id: body.id, self_retention: 0, bre_relevant: true },
+    ]);
   });
 
-  it('persists and types the bre_structure JSON', async () => {
+  it('persists the bre_structure JSON and all components, the main one first', async () => {
+    const dental = {
+      kind: 'zahn',
+      premiums: premium(32),
+      included_benefits: fullCover('zahnersatz'),
+    };
     const res = await ctx.json('POST', `/api/contracts/${contractId}/insured`, {
       ...baseInsured(),
       bre_structure: breLadder('2025-01-01', 1),
-      included_benefits: {
-        benefits: [
-          { category: 'ambulant', tiers: [{ up_to: null, pct: 100 }] },
-          { category: 'zahnersatz', tiers: [{ up_to: null, pct: 80 }] },
-        ],
-      },
+      components: [dental, HEALTH],
     });
     const body = await res.json();
     expect(body.bre_structure.levels[0].bre_years).toBe(1);
-    expect(body.included_benefits.benefits[1].tiers[0].pct).toBe(80);
+    expect(body.components).toMatchObject([HEALTH, dental]);
+  });
+
+  it('rejects two components for one benefit area with 409, storing nothing', async () => {
+    const dental = { ...HEALTH, included_benefits: fullCover('zahnersatz') };
+    const res = await ctx.json('POST', `/api/contracts/${contractId}/insured`, {
+      ...baseInsured(),
+      components: [dental, { ...dental, kind: 'zahn' }],
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.message).toContain('Zahnersatz');
+    expect(await (await ctx.app.request('/api/insured')).json()).toEqual([]);
+  });
+
+  it('rejects a person without any component with 400', async () => {
+    const res = await ctx.json('POST', `/api/contracts/${contractId}/insured`, {
+      ...baseInsured(),
+      components: [],
+    });
+    expect(res.status).toBe(400);
   });
 
   it('rejects an insured person for a non-existent contract with 400', async () => {
@@ -88,7 +110,7 @@ describe('POST /api/contracts/:id/insured', () => {
   it('rejects an unknown field with 400 (strict create schema)', async () => {
     const res = await ctx.json('POST', `/api/contracts/${contractId}/insured`, {
       ...baseInsured(),
-      self_retension: 600, // typo for self_retention
+      kvnummer: 'A123456789', // typo for kvnr
     });
     expect(res.status).toBe(400);
   });
@@ -101,7 +123,7 @@ describe('GET /api/contracts/:id/insured', () => {
     await ctx.json('POST', `/api/contracts/${contractId}/insured`, {
       person_id: child,
       kvnr: 'A987654321',
-      monthly_premium: 168.5,
+      components: [HEALTH],
     });
 
     const res = await ctx.app.request(`/api/contracts/${contractId}/insured`);
@@ -118,12 +140,16 @@ describe('GET /api/contracts/:id/insured', () => {
     const bare = ctx.db.insert(persons).values({ name: 'Noah' }).returning().get().id;
     await ctx.json('POST', `/api/contracts/${contractId}/insured`, {
       person_id: bare,
-      monthly_premium: 120,
+      components: [HEALTH],
     });
 
     const body = await (await ctx.app.request(`/api/contracts/${contractId}/insured`)).json();
     const row = body.find((ip: { person_id: string }) => ip.person_id === bare);
-    expect(row).toMatchObject({ person_name: 'Noah', tariff_name: null, kvnr: null });
+    expect(row).toMatchObject({
+      person_name: 'Noah',
+      kvnr: null,
+      components: [{ tariff_name: null }],
+    });
   });
 });
 
@@ -143,7 +169,7 @@ describe('GET /api/insured', () => {
     const child = ctx.db.insert(persons).values({ name: 'Lena' }).returning().get().id;
     await ctx.json('POST', `/api/contracts/${other}/insured`, {
       person_id: child,
-      monthly_premium: 42,
+      components: [HEALTH],
     });
 
     const res = await ctx.app.request('/api/insured');
@@ -175,7 +201,7 @@ describe('GET /api/insured', () => {
     const child = ctx.db.insert(persons).values({ name: 'Lena' }).returning().get().id;
     await ctx.json('POST', `/api/contracts/${other}/insured`, {
       person_id: child,
-      monthly_premium: 42,
+      components: [HEALTH],
     });
 
     const body = await (await ctx.app.request(`/api/insured?contract_id=${other}`)).json();
@@ -218,14 +244,11 @@ describe('GET/PUT/DELETE /api/insured/:id', () => {
   it('updates only the supplied fields', async () => {
     const created = await create();
     const res = await ctx.json('PUT', `/api/insured/${created.id}`, {
-      monthly_premium: 500,
-      self_retention: 600,
+      notes: 'neu',
     });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.monthly_premium).toBe(500);
-    expect(body.self_retention).toBe(600);
-    expect(body.kvnr).toBe('A123456789');
+    expect(body).toMatchObject({ notes: 'neu', kvnr: 'A123456789', components: [HEALTH] });
     expect(body.person_name).toBe('Erika Mustermann');
   });
 
@@ -251,7 +274,7 @@ describe('GET/PUT/DELETE /api/insured/:id', () => {
     const second = await (
       await ctx.json('POST', `/api/contracts/${contractId}/insured`, {
         person_id: other,
-        monthly_premium: 100,
+        components: [HEALTH],
       })
     ).json();
     // Re-pointing `second` at `first`'s person duplicates the pair on this contract.

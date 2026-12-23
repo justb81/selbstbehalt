@@ -112,7 +112,7 @@ describe('DELETE /api/contracts/:id', () => {
     const created = await (await post(baseContract())).json();
     const insuredId = ctx.db
       .insert(insuredPersons)
-      .values({ contract_id: created.id, person_id: personId, monthly_premium: 452.3 })
+      .values({ contract_id: created.id, person_id: personId })
       .returning()
       .get().id;
     ctx.db

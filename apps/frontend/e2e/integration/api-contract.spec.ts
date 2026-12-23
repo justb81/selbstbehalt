@@ -42,10 +42,9 @@ test('Versicherte Person: Roll-up je Leistungsjahr über zwei Jahre', async ({ p
   const { insured, invoice, selfPaidAmount } = await scenarios.staffel_zwei_leistungsjahre(seed);
 
   await page.goto(`/insured/${insured.id}`);
-  // The heading names the person; her tariff sits in the badge row (#358).
+  // The heading names the person; her tariff sits in the row of its Baustein (#358, #363).
   await expect(page.getByRole('heading', { level: 1, name: 'Miriam Kraus' })).toBeVisible();
-  await expect(page.getByText('Tarif: ZahnStaffel')).toBeVisible();
-  await expect(page.getByText('Selbstbehalt: 400,00')).toBeVisible();
+  await expect(page.getByText(/^\s*ZahnStaffel · Selbstbehalt 400,00/)).toBeVisible();
 
   // The invoice's positions fall into two Leistungsjahre, so the Günstigerprüfung
   // is shown per year — driven by `treatment_date`, not by `invoice_date`.

@@ -7,13 +7,18 @@ import { invoiceStatus } from '@selbstbehalt/shared/testing';
 import { expect, test } from '@playwright/test';
 
 import {
+  addFullBenefitArea,
   BILLING_SERVICE,
   BILLING_SERVICE_ID,
+  CARE_COMPONENT,
+  COMPONENT_PATH,
   CONTRACT_ID,
+  HEALTH_COMPONENT,
+  INSURED,
   INVOICE_ID,
   invoiceItem,
   mockBackend,
-  openFullyExpandedInsuredForm,
+  openInsuredForm,
   PROVIDER,
   PROVIDER_ID,
 } from './fixtures';
@@ -173,25 +178,49 @@ for (const viewport of VIEWPORTS) {
       await expectNoHorizontalOverflow(page);
     });
 
-    // The insured-person form carries four repeaters (BRE ladder, Erstattungs-
-    // staffel, Summengrenzen, Aufbaujahre). They are real tables now (issue
-    // #465), so a narrow viewport scrolls them inside their own container
-    // instead of dragging the whole page sideways.
-    test('insured-person form repeaters scroll in their own container', async ({ page }) => {
+    // The repeaters are real tables (issue #465), so a narrow viewport scrolls them inside
+    // their own container instead of dragging the whole page sideways.
+    test('the repeaters of the forms scroll in their own container', async ({ page }) => {
+      const expectOwnContainers = async (count: number) => {
+        await expectNoHorizontalOverflow(page);
+        const containers = page.locator('[data-slot="table-container"]');
+        await expect(containers).toHaveCount(count);
+        for (const container of await containers.all()) {
+          await expect(container).toHaveCSS('overflow-x', 'auto');
+        }
+      };
       await mockBackend(page, { populated: true });
       await page.goto(`/contracts/${CONTRACT_ID}`);
+      await openInsuredForm(page);
+      await expectOwnContainers(1);
 
-      await openFullyExpandedInsuredForm(page, () => expectNoHorizontalOverflow(page));
-      await expectNoHorizontalOverflow(page);
+      await page.goto(`${COMPONENT_PATH}/benefits`);
+      await addFullBenefitArea(page);
+      await expectOwnContainers(3);
+    });
 
-      // Each table owns its scroll container, so a wide row stays inside it.
-      const containers = page.locator('[data-slot="table-container"]');
-      await expect(containers.first()).toBeVisible();
-      for (const container of await containers.all()) {
-        const overflows = await container.evaluate(
-          (el) => getComputedStyle(el).overflowX === 'auto',
-        );
-        expect(overflows).toBe(true);
+    test('tariff components and new premiums fit the screen', async ({ page }) => {
+      await mockBackend(page, {
+        populated: true,
+        insured: [
+          {
+            ...INSURED,
+            person_name: 'Maximiliane-Alexandra Mustermann-Beispielhausen',
+            components: [
+              { ...HEALTH_COMPONENT, tariff_name: 'GesundheitskomfortPlusErgänzungstarif600' },
+              CARE_COMPONENT,
+            ],
+          },
+        ],
+      });
+      for (const [path, ready] of [
+        [`/insured/${INSURED.id}`, 'Bausteine'],
+        [COMPONENT_PATH, 'Beitrag im Monat'],
+        [`/contracts/${CONTRACT_ID}/premiums`, 'Neue Beiträge'],
+      ] as const) {
+        await page.goto(path);
+        await expect(page.getByRole('heading', { name: ready })).toBeVisible();
+        await expectNoHorizontalOverflow(page);
       }
     });
 

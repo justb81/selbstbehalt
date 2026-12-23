@@ -13,7 +13,7 @@
 // it (`today`), so the data-driven specs assert against one hand-written
 // expectation per scenario instead of recomputing them from the app's own code.
 
-import type { InsuredPersonCreate, InvoicePositionInput } from '@selbstbehalt/shared';
+import type { InvoicePositionInput, TariffComponentCreate } from '@selbstbehalt/shared';
 import {
   breLadder,
   fullCover,
@@ -25,6 +25,7 @@ import {
   MUSTERMANN_LENA,
   MUSTERMANN_LENA_COVER,
   MUSTERMANN_MAX,
+  premium,
   STEIGERUNG_FLAG_REASON,
 } from '@selbstbehalt/shared/testing';
 
@@ -101,7 +102,7 @@ async function seedMember(
     tariff: string;
     premium: number;
     sb: number;
-    benefits: InsuredPersonCreate['included_benefits'];
+    benefits: TariffComponentCreate['included_benefits'];
     streakStart?: string;
     /** Also dates the cover itself from the Vertrag's start. */
     coverDated?: boolean;
@@ -119,11 +120,16 @@ async function seedMember(
   const insured = await api.createInsured(contract.id, {
     person_id: person.id,
     kvnr: member.kvnr,
-    tariff_name: member.tariff,
-    monthly_premium: member.premium,
-    self_retention: member.sb,
     bre_structure: breLadder(member.streakStart ?? `${CURRENT_YEAR - 1}-01-01`),
-    included_benefits: member.benefits,
+    components: [
+      {
+        kind: 'kranken',
+        tariff_name: member.tariff,
+        self_retention: member.sb,
+        included_benefits: member.benefits,
+        premiums: premium(member.premium, coverStart),
+      },
+    ],
     ...(member.coverDated ? { start_date: coverStart } : {}),
   });
   return { person, contract, insured };
@@ -257,29 +263,42 @@ async function seedFamilieZweiVertraege(api: SeedApi) {
   const insuredErika = await api.createInsured(familienvertrag.id, {
     person_id: erika.id,
     kvnr: 'A200000001',
-    tariff_name: 'FamilieKomfort',
-    ...MUSTERMANN_ERIKA_COVER,
     bre_structure: breLadder(`${CURRENT_YEAR - 1}-01-01`),
-    included_benefits: fullCover('ambulant', 'stationaer', 'zahnbehandlung'),
+    components: [
+      {
+        ...MUSTERMANN_ERIKA_COVER,
+        tariff_name: 'FamilieKomfort',
+        included_benefits: fullCover('ambulant', 'stationaer', 'zahnbehandlung'),
+      },
+    ],
   });
   const insuredLena = await api.createInsured(familienvertrag.id, {
     person_id: lena.id,
     kvnr: 'A200000002',
-    ...MUSTERMANN_LENA_COVER,
-    self_retention: 200,
     bre_structure: breLadder(`${CURRENT_YEAR - 1}-01-01`),
-    included_benefits: fullCover('ambulant'),
+    components: [
+      {
+        ...MUSTERMANN_LENA_COVER,
+        self_retention: 200,
+        included_benefits: fullCover('ambulant'),
+      },
+    ],
   });
   // Low premium ⇒ a small BRE ladder ⇒ a low Einreich-Schwelle, which the
   // invoice below clears by a wide margin.
   const insuredJonas = await api.createInsured(partnervertrag.id, {
     person_id: jonas.id,
     kvnr: 'A200000003',
-    tariff_name: 'PartnerBasis',
-    monthly_premium: 100,
-    self_retention: 300,
     bre_structure: breLadder(`${CURRENT_YEAR - 1}-01-01`),
-    included_benefits: fullCover('ambulant', 'stationaer'),
+    components: [
+      {
+        kind: 'kranken',
+        tariff_name: 'PartnerBasis',
+        self_retention: 300,
+        included_benefits: fullCover('ambulant', 'stationaer'),
+        premiums: premium(100),
+      },
+    ],
   });
 
   // Erika: nur geprüft → zählt als offene Rechnung.

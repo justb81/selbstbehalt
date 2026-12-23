@@ -15,12 +15,13 @@ import {
   invoiceStatusEventSchema,
   invoiceWithPositionsSchema,
   personSchema,
-  positionYearRollupSchema,
   providerSchema,
   submissionSchema,
+  tariffComponentSchema,
   yearStatsSchema,
   type BillingServiceUpdate,
   type ContractCreate,
+  type ContractPremiums,
   type ContractUpdate,
   type InsuredPersonCreate,
   type InsuredPersonUpdate,
@@ -37,6 +38,8 @@ import {
   type ProviderUpdate,
   type SubmissionInput,
   type SubmissionUpdate,
+  type TariffComponentCreate,
+  type TariffComponentUpdate,
 } from '@selbstbehalt/shared';
 import { z } from 'zod';
 
@@ -81,6 +84,13 @@ export function createResources(request: ApiRequester) {
       }),
     remove: (contractId: string) =>
       request(`/api/contracts/${id(contractId)}`, { method: 'DELETE' }),
+    /** New premiums from one day on; returns the insured persons of the contract. */
+    setPremiums: (contractId: string, data: ContractPremiums) =>
+      request(`/api/contracts/${id(contractId)}/premiums`, {
+        method: 'PUT',
+        body: data,
+        schema: insuredPersonListSchema,
+      }),
   };
 
   const insured = {
@@ -104,6 +114,24 @@ export function createResources(request: ApiRequester) {
         schema: insuredPersonSchema,
       }),
     remove: (insuredId: string) => request(`/api/insured/${id(insuredId)}`, { method: 'DELETE' }),
+  };
+
+  /** Tarifbausteine. They are read with their insured person. */
+  const tariffComponents = {
+    create: (insuredId: string, data: TariffComponentCreate) =>
+      request(`/api/insured/${id(insuredId)}/components`, {
+        method: 'POST',
+        body: data,
+        schema: tariffComponentSchema,
+      }),
+    update: (componentId: string, data: TariffComponentUpdate) =>
+      request(`/api/tariff-components/${id(componentId)}`, {
+        method: 'PUT',
+        body: data,
+        schema: tariffComponentSchema,
+      }),
+    remove: (componentId: string) =>
+      request(`/api/tariff-components/${id(componentId)}`, { method: 'DELETE' }),
   };
 
   const providers = {
@@ -231,9 +259,17 @@ export function createResources(request: ApiRequester) {
       request(`/api/stats/year/${encodeURIComponent(year)}`, { schema: yearStatsSchema }),
     bre: (insuredPersonId: string) =>
       request(`/api/stats/bre/${id(insuredPersonId)}`, { schema: breHistorySchema }),
-    positions: (insuredPersonId: string) =>
-      request(`/api/stats/positions/${id(insuredPersonId)}`, { schema: positionYearRollupSchema }),
   };
 
-  return { health, persons, contracts, insured, providers, billingServices, invoices, stats };
+  return {
+    health,
+    persons,
+    contracts,
+    insured,
+    tariffComponents,
+    providers,
+    billingServices,
+    invoices,
+    stats,
+  };
 }

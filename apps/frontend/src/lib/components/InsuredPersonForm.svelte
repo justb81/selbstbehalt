@@ -1,14 +1,12 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  Create/edit form for one `insured_persons` row (§5.5): the person it belongs
-  to, its tariff data (Tarifname, Monatsbeitrag, Selbstbehalt), the BRE-Staffel
-  and — through `IncludedBenefitsEditor` — the enthaltene Leistungen.
+  Create/edit form for one `insured_persons` row (§5.5): the person it belongs to, how long
+  she is insured and the BRE-Staffel. A new one also needs her first Tarifbaustein; from then
+  on the components are maintained on their own pages (§5.2).
 
-  Extracted from `routes/contracts/[id]/+page.svelte` (issues #445/#465), which
-  keeps only loading, the list and the delete dialogs. All fields are labelled
-  (`Label for` + `id`), the BRE ladder is a `RepeaterTable` and the first field
-  takes focus on mount.
+  All fields are labelled (`Label for` + `id`), the BRE ladder is a `RepeaterTable` and the
+  first field takes focus on mount.
 
   Props are read once, at construction — mount the form under a `{#key}` to edit
   a different insured person.
@@ -18,12 +16,16 @@
   import { api, ApiError } from '#lib/api/index.js';
   import {
     BRE_UNIT_LABELS,
+    TARIFF_COMPONENT_LABELS,
+    paysInvoices,
     personLabel,
+    tariffComponentKindValues,
     type BRELevel,
     type BREStructure,
-    type IncludedBenefits,
+    type Contract,
     type InsuredPerson,
     type Person,
+    type TariffComponentKind,
   } from '@selbstbehalt/shared';
   import { Alert, AlertDescription } from '@selbstbehalt/ui/alert';
   import { Button } from '@selbstbehalt/ui/button';
@@ -33,11 +35,10 @@
   import OptionSelect from '#lib/components/OptionSelect.svelte';
   import { Textarea } from '@selbstbehalt/ui/textarea';
   import { Checkbox } from '#lib/components/ui/checkbox/index.js';
-  import IncludedBenefitsEditor from './IncludedBenefitsEditor.svelte';
   import RepeaterTable, { type RepeaterColumn } from './RepeaterTable.svelte';
 
   type Props = {
-    contractId: string;
+    contract: Contract;
     /** The row being edited, or `null` for a new insured person. */
     insured: InsuredPerson | null;
     /** The persons selectable as the insured one. */
@@ -46,7 +47,7 @@
     oncancel: () => void;
   };
 
-  let { contractId, insured, persons, onsaved, oncancel }: Props = $props();
+  let { contract, insured, persons, onsaved, oncancel }: Props = $props();
 
   /** One BRE ladder step as typed into the form (§8.3: percent-of-premium or fixed EUR). */
   type BreLevelForm = {
@@ -73,12 +74,15 @@
 
   let personId = $state(initial?.person_id ?? '');
   let kvnr = $state(initial?.kvnr ?? '');
-  let tariffName = $state(initial?.tariff_name ?? '');
-  let monthlyPremium = $state<number | undefined>(initial?.monthly_premium ?? 0);
-  let selfRetention = $state<number | undefined>(initial?.self_retention ?? 0);
   let startDate = $state(initial?.start_date ?? '');
   let endDate = $state(initial?.end_date ?? '');
   let notes = $state(initial?.notes ?? '');
+
+  // The first Tarifbaustein, only asked for with a new insured person.
+  let componentKind = $state<TariffComponentKind>('kranken');
+  let tariffName = $state('');
+  let monthlyPremium = $state<number | null>(null);
+  let selfRetention = $state<number | null>(null);
 
   let hasBre = $state(initial?.bre_structure != null);
   let streakStart = $state(initial?.bre_structure?.current_streak_start ?? '');
@@ -94,10 +98,6 @@
       : [defaultBreLevel()],
   );
 
-  let includedBenefits = $state<IncludedBenefits | null>(initial?.included_benefits ?? null);
-  let includedBenefitsValid = $state(true);
-  let benefitsEditor = $state<ReturnType<typeof IncludedBenefitsEditor> | null>(null);
-
   let saving = $state(false);
   let saveError = $state<string | null>(null);
   let personTrigger = $state<HTMLElement | null>(null);
@@ -107,6 +107,11 @@
   onMount(() => {
     void tick().then(() => personTrigger?.focus());
   });
+
+  const componentKinds = tariffComponentKindValues.map((value) => ({
+    value,
+    label: TARIFF_COMPONENT_LABELS[value],
+  }));
 
   const personOptions = $derived(persons.map((p) => ({ value: p.id, label: personLabel(p) })));
 
@@ -152,24 +157,15 @@
       personTrigger?.focus();
       return;
     }
-    if (!(monthlyPremium !== undefined && monthlyPremium > 0)) {
-      saveError = 'Bitte einen Monatsbeitrag (> 0) eingeben.';
-      return;
-    }
-    if (!includedBenefitsValid) {
-      saveError = 'Leistungskonfiguration ist ungültig. Bitte die markierten Felder prüfen.';
-      benefitsEditor?.focusFirstInvalid();
+    if (!insured && monthlyPremium === null) {
+      saveError = 'Bitte den Beitrag im Monat eingeben.';
       return;
     }
 
     const body = {
       person_id: personId,
       kvnr: kvnr.trim() || null,
-      tariff_name: tariffName.trim() || null,
-      monthly_premium: monthlyPremium,
-      self_retention: selfRetention ?? 0,
       bre_structure: buildBreStructure(),
-      included_benefits: includedBenefits,
       start_date: startDate.trim() || null,
       end_date: endDate.trim() || null,
       notes: notes.trim() || null,
@@ -180,7 +176,23 @@
     try {
       const saved = insured
         ? await api.insured.update(insured.id, body)
-        : await api.insured.create(contractId, body);
+        : await api.insured.create(contract.id, {
+            ...body,
+            components: [
+              {
+                kind: componentKind,
+                tariff_name: tariffName.trim() || null,
+                self_retention: selfRetention ?? 0,
+                bre_relevant: paysInvoices(componentKind),
+                premiums: [
+                  {
+                    valid_from: startDate || contract.start_date,
+                    monthly_premium: monthlyPremium!,
+                  },
+                ],
+              },
+            ],
+          });
       onsaved(saved);
     } catch (e) {
       saveError =
@@ -235,43 +247,67 @@
         </div>
 
         <div class="space-y-1">
-          <Label for="ip-tariff">Tarifname</Label>
-          <Input id="ip-tariff" type="text" bind:value={tariffName} placeholder="optional" />
-        </div>
-
-        <div class="space-y-1">
-          <Label for="ip-premium">Monatsbeitrag (€) <span class="text-destructive">*</span></Label>
-          <Input
-            id="ip-premium"
-            type="number"
-            bind:value={monthlyPremium}
-            min="0"
-            step="0.01"
-            required
-          />
-        </div>
-
-        <div class="space-y-1">
-          <Label for="ip-self-retention">Jährlicher Selbstbehalt (€)</Label>
-          <Input
-            id="ip-self-retention"
-            type="number"
-            bind:value={selfRetention}
-            min="0"
-            step="0.01"
-          />
-        </div>
-
-        <div class="space-y-1">
-          <Label for="ip-start">Tarifbeginn</Label>
+          <Label for="ip-start">Versichert seit</Label>
           <Input id="ip-start" type="date" bind:value={startDate} />
         </div>
 
         <div class="space-y-1">
-          <Label for="ip-end">Tarifende</Label>
+          <Label for="ip-end">Versichert bis</Label>
           <Input id="ip-end" type="date" bind:value={endDate} />
         </div>
       </div>
+
+      {#if !insured}
+        <fieldset class="space-y-3 rounded-md border border-border bg-muted/30 p-3">
+          <legend class="px-1 text-sm font-medium">Erster Baustein</legend>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div class="space-y-1">
+              <Label for="ip-component">Art</Label>
+              <OptionSelect
+                id="ip-component"
+                value={componentKind}
+                onValueChange={(v) => {
+                  if (v) componentKind = v as TariffComponentKind;
+                }}
+                items={componentKinds}
+              />
+            </div>
+
+            <div class="space-y-1">
+              <Label for="ip-tariff">Tarif</Label>
+              <Input id="ip-tariff" type="text" bind:value={tariffName} placeholder="optional" />
+            </div>
+
+            <div class="space-y-1">
+              <Label for="ip-premium">
+                Beitrag im Monat (€) <span class="text-destructive">*</span>
+              </Label>
+              <Input
+                id="ip-premium"
+                type="number"
+                inputmode="decimal"
+                bind:value={monthlyPremium}
+                min="0"
+                step="0.01"
+                required
+              />
+            </div>
+
+            <div class="space-y-1">
+              <Label for="ip-self-retention">Selbstbehalt im Jahr (€)</Label>
+              <Input
+                id="ip-self-retention"
+                type="number"
+                inputmode="decimal"
+                bind:value={selfRetention}
+                min="0"
+                step="0.01"
+                placeholder="keiner"
+              />
+            </div>
+          </div>
+        </fieldset>
+      {/if}
 
       <div class="space-y-1">
         <Label for="ip-notes">Notizen</Label>
@@ -373,16 +409,6 @@
           </div>
         {/if}
       </div>
-
-      <IncludedBenefitsEditor
-        bind:this={benefitsEditor}
-        value={initial?.included_benefits ?? null}
-        idPrefix="ip-benefits"
-        onchange={(value, valid) => {
-          includedBenefits = value;
-          includedBenefitsValid = valid;
-        }}
-      />
 
       {#if saveError}
         <Alert variant="destructive">

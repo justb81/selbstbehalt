@@ -7,11 +7,13 @@
 -->
 <script lang="ts">
   import {
+    brePremiumOfYear,
     formatEur,
     getCurrentStreakYears,
     getNextLevel,
     getProjectedBRE,
     insuredPersonLabel,
+    leistungsjahrOf,
     type InsuredPerson,
   } from '@selbstbehalt/shared';
   import { Progress } from '@selbstbehalt/ui/progress';
@@ -29,7 +31,8 @@
 
   const bre = $derived(insuredPerson.bre_structure);
   const streakYears = $derived(bre ? getCurrentStreakYears(bre) : 0);
-  const projectedBRE = $derived(bre ? getProjectedBRE(bre, insuredPerson.monthly_premium) : 0);
+  const premium = $derived(brePremiumOfYear(insuredPerson.components, leistungsjahrOf(new Date())));
+  const projectedBRE = $derived(bre ? getProjectedBRE(bre, premium) : 0);
   const nextLevel = $derived(bre ? getNextLevel(bre) : null);
 
   const progressPct = $derived(() => {

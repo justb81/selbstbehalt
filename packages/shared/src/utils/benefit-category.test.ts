@@ -18,8 +18,8 @@ describe('defaultBenefitCategoryForProvider', () => {
   });
 
   it('maps the dispensing providers to their own benefit areas', () => {
-    // A Sanitätshaus-Beleg must land in `hilfsmittel` so a tariff without a
-    // Hilfsmittel-Baustein reimburses nothing for it; Arzneimittel from an Apotheke
+    // A Sanitätshaus-Beleg must land in `hilfsmittel` so a tariff that does
+    // not cover Hilfsmittel reimburses nothing for it; Arzneimittel from an Apotheke
     // belong to the ambulante Heilbehandlung.
     expect(defaultBenefitCategoryForProvider('sanitaetshaus')).toBe('hilfsmittel');
     expect(defaultBenefitCategoryForProvider('apotheke')).toBe('ambulant');

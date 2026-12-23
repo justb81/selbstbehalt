@@ -84,14 +84,12 @@
           invoice,
           refunds,
           history,
-          selfRetention: insuredPerson.self_retention,
+          components: insuredPerson.components,
         })
       : null,
   );
   const refundStays = $derived(
-    preview !== null &&
-      preview.deductibleUsed < (insuredPerson?.self_retention ?? 0) &&
-      insuredPerson?.bre_structure != null,
+    preview !== null && preview.streakHolds && insuredPerson?.bre_structure != null,
   );
 
   function toggleByPosition() {
@@ -195,8 +193,7 @@
   {/if}
 
   {#if preview}
-    {@const { credited, paidOut, year, deductibleUsed } = preview}
-    {@const selfRetention = insuredPerson?.self_retention ?? 0}
+    {@const { credited, paidOut, year, deductible, deductibleUsed } = preview}
     <Card class="py-3">
       <CardContent class="space-y-3">
         <dl class="space-y-2" aria-live="polite">
@@ -211,16 +208,16 @@
             <dd class="tabular-nums">{formatEur(paidOut)}</dd>
           </div>
         </dl>
-        {#if selfRetention > 0}
+        {#if deductible > 0}
           <div class="space-y-1.5">
             <p class="flex justify-between gap-3 text-sm text-muted-foreground tabular-nums">
               <span>Selbstbehalt {year}</span>
-              <span>{formatEur(deductibleUsed)} von {formatEur(selfRetention)}</span>
+              <span>{formatEur(deductibleUsed)} von {formatEur(deductible)}</span>
             </p>
             <!-- Decorative: the line above says the same. -->
             <Progress
               class="h-1.5"
-              value={(deductibleUsed / selfRetention) * 100}
+              value={(deductibleUsed / deductible) * 100}
               aria-hidden="true"
             />
           </div>

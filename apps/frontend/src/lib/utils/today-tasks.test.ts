@@ -6,7 +6,7 @@ import type {
   InvoiceStatus,
   InvoiceWithPositions,
 } from '@selbstbehalt/shared';
-import { breLadder, invoiceStatus } from '@selbstbehalt/shared/testing';
+import { breLadder, insuredPerson, invoiceStatus, premium } from '@selbstbehalt/shared/testing';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -73,15 +73,14 @@ function invoice(id: string, { status, ...over }: InvoiceOver = {}): InvoiceWith
 const paid = { payment: 'bezahlt', paid_on: '2026-06-05' } as const;
 
 /** One leistungsfreies Jahr pays one premium, so the ladder is worth a few hundred Euro. */
-const person = (over: Partial<InsuredPerson> = {}): InsuredPerson =>
-  ({
+const person = (over: Parameters<typeof insuredPerson>[0] = {}) =>
+  insuredPerson({
     id: 'anna',
     person_name: 'Anna',
-    self_retention: 300,
-    monthly_premium: 400,
     bre_structure: breLadder('2025-01-01', 1),
     ...over,
-  }) as InsuredPerson;
+    cover: { self_retention: 300, premiums: premium(400), ...over.cover },
+  });
 
 function overview(
   invoices: InvoiceWithPositions[],
@@ -356,7 +355,7 @@ describe('leadsToSubmission', () => {
 });
 
 describe('submissionOutlook', () => {
-  const outlook = (invoices: InvoiceWithPositions[], over: Partial<InsuredPerson> = {}) =>
+  const outlook = (invoices: InvoiceWithPositions[], over: Parameters<typeof person>[0] = {}) =>
     submissionOutlook(
       createRadarLookup([person(over)], invoices, RADAR)('anna', 2026)!,
       awaitsSettlement(invoices, 'anna', 2026),
@@ -372,7 +371,9 @@ describe('submissionOutlook', () => {
   });
 
   it('has nothing to wait for without a Selbstbehalt', () => {
-    expect(outlook([], { bre_structure: null, self_retention: 0 })).toBe('ab der ersten Rechnung');
+    expect(outlook([], { bre_structure: null, cover: { self_retention: 0 } })).toBe(
+      'ab der ersten Rechnung',
+    );
   });
 
   it('leaves the answer open while the insurer is settling this year', () => {

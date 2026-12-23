@@ -12,6 +12,8 @@
   import {
     formatEur,
     insuredPersonLabel,
+    monthlyPremiumAt,
+    tariffSummary,
     type Contract,
     type InsuredPerson,
   } from '@selbstbehalt/shared';
@@ -27,6 +29,7 @@
     insuredPersons: InsuredPerson[] | null;
   }
 
+  const asOf = new Date();
   let groups = $state<ContractGroup[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
@@ -133,12 +136,12 @@
                       >
                         {insuredPersonLabel(ip)}
                       </a>
-                      {#if ip.tariff_name}
-                        <span class="text-xs text-muted-foreground truncate">{ip.tariff_name}</span>
-                      {/if}
+                      <span class="text-xs text-muted-foreground truncate">
+                        {tariffSummary(ip.components)}
+                      </span>
                     </div>
                     <span class="text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-                      {formatEur(ip.monthly_premium)} / Monat
+                      {formatEur(monthlyPremiumAt(ip.components, asOf))} / Monat
                     </span>
                   </div>
                   <BRETracker

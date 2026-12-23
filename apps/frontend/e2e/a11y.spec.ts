@@ -11,8 +11,10 @@ import { invoiceStatus } from '@selbstbehalt/shared/testing';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
+  addFullBenefitArea,
   BILLING_SERVICE,
   BILLING_SERVICE_ID,
+  COMPONENT_PATH,
   CONTRACT,
   CONTRACT_ID,
   INSURED,
@@ -24,7 +26,7 @@ import {
   invoiceItem,
   mockBackend,
   mockCamera,
-  openFullyExpandedInsuredForm,
+  openInsuredForm,
   PERSON,
   PERSON_ID,
   PHONE,
@@ -254,7 +256,7 @@ const ROUTES: RouteState[] = [
     populated: true,
     ready: (page) => [
       page.getByText(PERSON.name).first(),
-      page.getByText(INSURED.tariff_name).first(),
+      page.getByText('PrivatComfort, Pflege').first(),
     ],
   },
   {
@@ -262,7 +264,31 @@ const ROUTES: RouteState[] = [
     populated: true,
     ready: (page) => [
       page.getByRole('heading', { level: 1, name: PERSON.name }),
-      page.getByText(`Tarif: ${INSURED.tariff_name}`),
+      page.getByRole('link', { name: /^Krankenversicherung/ }),
+    ],
+  },
+  {
+    path: COMPONENT_PATH,
+    populated: true,
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: 'Krankenversicherung' }),
+      page.getByText('Gilt jetzt'),
+    ],
+  },
+  {
+    path: `${COMPONENT_PATH}/benefits`,
+    populated: true,
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: 'Leistungen' }),
+      page.getByLabel('Enthaltene Leistungen konfigurieren'),
+    ],
+  },
+  {
+    path: `/contracts/${CONTRACT_ID}/premiums`,
+    populated: true,
+    ready: (page) => [
+      page.getByRole('heading', { level: 1, name: 'Neue Beiträge' }),
+      page.getByLabel(/^Kranken/),
     ],
   },
   {
@@ -612,7 +638,7 @@ test.describe('axe: core flows', () => {
   });
 
   // The two forms behind the contract detail page (issue #465): the edit dialog
-  // and the insured-person form with all four repeaters unfolded.
+  // and the insured-person form.
   test('contract detail — edit dialog and insured-person form', async ({ page }) => {
     await mockBackend(page, { populated: true });
     await page.goto(`/contracts/${CONTRACT_ID}`);
@@ -623,7 +649,28 @@ test.describe('axe: core flows', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
 
-    await openFullyExpandedInsuredForm(page);
+    await openInsuredForm(page);
+    await expectNoViolations(page);
+  });
+
+  test('tariff component — its dialogs and the benefits with all repeaters', async ({ page }) => {
+    await mockBackend(page, { populated: true });
+    await page.goto(COMPONENT_PATH);
+
+    await page.getByRole('button', { name: 'Baustein ändern' }).click();
+    await expect(page.getByRole('dialog', { name: 'Baustein ändern' })).toBeVisible();
+    await expectNoViolations(page);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    await page.getByRole('button', { name: 'Neuer Beitrag' }).click();
+    await expect(page.getByRole('dialog', { name: 'Neuer Beitrag' })).toBeVisible();
+    await expectNoViolations(page);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    await page.getByRole('link', { name: /^Leistungen/ }).click();
+    await addFullBenefitArea(page);
     await expectNoViolations(page);
   });
 

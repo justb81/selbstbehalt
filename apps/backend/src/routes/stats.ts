@@ -15,6 +15,8 @@
 // by invoice, so those two sums add up `loadInvoiceAmounts`.
 
 import {
+  brePremiumOfYear,
+  componentFor,
   projectedBREForStreak,
   reductionGroupBySchema,
   roundCents,
@@ -45,7 +47,8 @@ import {
   invoices,
   submissions,
 } from '../db/schema.js';
-import { assertExists, findById, requireRow } from '../lib/db-helpers.js';
+import { assertExists, requireRow } from '../lib/db-helpers.js';
+import { findInsuredPerson, loadComponents } from '../lib/insured-persons.js';
 import { loadInvoiceAmounts, TREATMENT_YEAR } from '../lib/invoice-amounts.js';
 import { pathParams, queryParams } from '../lib/validation.js';
 
@@ -76,11 +79,14 @@ const FLAG_CATEGORY_CASE = sql<ValidationFlagCategory>`
   end
 `;
 
-/** The column each `group_by` dimension of `GET /reductions` groups by. */
+/**
+ * The column each `group_by` dimension of `GET /reductions` groups by. A tariff has none:
+ * it follows from person and benefit area (`componentFor`), which every row carries.
+ */
 function reductionGroupColumn(groupBy: ReductionGroupBy) {
   switch (groupBy) {
     case 'tariff':
-      return insuredPersons.tariff_name;
+      return invoices.insured_person_id;
     case 'provider_name':
       return invoices.provider_name;
     case 'provider_type':
@@ -156,7 +162,7 @@ export function createStatsRoute(db: Database) {
     .get('/bre/:insuredPersonId', insuredPersonParams, (c) => {
       const { insuredPersonId } = c.req.valid('param');
       const insured = requireRow(
-        () => findById(db, insuredPersons, insuredPersonId),
+        () => findInsuredPerson(db, insuredPersonId),
         'Versicherte Person nicht gefunden',
       );
 
@@ -175,7 +181,11 @@ export function createStatsRoute(db: Database) {
         // bre_structure there is no ladder to project, so fall back to the stored
         // value (which is itself nullable).
         projected_bre: insured.bre_structure
-          ? projectedBREForStreak(insured.bre_structure, insured.monthly_premium, row.streak_years)
+          ? projectedBREForStreak(
+              insured.bre_structure,
+              brePremiumOfYear(insured.components, row.year),
+              row.streak_years,
+            )
           : (row.projected_bre ?? null),
       }));
 
@@ -222,40 +232,53 @@ export function createStatsRoute(db: Database) {
     })
     .get('/reductions', reductionsQuery, (c) => {
       const { group_by: groupBy } = c.req.valid('query');
-      const groupColumn = reductionGroupColumn(groupBy);
 
       // Only `erstattet` positions have a meaningful eligible-vs-refund gap.
       // Positions with `refund_amount = null` are "not yet decided" and are
       // reported only via `open_count`, never folded into the € sums as 0.
+      const sums = {
+        eligible_amount: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} is not null then coalesce(${invoicePositions.eligible_amount}, 0) else 0 end), 0)`,
+        refund_amount: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} is not null then ${invoicePositions.refund_amount} else 0 end), 0)`,
+        reduction_amount: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} is not null then max(0, coalesce(${invoicePositions.eligible_amount}, 0) - ${invoicePositions.refund_amount}) else 0 end), 0)`,
+        rejection_count: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} = 0 and coalesce(${invoicePositions.eligible_amount}, 0) > 0 then 1 else 0 end), 0)`,
+        rejection_amount: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} = 0 and coalesce(${invoicePositions.eligible_amount}, 0) > 0 then ${invoicePositions.eligible_amount} else 0 end), 0)`,
+        open_count: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} is null then 1 else 0 end), 0)`,
+      };
+      const column = reductionGroupColumn(groupBy);
       const rows = db
         .select({
-          group: groupColumn,
-          eligible: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} is not null then coalesce(${invoicePositions.eligible_amount}, 0) else 0 end), 0)`,
-          refund: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} is not null then ${invoicePositions.refund_amount} else 0 end), 0)`,
-          reduction: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} is not null then max(0, coalesce(${invoicePositions.eligible_amount}, 0) - ${invoicePositions.refund_amount}) else 0 end), 0)`,
-          rejectionCount: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} = 0 and coalesce(${invoicePositions.eligible_amount}, 0) > 0 then 1 else 0 end), 0)`,
-          rejectionAmount: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} = 0 and coalesce(${invoicePositions.eligible_amount}, 0) > 0 then ${invoicePositions.eligible_amount} else 0 end), 0)`,
-          openCount: sql<number>`coalesce(sum(case when ${invoicePositions.refund_amount} is null then 1 else 0 end), 0)`,
+          group: column,
+          insured_person_id: invoices.insured_person_id,
+          category: invoicePositions.benefit_category,
+          ...sums,
         })
         .from(invoicePositions)
         .innerJoin(invoices, eq(invoices.id, invoicePositions.invoice_id))
         .innerJoin(invoiceCurrentStatus, eq(invoiceCurrentStatus.invoice_id, invoices.id))
-        .innerJoin(insuredPersons, eq(insuredPersons.id, invoices.insured_person_id))
         .where(eq(invoiceCurrentStatus.submission, 'erstattet'))
-        .groupBy(groupColumn)
+        .groupBy(column, invoices.insured_person_id, invoicePositions.benefit_category)
         .all();
 
-      const groups: ReductionRollupGroup[] = rows.map((row) => ({
-        group: row.group,
-        eligible_amount: roundCents(row.eligible),
-        refund_amount: roundCents(row.refund),
-        reduction_amount: roundCents(row.reduction),
-        rejection_count: row.rejectionCount,
-        rejection_amount: roundCents(row.rejectionAmount),
-        open_count: row.openCount,
-      }));
+      const components = loadComponents(db);
+      const groups = new Map<string | null, ReductionRollupGroup>();
+      for (const { group: value, insured_person_id, category, ...row } of rows) {
+        const group =
+          groupBy === 'tariff'
+            ? (componentFor(components.get(insured_person_id) ?? [], category)?.tariff_name ?? null)
+            : value;
+        const known = groups.get(group);
+        groups.set(group, {
+          group,
+          eligible_amount: roundCents((known?.eligible_amount ?? 0) + row.eligible_amount),
+          refund_amount: roundCents((known?.refund_amount ?? 0) + row.refund_amount),
+          reduction_amount: roundCents((known?.reduction_amount ?? 0) + row.reduction_amount),
+          rejection_count: (known?.rejection_count ?? 0) + row.rejection_count,
+          rejection_amount: roundCents((known?.rejection_amount ?? 0) + row.rejection_amount),
+          open_count: (known?.open_count ?? 0) + row.open_count,
+        });
+      }
 
-      const body: ReductionRollup = { group_by: groupBy, groups };
+      const body: ReductionRollup = { group_by: groupBy, groups: [...groups.values()] };
       return c.json(body);
     })
     .get('/validations', (c) => {

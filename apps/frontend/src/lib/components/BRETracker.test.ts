@@ -2,27 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it } from 'vitest';
-import { breLadder, staffel } from '@selbstbehalt/shared/testing';
+import { breLadder, insuredPerson, premium, staffel } from '@selbstbehalt/shared/testing';
 
 import BRETracker from './BRETracker.svelte';
 import type { InsuredPerson } from '@selbstbehalt/shared';
 
-const BASE_PERSON: InsuredPerson = {
-  id: 'ip-1',
-  person_id: 'p-1',
+const BASE_PERSON = insuredPerson({
   person_name: 'Anna Muster',
-  contract_id: 'c-1',
   kvnr: 'A123456789',
-  tariff_name: 'Komfort',
-  monthly_premium: 500,
-  self_retention: 600,
-  bre_structure: null,
-  included_benefits: null,
-  start_date: '2022-01-01',
-  end_date: null,
-  notes: null,
-  created_at: '2022-01-01T00:00:00Z',
-};
+  cover: { tariff_name: 'Komfort', premiums: premium(500) },
+});
 
 const PERSON_WITH_BRE: InsuredPerson = {
   ...BASE_PERSON,
@@ -54,23 +43,14 @@ describe('BRETracker', () => {
     expect(screen.queryByText('Komfort')).not.toBeInTheDocument();
   });
 
-  it('falls back to the tariff name when the row carries no name', () => {
+  it('falls back to the KVNR when the row carries no name', () => {
     render(BRETracker, { props: { insuredPerson: { ...BASE_PERSON, person_name: '' } } });
-    expect(screen.getByText('Komfort')).toBeInTheDocument();
-  });
-
-  it('falls back to KVNR when neither name nor tariff', () => {
-    render(BRETracker, {
-      props: { insuredPerson: { ...BASE_PERSON, person_name: '', tariff_name: null } },
-    });
     expect(screen.getByText('A123456789')).toBeInTheDocument();
   });
 
-  it('falls back to generic label when neither name, tariff nor KVNR', () => {
+  it('falls back to a generic label without name and KVNR', () => {
     render(BRETracker, {
-      props: {
-        insuredPerson: { ...BASE_PERSON, person_name: '', tariff_name: null, kvnr: null },
-      },
+      props: { insuredPerson: { ...BASE_PERSON, person_name: '', kvnr: null } },
     });
     expect(screen.getByText('Versicherte Person')).toBeInTheDocument();
   });

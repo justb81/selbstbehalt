@@ -1,7 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Bastian Rang and contributors
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from 'vitest';
-import { breLadder, invoice as baseInvoice, position } from '@selbstbehalt/shared/testing';
+import {
+  breLadder,
+  insuredPerson as baseInsured,
+  invoice as baseInvoice,
+  position,
+  premium,
+} from '@selbstbehalt/shared/testing';
 import type { InsuredPerson, InvoiceStatus, InvoiceWithPositions } from '@selbstbehalt/shared';
 
 import { submissionVerdict, submittableSiblings } from './submission-verdict';
@@ -36,14 +42,12 @@ function invoice(
 }
 
 const person = (over: Partial<InsuredPerson> = {}) =>
-  ({
-    id: 'ip-1',
+  baseInsured({
     person_name: 'Anna',
-    self_retention: 300,
-    monthly_premium: 400,
     bre_structure: breLadder('2025-01-01', 1),
+    cover: { self_retention: 300, premiums: premium(400) },
     ...over,
-  }) as InsuredPerson;
+  });
 
 /** The verdict on the first of the given invoices. */
 function judge(invoices: InvoiceWithPositions[], insuredPerson: InsuredPerson | null = person()) {

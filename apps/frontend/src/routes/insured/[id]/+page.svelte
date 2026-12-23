@@ -2,11 +2,12 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
   Versicherte Person — Detailansicht (docs/architecture.md §5.2, issue #134):
-  Zentraler Knoten für eine versicherte Person: KVNR, Tarif, Selbstbehalt,
-  BRE-Staffel, Günstigerprüfungs-Verdikt je Leistungsjahr und Rechnungsliste.
+  Zentraler Knoten für eine versicherte Person: KVNR, Tarifbausteine, BRE-Staffel,
+  Günstigerprüfungs-Verdikt je Leistungsjahr und Rechnungsliste.
 -->
 <script lang="ts">
   import EmptyState from '#lib/components/EmptyState.svelte';
+  import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import { onMount } from 'svelte';
@@ -15,19 +16,17 @@
     formatDate,
     formatEur,
     insuredPersonLabel,
+    leistungsjahrOf,
+    monthlyPremiumAt,
     type Contract,
     type InsuredPerson,
     type InvoiceWithPositions,
     type Person,
-    leistungsjahrOf,
+    type TariffComponent,
   } from '@selbstbehalt/shared';
   import { settings } from '#lib/stores/settings.js';
-  import {
-    aggregateByYear,
-    calculateGCP,
-    type GCP_Result,
-    isStreakBroken,
-  } from '#lib/utils/guenstiger-pruefung.js';
+  import { toast } from 'svelte-sonner';
+  import { aggregateByYear } from '#lib/utils/guenstiger-pruefung.js';
   import { radarForPerson } from '#lib/utils/selbstbehalt-radar.js';
   import BRETracker from '#lib/components/BRETracker.svelte';
   import SelbstbehaltRadar from '#lib/components/SelbstbehaltRadar.svelte';
@@ -35,6 +34,8 @@
   import InvoiceList from '#lib/components/InvoiceList.svelte';
   import LoadingState from '#lib/components/LoadingState.svelte';
   import ErrorState from '#lib/components/ErrorState.svelte';
+  import TariffComponentDialog from '#lib/components/TariffComponentDialog.svelte';
+  import TariffComponentList from '#lib/components/TariffComponentList.svelte';
   import { Badge } from '#lib/components/ui/badge/index.js';
   import { Button } from '@selbstbehalt/ui/button';
   import { Separator } from '@selbstbehalt/ui/separator';
@@ -96,70 +97,30 @@
     }
   });
 
-  // ---------------------------------------------------------------------------
-  // Günstigerprüfung per Leistungsjahr (aggregated over all invoices)
-  // ---------------------------------------------------------------------------
+  let adding = $state(false);
 
-  interface YearVerdict {
-    year: number;
-    R_Y: number;
-    alreadyBroken: boolean;
-    gcp: GCP_Result | null;
+  /** A new component still lacks its benefits, which are entered on its own page. */
+  function openComponent({ id: componentId }: TariffComponent) {
+    void goto(resolve('/insured/[id]/components/[componentId]', { id: insuredId, componentId }));
   }
 
-  // Positions rolled up per Leistungsjahr (architecture §8.5.1) — the single source shared
-  // by the per-year verdicts and the current-year radar (no double aggregation).
-  const aggregates = $derived(insuredPerson ? aggregateByYear(invoices) : []);
-
-  // Forward-looking Selbstbehalt/Einreich-Ampel for the current Leistungsjahr (#234).
+  // The Leistungsjahre with invoices, most recent first, and the current one for the radar
+  // (#234): both views come from the same aggregation and the same engine (§8.5.1).
   const asOf = new Date();
-  const currentRadar = $derived.by(() => {
-    if (!insuredPerson) return null;
-    const year = leistungsjahrOf(asOf);
-    const agg = aggregates.find((a) => a.year === year);
-    return radarForPerson(
-      insuredPerson,
-      { R_Y: agg?.R_Y ?? 0, alreadyReimbursed: agg?.alreadyReimbursed ?? 0 },
-      year,
-      $settings,
-      asOf,
-    );
+  const currentYear = leistungsjahrOf(asOf);
+  const radars = $derived.by(() => {
+    const person = insuredPerson;
+    if (!person) return [];
+    const aggregates = aggregateByYear(invoices, person.components);
+    return aggregates
+      .toSorted((a, b) => b.year - a.year)
+      .map(({ year }) => radarForPerson(person, aggregates, year, $settings, asOf));
   });
-
-  const yearVerdicts = $derived.by(() => {
-    if (!insuredPerson || aggregates.length === 0) return [];
-    const sorted = aggregates.toSorted((a, b) => b.year - a.year); // most recent first
-
-    const selbstbehalt = insuredPerson.self_retention;
-
-    if (!insuredPerson.bre_structure) {
-      return sorted.map(({ year, R_Y, alreadyReimbursed }): YearVerdict => ({
-        year,
-        R_Y,
-        alreadyBroken: isStreakBroken(alreadyReimbursed, selbstbehalt),
-        gcp: null,
-      }));
-    }
-
-    return sorted.map(({ year, R_Y, alreadyReimbursed }): YearVerdict => {
-      const alreadyBroken = isStreakBroken(alreadyReimbursed, selbstbehalt);
-      try {
-        const gcp = calculateGCP({
-          year,
-          erstattungsBetrag: R_Y,
-          alreadyReimbursed,
-          selbstbehalt,
-          breStructure: insuredPerson!.bre_structure!,
-          monthlyPremium: insuredPerson!.monthly_premium,
-          discountRate: $settings.discountRate,
-          claimFreeProbability: $settings.claimFreeProbability,
-        });
-        return { year, R_Y, alreadyBroken, gcp };
-      } catch {
-        return { year, R_Y, alreadyBroken, gcp: null };
-      }
-    });
-  });
+  const currentRadar = $derived(
+    insuredPerson &&
+      (radars.find(({ year }) => year === currentYear) ??
+        radarForPerson(insuredPerson, [], currentYear, $settings, asOf)),
+  );
 </script>
 
 <svelte:head>
@@ -183,18 +144,12 @@
 
     <!-- Key facts -->
     <div class="flex flex-wrap gap-3 text-sm">
-      {#if insuredPerson.tariff_name}
-        <Badge variant="secondary">Tarif: {insuredPerson.tariff_name}</Badge>
-      {/if}
       {#if insuredPerson.kvnr}
         <Badge variant="secondary">KVNR: {insuredPerson.kvnr}</Badge>
       {/if}
-      <Badge variant="outline">{formatEur(insuredPerson.monthly_premium)} / Monat</Badge>
-      {#if insuredPerson.self_retention > 0}
-        <Badge variant="outline">
-          Selbstbehalt: {formatEur(insuredPerson.self_retention)} / Jahr
-        </Badge>
-      {/if}
+      <Badge variant="outline">
+        {formatEur(monthlyPremiumAt(insuredPerson.components, asOf))} / Monat
+      </Badge>
       {#if contract}
         <span class="text-muted-foreground">
           Versicherer:
@@ -224,6 +179,19 @@
       <p class="text-sm text-muted-foreground">{insuredPerson.notes}</p>
     {/if}
 
+    <section class="space-y-2" aria-labelledby="components-heading">
+      <h2
+        id="components-heading"
+        class="text-xs font-semibold uppercase tracking-widest text-muted-foreground"
+      >
+        Bausteine
+      </h2>
+      <TariffComponentList person={insuredPerson} {asOf} />
+      <Button variant="ghost" class="-ml-3 h-11 px-3 text-primary" onclick={() => (adding = true)}>
+        + Baustein
+      </Button>
+    </section>
+
     <!-- BRE tracker -->
     <section class="space-y-2">
       <h2 class="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
@@ -247,13 +215,13 @@
     {/if}
 
     <!-- Günstigerprüfung verdicts per service year -->
-    {#if yearVerdicts.length > 0}
+    {#if radars.length > 0}
       <section class="space-y-4">
         <h2 class="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
           Günstigerprüfung je Leistungsjahr
         </h2>
 
-        {#each yearVerdicts as verdict (verdict.year)}
+        {#each radars as verdict (verdict.year)}
           <div class="space-y-2">
             <div class="flex items-center justify-between gap-3">
               <h3 class="text-base font-semibold">{verdict.year}</h3>
@@ -272,7 +240,7 @@
 
             {#if verdict.gcp}
               <GCPCard result={verdict.gcp} />
-            {:else if !insuredPerson.bre_structure}
+            {:else}
               {@const contractId = insuredPerson.contract_id}
               <EmptyState
                 bordered
@@ -284,15 +252,6 @@
                   </a>
                 {/snippet}
               </EmptyState>
-            {:else}
-              <!-- Eine BRE-Staffel ist da, die Berechnung ist trotzdem
-                   fehlgeschlagen (siehe den catch bei calculateGCP). Ohne
-                   diesen Zweig fehlte der eigentliche Zweck der Seite
-                   kommentarlos (issue #396). -->
-              <EmptyState
-                bordered
-                message="Günstigerprüfung konnte für dieses Jahr nicht berechnet werden."
-              />
             {/if}
           </div>
         {/each}
@@ -319,3 +278,13 @@
     </section>
   {/if}
 </div>
+
+{#if adding && insuredPerson}
+  <TariffComponentDialog
+    person={insuredPerson}
+    component={null}
+    onSaved={openComponent}
+    onQueued={(message) => toast(message)}
+    onClose={() => (adding = false)}
+  />
+{/if}

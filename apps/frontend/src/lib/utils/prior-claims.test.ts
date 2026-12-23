@@ -72,6 +72,20 @@ describe('aggregatePriorClaims — windows', () => {
     expect(prior.jahr[2023]).toEqual({ hilfsmittel: 250 });
   });
 
+  it('opens the annual_staffel window of a later Baustein at its own start', () => {
+    const invoices = [
+      invoice('inv-1', { treatmentDate: '2025-05-04' }),
+      invoice('inv-2', { treatmentDate: '2026-02-01', eligible: 40 }),
+    ];
+    const prior = aggregatePriorClaims({
+      invoices,
+      coverageStart: '2024-01-01',
+      laterStarts: { hilfsmittel: '2026-01-01' },
+    });
+    expect(prior.annual_staffel).toEqual({ hilfsmittel: 40 });
+    expect(prior.lebenslang).toEqual({ hilfsmittel: 290 });
+  });
+
   it('counts a position on the coverage start day itself', () => {
     const prior = aggregatePriorClaims({
       invoices: [invoice('inv-1', { treatmentDate: '2024-01-01' })],

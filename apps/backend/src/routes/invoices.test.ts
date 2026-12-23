@@ -5,17 +5,19 @@
 // creation, detail-with-positions, the filter query, and the two independent
 // lifecycle tracks (review / payment / submission) derived from the event log.
 
+import type { BenefitCategory } from '@selbstbehalt/shared';
+import { fullCover } from '@selbstbehalt/shared/testing';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { insuredPersons, invoicePositions, submissions } from '../db/schema.js';
-import { seedInsured, useTestApp } from '../test/setup.js';
+import { invoicePositions, submissions, tariffComponents } from '../db/schema.js';
+import { seedComponent, seedInsured, useTestApp } from '../test/setup.js';
 
 const ctx = useTestApp();
 let insuredPersonId: string;
 
 beforeEach(() => {
-  ({ insuredPersonId } = seedInsured(ctx.db, { insured: { monthly_premium: 452.3 } }));
+  ({ insuredPersonId } = seedInsured(ctx.db));
 });
 
 const baseInvoice = () => ({
@@ -40,7 +42,12 @@ const getDetail = async (id: string) => (await ctx.app.request(`/api/invoices/${
 
 describe('self_paid_amount and the Selbstbehalt', () => {
   /** Runs one single-position invoice through to `erstattet`. */
-  async function settle(charged: number, recognised: number, refundDate: string) {
+  async function settle(
+    charged: number,
+    recognised: number,
+    refundDate: string,
+    benefit_category?: BenefitCategory,
+  ) {
     const { body } = await createInvoice({
       ...baseInvoice(),
       total_amount: charged,
@@ -51,6 +58,7 @@ describe('self_paid_amount and the Selbstbehalt', () => {
           multiplier: 1,
           base_amount: charged,
           charged_amount: charged,
+          benefit_category,
         },
       ],
     });
@@ -63,7 +71,7 @@ describe('self_paid_amount and the Selbstbehalt', () => {
     return res.json();
   }
   const setSelbstbehalt = (selfRetention: number) =>
-    ctx.db.update(insuredPersons).set({ self_retention: selfRetention }).run();
+    ctx.db.update(tariffComponents).set({ self_retention: selfRetention }).run();
 
   it('counts an amount credited against the Selbstbehalt as self-borne', async () => {
     setSelbstbehalt(600);
@@ -89,6 +97,20 @@ describe('self_paid_amount and the Selbstbehalt', () => {
         list.map((i: { id: string; self_paid_amount: number }) => [i.id, i.self_paid_amount]),
       ),
     ).toEqual({ [settledLast.id]: 20, [settledFirst.id]: 80 });
+  });
+
+  it('uses up the Selbstbehalt of the component that covers the position', async () => {
+    setSelbstbehalt(100);
+    seedComponent(ctx.db, insuredPersonId, {
+      kind: 'zahn',
+      self_retention: 30,
+      included_benefits: fullCover('zahnbehandlung'),
+    });
+    const dentist = await settle(80, 80, '2026-07-01', 'zahnbehandlung');
+    expect(dentist.self_paid_amount).toBe(30);
+    // Neither the treated area nor its absence draws on the dental component.
+    expect((await settle(60, 60, '2026-08-01', 'ambulant')).self_paid_amount).toBe(60);
+    expect((await settle(60, 60, '2026-09-01')).self_paid_amount).toBe(40);
   });
 
   it('follows a corrected Selbstbehalt and a reverted sibling refund', async () => {
@@ -185,7 +207,7 @@ describe('POST /api/invoices', () => {
   });
 
   it('records a Sanitätshaus invoice whose positions are all non-reimbursable', async () => {
-    // A pure Hilfsmittel-Rechnung under a tariff without a Hilfsmittel-Baustein: the
+    // A pure Hilfsmittel-Rechnung under a tariff that does not cover Hilfsmittel: the
     // client computes eligible_amount = 0 per position, and the roll-up must keep it at
     // 0 rather than NULL — 0 means "nothing reimbursable", NULL means "unknown", and
     // only the former lets the UI say so and keeps the amount out of R_Y.

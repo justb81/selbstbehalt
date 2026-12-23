@@ -1,20 +1,18 @@
 <!-- SPDX-FileCopyrightText: 2026 Bastian Rang and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!--
-  Editor for `insured_persons.included_benefits` (§5.5) — the per-Leistungsbereich
+  Editor for `tariff_components.included_benefits` (§5.5) — the per-Leistungsbereich
   tariff rules the Erstattungs-Engine (§8.4) evaluates: Erstattungsstaffel
   (`tiers`), Summengrenzen (`limits`), Aufbaujahre (`annual_staffel`), Wartezeit
   and Beihilfe-Satz.
 
-  Extracted from `routes/contracts/[id]/+page.svelte` (issues #445/#465). Two
-  things it does that the inline version did not: the three ladders are
-  `RepeaterTable`s (real table semantics, undoable row removal), and validation
-  runs through `includedBenefitsSchema.safeParse` so every Zod issue lands on the
-  field its `path` points at instead of collapsing into one page-level message.
+  The three ladders are `RepeaterTable`s (issues #445/#465), and validation runs through
+  `includedBenefitsSchema.safeParse`, so every Zod issue lands on the field its `path`
+  points at.
 
   `value` is read once, at construction — the component owns its editing state
   afterwards and reports upwards through `onchange`. Mount it under a `{#key}` to
-  edit a different insured person.
+  edit a different component.
 -->
 <script lang="ts">
   import {
@@ -264,7 +262,7 @@
       bind:checked={enabled}
       {disabled}
       aria-labelledby="{idPrefix}-enabled-label"
-      aria-controls="{idPrefix}-list"
+      aria-controls={enabled ? `${idPrefix}-list` : undefined}
     />
     <Label
       id="{idPrefix}-enabled-label"

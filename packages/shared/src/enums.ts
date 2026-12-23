@@ -14,6 +14,23 @@ export const contractTypeSchema = z.enum(contractTypeValues);
 export type ContractType = z.infer<typeof contractTypeSchema>;
 
 /**
+ * What a Tarifbaustein insures (`tariff_components.kind`). The order is the one they are
+ * listed in: the first component of a person is the main one.
+ */
+export const tariffComponentKindValues = [
+  'kranken',
+  'ambulant',
+  'stationaer',
+  'zahn',
+  'pflege',
+  'ausland',
+  'tagegeld',
+  'sonstiges',
+] as const;
+export const tariffComponentKindSchema = z.enum(tariffComponentKindValues);
+export type TariffComponentKind = z.infer<typeof tariffComponentKindSchema>;
+
+/**
  * Kind of healthcare provider that issued an invoice (`invoices.provider_type`).
  *
  * Beyond the treating providers this covers the two dispensing ones, because their
@@ -161,7 +178,7 @@ export type SubmissionChannel = z.infer<typeof submissionChannelSchema>;
 
 /**
  * Benefit area a tariff reimbursement rule applies to (a `category` entry in
- * `insured_persons.included_benefits`). See §5.5 `included_benefits`.
+ * `tariff_components.included_benefits`). See §5.5 `included_benefits`.
  */
 export const benefitCategoryValues = [
   'ambulant',
@@ -179,7 +196,7 @@ export type BenefitCategory = z.infer<typeof benefitCategorySchema>;
 
 /**
  * Scope a benefit `limit` caps spending over (a `limits[].scope` entry in
- * `insured_persons.included_benefits`): per treatment case, per policy year, or
+ * `tariff_components.included_benefits`): per treatment case, per policy year, or
  * lifelong. See §5.5 `included_benefits`.
  */
 export const benefitLimitScopeValues = ['behandlung', 'jahr', 'lebenslang'] as const;

@@ -13,8 +13,10 @@ import { contractCreateSchema } from './contract.js';
 import {
   insuredPersonCreateSchema,
   insuredPersonSchema,
+  insuredPersonUpdateSchema,
   breStructureSchema,
 } from './insured-person.js';
+import { tariffComponentCreateSchema, tariffComponentUpdateSchema } from './tariff-component.js';
 import { invoiceCreateSchema, invoiceSchema } from './invoice.js';
 import { invoicePositionInputSchema, invoicePositionSchema } from './invoice-position.js';
 import { billingServiceUpdateSchema } from './billing-service.js';
@@ -74,13 +76,59 @@ describe('contractCreateSchema', () => {
   });
 });
 
+const COMPONENT = {
+  kind: 'kranken',
+  premiums: [{ valid_from: '2024-01-01', monthly_premium: 450 }],
+} as const;
+
+describe('tariffComponentCreateSchema', () => {
+  const parse = (over: Record<string, unknown>) =>
+    tariffComponentCreateSchema.safeParse({ ...COMPONENT, ...over });
+
+  it('sorts the premium history, oldest first', () => {
+    const premiums = [
+      { valid_from: '2026-01-01', monthly_premium: 480 },
+      { valid_from: '2024-01-01', monthly_premium: 0 },
+    ];
+    expect(parse({ premiums }).data?.premiums).toEqual(premiums.toReversed());
+    expect(tariffComponentUpdateSchema.parse({ premiums }).premiums).toEqual(premiums.toReversed());
+  });
+
+  it('refuses a history without entries or with two for one day', () => {
+    expect(parse({ premiums: [] }).success).toBe(false);
+    const twice = [...COMPONENT.premiums, { valid_from: '2024-01-01', monthly_premium: 9 }];
+    expect(parse({ premiums: twice }).success).toBe(false);
+  });
+
+  it('rejects a typo’d field instead of silently dropping it', () => {
+    // `self_retension` is a typo for `self_retention`; strict mode flags it as a
+    // 400 rather than discarding the deductible and letting the DB default to 0.
+    expect(parse({ self_retention: 600 }).success).toBe(true);
+    expect(parse({ self_retension: 600 }).success).toBe(false);
+  });
+
+  it('rejects an unknown key inside a nested included_benefits block', () => {
+    const benefit = { category: 'ambulant', tiers: [{ up_to: null, pct: 100 }] };
+    expect(parse({ included_benefits: { benefits: [benefit] } }).success).toBe(true);
+    expect(parse({ included_benefits: { benefits: [{ ...benefit, typo: 1 }] } }).success).toBe(
+      false,
+    );
+  });
+});
+
 describe('insuredPersonCreateSchema', () => {
   const base = {
     contract_id: UUID,
     person_id: UUID,
     kvnr: 'A123456789',
-    monthly_premium: 450,
+    components: [COMPONENT],
   };
+
+  it('requires a component, which an update cannot carry', () => {
+    expect(insuredPersonCreateSchema.safeParse({ ...base, components: [] }).success).toBe(false);
+    expect(insuredPersonUpdateSchema.safeParse({ kvnr: null }).success).toBe(true);
+    expect(insuredPersonUpdateSchema.safeParse({ components: [COMPONENT] }).success).toBe(false);
+  });
 
   it('accepts a minimal valid insured person', () => {
     expect(insuredPersonCreateSchema.safeParse(base).success).toBe(true);
@@ -95,14 +143,6 @@ describe('insuredPersonCreateSchema', () => {
     );
   });
 
-  it('rejects a typo’d field instead of silently dropping it', () => {
-    // `self_retension` is a typo for `self_retention`; strict mode flags it as a
-    // 400 rather than discarding the deductible and letting the DB default to 0.
-    expect(insuredPersonCreateSchema.safeParse({ ...base, self_retension: 600 }).success).toBe(
-      false,
-    );
-  });
-
   it('carries the joined person_name only on the read schema (#358)', () => {
     // The name lives in `persons`; the read DTO always carries it, writes never
     // accept it.
@@ -113,20 +153,19 @@ describe('insuredPersonCreateSchema', () => {
       ...base,
       id: UUID,
       created_at: '2026-01-01T00:00:00.000Z',
-      self_retention: 0,
+      components: [
+        {
+          ...COMPONENT,
+          id: UUID,
+          insured_person_id: UUID,
+          self_retention: 0,
+          bre_relevant: true,
+          created_at: '2026-01-01T00:00:00.000Z',
+        },
+      ],
     };
     expect(insuredPersonSchema.safeParse(read).success).toBe(false);
     expect(insuredPersonSchema.safeParse({ ...read, person_name: 'Erika' }).success).toBe(true);
-  });
-
-  it('rejects an unknown key inside a nested included_benefits block', () => {
-    const result = insuredPersonCreateSchema.safeParse({
-      ...base,
-      included_benefits: {
-        benefits: [{ category: 'ambulant', tiers: [{ up_to: null, pct: 100 }], typo: true }],
-      },
-    });
-    expect(result.success).toBe(false);
   });
 
   it('validates a nested bre_structure', () => {
@@ -136,12 +175,6 @@ describe('insuredPersonCreateSchema', () => {
         type: 'staffel',
         levels: [{ claim_free_years: 1, bre_years: 1, pct_of_premium: 100 }],
         current_streak_start: '2024-01-01',
-      },
-      included_benefits: {
-        benefits: [
-          { category: 'ambulant', tiers: [{ up_to: null, pct: 100 }] },
-          { category: 'zahnersatz', tiers: [{ up_to: null, pct: 80 }] },
-        ],
       },
     });
     expect(result.success).toBe(true);

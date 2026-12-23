@@ -3,8 +3,8 @@
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { invoiceStatus } from '@selbstbehalt/shared/testing';
-import type { InsuredPerson, InvoiceStatus, InvoiceWithPositions } from '@selbstbehalt/shared';
+import { insuredPerson, invoiceStatus } from '@selbstbehalt/shared/testing';
+import type { InvoiceStatus, InvoiceWithPositions } from '@selbstbehalt/shared';
 
 // Route helper stub — expand the [id] pattern so hrefs are assertable.
 vi.mock('$app/paths', () => ({
@@ -50,27 +50,8 @@ function invoice(
   };
 }
 
-function insured(id: string, personId: string, personName: string): InsuredPerson {
-  return {
-    id,
-    person_id: personId,
-    person_name: personName,
-    contract_id: 'c-1',
-    kvnr: null,
-    tariff_name: null,
-    monthly_premium: 500,
-    self_retention: 600,
-    bre_structure: null,
-    included_benefits: null,
-    start_date: null,
-    end_date: null,
-    notes: null,
-    created_at: '2025-01-01T00:00:00Z',
-  };
-}
-
-const ALICE = insured('ip-a', 'p-a', 'Alice Muster');
-const BOB = insured('ip-b', 'p-b', 'Bob Muster');
+const ALICE = insuredPerson({ id: 'ip-a', person_id: 'p-a', person_name: 'Alice Muster' });
+const BOB = insuredPerson({ id: 'ip-b', person_id: 'p-b', person_name: 'Bob Muster' });
 
 function renderList(props: Partial<Parameters<typeof render<typeof InvoiceList>>[1]> & object) {
   return render(InvoiceList, {

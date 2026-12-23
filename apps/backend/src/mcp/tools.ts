@@ -11,6 +11,7 @@ import {
   billingServiceUpdateSchema,
   clarificationStatusValues,
   contractCreateSchema,
+  contractPremiumsSchema,
   contractUpdateSchema,
   insuredPersonCreateSchema,
   insuredPersonUpdateSchema,
@@ -32,6 +33,8 @@ import {
   submissionInputSchema,
   submissionStatusValues,
   submissionUpdateSchema,
+  tariffComponentCreateSchema,
+  tariffComponentUpdateSchema,
   uuid,
 } from '@selbstbehalt/shared';
 import { z } from 'zod';
@@ -111,7 +114,7 @@ function crud(
 const [listInsured, getInsured, createInsured, updateInsured, deleteInsured] = crud(
   'insured',
   'insured',
-  'Versicherte Person (Tarif, Selbstbehalt, BRE)',
+  'Versicherte Person (BRE und Bausteine mit Tarif, Beiträgen, Selbstbehalt und Leistungen)',
   '/api/insured',
   insuredPersonCreateSchema,
   insuredPersonUpdateSchema,
@@ -149,6 +152,36 @@ const REST_TOOLS: RestTool[] = [
   { ...createInsured, path: '/api/contracts/{contract_id}/insured' },
   updateInsured,
   deleteInsured,
+  {
+    name: 'add_tariff_component',
+    description: 'Tarifbaustein einer versicherten Person hinzufügen.',
+    method: 'POST',
+    input: tariffComponentCreateSchema.extend({ insured_person_id: uuid }),
+    path: '/api/insured/{insured_person_id}/components',
+  },
+  {
+    name: 'update_tariff_component',
+    description:
+      'Tarifbaustein ändern (nur übergebene Felder). premiums und included_benefits werden als Ganzes ersetzt.',
+    method: 'PUT',
+    input: tariffComponentUpdateSchema.extend({ id: uuid }),
+    path: '/api/tariff-components/{id}',
+  },
+  {
+    name: 'delete_tariff_component',
+    description: 'Tarifbaustein unwiderruflich löschen; der letzte einer Person bleibt.',
+    method: 'DELETE',
+    input: byId,
+    path: '/api/tariff-components/{id}',
+  },
+  {
+    name: 'set_contract_premiums',
+    description:
+      'Neue Monatsbeiträge ab einem Tag für Bausteine eines Vertrags eintragen; frühere Beiträge bleiben als Verlauf.',
+    method: 'PUT',
+    input: contractPremiumsSchema.extend({ id: uuid }),
+    path: '/api/contracts/{id}/premiums',
+  },
   ...crud(
     'provider',
     'providers',

@@ -401,7 +401,7 @@ describe('computeErstattung — grouping & totals', () => {
 describe('computeErstattung — benefit areas the tariff does not cover', () => {
   // The way a generally non-reimbursable invoice is recorded: its positions carry a
   // benefit_category the tariff has no rule for (a Sanitätshaus-Rechnung under
-  // `hilfsmittel` in a tariff without a Hilfsmittel-Baustein), so they contribute 0 €
+  // `hilfsmittel` in a tariff that does not cover them), so they contribute 0 €
   // and stay out of R_Y / Selbstbehalt / Günstigerprüfung while the cost is recorded.
   it('yields 0 € per position and names the uncovered area', () => {
     const result = computeErstattung(
@@ -675,5 +675,47 @@ describe('computeErstattung — das Behandlungsdatum entscheidet (#639, #391)', 
     });
     expect(result.eligibleAmount).toBe(0);
     expect(result.note).toContain('gedeckelt auf 0 €');
+  });
+});
+
+describe('computeErstattung — Baustein added later (laterStarts)', () => {
+  const later = (treatmentDate: string, benefit: object = {}) =>
+    computeErstattung(
+      input({
+        positions: [
+          { category: 'zahnersatz', chargedAmount: 800, treatmentDate },
+          { category: 'ambulant', chargedAmount: 100, treatmentDate },
+        ],
+        benefits: { benefits: [{ category: 'zahnersatz', ...benefit }, { category: 'ambulant' }] },
+        coverageStart: '2020-01-01',
+        laterStarts: { zahnersatz: '2026-01-01' },
+      }),
+    ).byPosition.map((row) => row.eligible_amount);
+
+  it('covers its areas only from its own start, the others as before', () => {
+    expect(later('2025-12-31')).toEqual([0, 100]);
+    expect(later('2026-01-01')).toEqual([800, 100]);
+  });
+
+  it('counts the waiting period and the Aufbaujahre from its own start', () => {
+    expect(later('2026-05-01', { waiting_period_months: 8 })).toEqual([0, 100]);
+    expect(later('2026-09-01', { waiting_period_months: 8 })).toEqual([800, 100]);
+    const annual_staffel = [
+      { policy_year: 1, cumulative_cap: 500 },
+      { policy_year: 2, cumulative_cap: null },
+    ];
+    expect(later('2026-12-31', { annual_staffel })).toEqual([500, 100]);
+    expect(later('2027-01-01', { annual_staffel })).toEqual([800, 100]);
+  });
+
+  it('names the reason, which is not a waiting period', () => {
+    const result = computeErstattung(
+      input({
+        positions: [{ category: 'zahnersatz', chargedAmount: 80, treatmentDate: '2025-01-01' }],
+        benefits: { benefits: [{ category: 'zahnersatz' }] },
+        laterStarts: { zahnersatz: '2026-01-01' },
+      }),
+    );
+    expect(result.byCategory[0]?.note).toBe('Nicht erstattungsfähig (vor Beginn des Bausteins).');
   });
 });

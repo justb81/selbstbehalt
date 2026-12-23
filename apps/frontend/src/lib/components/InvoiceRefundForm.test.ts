@@ -2,13 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { breLadder, invoice, position } from '@selbstbehalt/shared/testing';
-import {
-  todayIso,
-  type InsuredPerson,
-  type InvoicePosition,
-  type InvoiceStatus,
-} from '@selbstbehalt/shared';
+import { breLadder, insuredPerson, invoice, position } from '@selbstbehalt/shared/testing';
+import { todayIso, type InvoicePosition, type InvoiceStatus } from '@selbstbehalt/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('#lib/api/index.js', () => ({ api: { invoices: { refund: vi.fn() } } }));
@@ -39,10 +34,10 @@ function setup(
   const { recorded = null, ...rest } = over;
   const context: InvoiceContext = {
     invoice: { ...invoice({ status: { review: 'geprüft', submission } }), positions },
-    insuredPerson: {
-      self_retention: 600,
+    insuredPerson: insuredPerson({
       bre_structure: breLadder('2025-01-01'),
-    } as InsuredPerson,
+      cover: { self_retention: 600 },
+    }),
     birthDate: null,
     history: [],
     incomplete: false,

@@ -4,7 +4,13 @@ import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import { invoice, position, provider } from '@selbstbehalt/shared/testing';
+import {
+  fullCover,
+  insuredPerson,
+  invoice,
+  position,
+  provider,
+} from '@selbstbehalt/shared/testing';
 
 // InvoiceForm is a thin wrapper around @selbstbehalt/medic-invoice-check's
 // <InvoiceReview>; stub the review so these tests exercise only the wrapper's
@@ -24,8 +30,8 @@ import type { FormPayload } from './InvoiceForm.svelte';
 import type { InvoiceWithPositions } from '@selbstbehalt/shared';
 
 const INSURED_OPTIONS = [
-  { id: 'ip-1', label: 'TestAG · Komfort', insuredPerson: {} as never },
-  { id: 'ip-2', label: 'TestAG · Basis', insuredPerson: {} as never },
+  { id: 'ip-1', label: 'TestAG · Komfort', insuredPerson: insuredPerson() },
+  { id: 'ip-2', label: 'TestAG · Basis', insuredPerson: insuredPerson() },
 ];
 
 /** With a single person there is nothing to choose. */
@@ -246,7 +252,7 @@ describe('InvoiceForm — who the invoice is for', () => {
   ].map(({ id, name, birthDate }) => ({
     id,
     label: `${name} · TestAG`,
-    insuredPerson: { id, person_id: `p-${id}`, person_name: name } as never,
+    insuredPerson: insuredPerson({ id, person_id: `p-${id}`, person_name: name }),
     birthDate,
   }));
 
@@ -429,17 +435,15 @@ describe('InvoiceForm — edit mode (wrapper)', () => {
 });
 
 describe('InvoiceForm — generally non-reimbursable invoices', () => {
-  /** A tariff that covers ambulante Behandlung but has no Hilfsmittel-Baustein. */
+  /** A tariff that covers ambulante Behandlung but no Hilfsmittel. */
   const OHNE_HILFSMITTEL = [
     {
       id: 'ip-1',
       label: 'TestAG · Komfort',
-      insuredPerson: {
+      insuredPerson: insuredPerson({
         start_date: '2020-01-01',
-        included_benefits: {
-          benefits: [{ category: 'ambulant' as const, tiers: [{ up_to: null, pct: 100 }] }],
-        },
-      } as never,
+        cover: { included_benefits: fullCover('ambulant') },
+      }),
     },
   ];
 
@@ -505,21 +509,20 @@ describe('InvoiceForm — caps that span invoices (issue #370)', () => {
     {
       id: 'ip-1',
       label: 'TestAG · Komfort',
-      insuredPerson: {
+      insuredPerson: insuredPerson({
         start_date: '2020-01-01',
-        included_benefits: {
-          benefits: [
-            {
-              category: 'hilfsmittel' as const,
-              limits: [{ scope: 'jahr' as const, max_amount: 300 }],
-            },
-            {
-              category: 'kieferorthopaedie' as const,
-              limits: [{ scope: 'behandlung' as const, max_amount: 20, age_max: 18 }],
-            },
-          ],
+        cover: {
+          included_benefits: {
+            benefits: [
+              { category: 'hilfsmittel', limits: [{ scope: 'jahr', max_amount: 300 }] },
+              {
+                category: 'kieferorthopaedie',
+                limits: [{ scope: 'behandlung', max_amount: 20, age_max: 18 }],
+              },
+            ],
+          },
         },
-      } as never,
+      }),
       birthDate: '2015-06-01',
     },
   ];

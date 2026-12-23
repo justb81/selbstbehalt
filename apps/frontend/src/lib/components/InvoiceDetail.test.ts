@@ -4,18 +4,15 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import {
   fullCover,
+  insuredPerson,
   invoice as baseInvoice,
   invoiceStatus,
   position,
+  premium,
   provider,
   STEIGERUNG_FLAG_REASON,
 } from '@selbstbehalt/shared/testing';
-import type {
-  InsuredPerson,
-  InvoiceStatus,
-  InvoiceWithPositions,
-  Submission,
-} from '@selbstbehalt/shared';
+import type { InvoiceStatus, InvoiceWithPositions, Submission } from '@selbstbehalt/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('#lib/api/index.js', () => ({
@@ -55,17 +52,16 @@ import InvoiceDetail from './InvoiceDetail.svelte';
 const invoices = vi.mocked(api.invoices);
 const providers = vi.mocked(api.providers);
 
-const PERSON = {
-  id: 'ip-1',
+const PERSON = insuredPerson({
   person_id: 'p-child',
   person_name: 'Emma Berger',
-  contract_id: 'c-1',
-  self_retention: 300,
-  monthly_premium: 100,
-  bre_structure: null,
-  included_benefits: fullCover('ambulant'),
   start_date: '2020-01-01',
-} as InsuredPerson;
+  cover: {
+    self_retention: 300,
+    premiums: premium(100),
+    included_benefits: fullCover('ambulant'),
+  },
+});
 
 type InvoiceOver = Omit<Partial<InvoiceWithPositions>, 'status'> & {
   status?: Partial<InvoiceStatus>;

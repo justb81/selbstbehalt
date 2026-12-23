@@ -20,7 +20,7 @@ import {
 } from '@selbstbehalt/shared';
 
 import { clarificationFindings } from './clarification.js';
-import { aggregateByYear, type GCP_YearAggregate } from './guenstiger-pruefung.js';
+import { aggregateByYear } from './guenstiger-pruefung.js';
 import {
   classifyInvoiceDue,
   type DueInvoice,
@@ -61,18 +61,16 @@ export function createRadarLookup(
   const persons = new Map(
     insuredPersons.map((person) => [
       person.id,
-      { person, years: aggregateByYear(byPerson.get(person.id) ?? []) },
+      { person, years: aggregateByYear(byPerson.get(person.id) ?? [], person.components) },
     ]),
   );
 
   return (insuredPersonId, year) => {
     const entry = persons.get(insuredPersonId);
     if (!entry) return null;
-    const { person, years } = entry;
-    const row: GCP_YearAggregate | undefined = years.find((y) => y.year === year);
     return radarForPerson(
-      person,
-      { R_Y: row?.R_Y ?? 0, alreadyReimbursed: row?.alreadyReimbursed ?? 0 },
+      entry.person,
+      entry.years,
       year,
       { discountRate, claimFreeProbability },
       asOf,

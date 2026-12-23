@@ -20,6 +20,7 @@
  */
 
 import {
+  brePremiumOfYear,
   roundCents,
   type BREStructure,
   type DateInput,
@@ -29,14 +30,17 @@ import {
 import {
   calculateBRELadderNPV,
   calculateGCP,
-  isStreakBroken,
+  emptyYear,
+  settleYear,
   type GCP_Result,
+  type GCP_YearAggregate,
   type GCP_YearInput,
 } from '#lib/utils/guenstiger-pruefung.js';
 
 /**
  * The four everyday states of the Ampel (architecture §8.5.1 / §8.5.3):
- * - `unter_sb` — R_Y ≤ S: submitting is inconsequential (no refund, streak safe).
+ * - `unter_sb` — no component pays out (R_Y ≤ S): submitting is inconsequential (no
+ *   refund, streak safe).
  * - `sb_erreicht_unter_schwelle` — S < R_Y ≤ threshold: submitting now still costs
  *   more BRE than it returns; waiting/self-paying preserves the streak.
  * - `ueber_schwelle` — R_Y > threshold: submitting the whole year is worthwhile.
@@ -46,14 +50,8 @@ import {
 export type SBRadarState =
   'unter_sb' | 'sb_erreicht_unter_schwelle' | 'ueber_schwelle' | 'bereits_gebrochen';
 
-/**
- * Inputs for {@link computeSelbstbehaltRadar}: the engine's year input, with
- * `R_Y` (architecture §8.5.1; from the positions roll-up) in place of
- * `erstattungsBetrag` and a BRE ladder that may be missing.
- */
-export type SBRadarInput = Omit<GCP_YearInput, 'erstattungsBetrag' | 'breStructure'> & {
-  /** Cumulative relevant amount R_Y for the year. */
-  R_Y: number;
+/** Inputs for {@link computeSelbstbehaltRadar}: the engine's, with a ladder that may be missing. */
+export type SBRadarInput = Omit<GCP_YearInput, 'breStructure'> & {
   /** The insured person's BRE ladder, or `null` when none is configured. */
   breStructure: BREStructure | null;
 };
@@ -64,7 +62,7 @@ export interface SBRadar {
   year: number;
   /** Cumulative relevant amount R_Y for the year. */
   R_Y: number;
-  /** Annual deductible S. */
+  /** Annual deductible S (`GCP_Settlement.selbstbehalt`). */
   selbstbehalt: number;
   /**
    * Potential NPV(ΔBRE) — the BRE loss submitting *would* incur once the year
@@ -72,7 +70,10 @@ export interface SBRadar {
    * 0 there). Zero when the streak is already broken or no BRE ladder is configured.
    */
   npvThreshold: number;
-  /** Submit threshold `S + npvThreshold` — the second thermometer marker. */
+  /**
+   * Submit threshold, the second thermometer marker: `S + npvThreshold`, plus what is left
+   * of the main component's deductible where only another component pays out so far.
+   */
   gcpThreshold: number;
   /** SB exhaustion `min(R_Y, S) / S`, clamped to [0, 1]; `1` when S ≤ 0. */
   sbExhaustion: number;
@@ -113,63 +114,37 @@ export function ampelPriority(state: SBRadarState): number {
  * (current) Leistungsjahr. See {@link SBRadar} for the returned figures.
  */
 export function computeSelbstbehaltRadar(input: SBRadarInput): SBRadar {
-  const {
-    year,
-    R_Y,
-    alreadyReimbursed,
-    selbstbehalt,
-    breStructure,
-    monthlyPremium,
-    discountRate,
-    claimFreeProbability,
-    payoutMonth,
-    asOf,
-  } = input;
-
-  const alreadyBroken = isStreakBroken(alreadyReimbursed, selbstbehalt);
+  const { year, components, breStructure, ...forecast } = input;
+  const settled = settleYear(components);
+  const { selbstbehalt, refundAfterDeductible, breaksStreak, alreadyBroken } = settled;
+  const R_Y = settled.relevantAmount;
 
   // Full verdict via the shared engine (null when no ladder — same as /insured/[id]).
-  const gcp = breStructure
-    ? calculateGCP({
-        year,
-        erstattungsBetrag: R_Y,
-        alreadyReimbursed,
-        selbstbehalt,
-        breStructure,
-        monthlyPremium,
-        discountRate,
-        claimFreeProbability,
-        payoutMonth,
-        asOf,
-      })
-    : null;
+  const gcp = breStructure ? calculateGCP({ year, components, breStructure, ...forecast }) : null;
 
   // Potential NPV(ΔBRE) for the threshold marker — full, even below S. Zero when the
-  // streak is already broken (no further BRE to lose) or no ladder is configured.
+  // streak is already broken (no further BRE to lose), when only a component outside the
+  // BRE pays out, or when no ladder is configured.
+  const nothingToLose = alreadyBroken || (refundAfterDeductible > 0 && !breaksStreak);
   const npvThreshold =
-    breStructure && !alreadyBroken
-      ? calculateBRELadderNPV({
-          year,
-          breStructure,
-          monthlyPremium,
-          discountRate,
-          claimFreeProbability,
-          payoutMonth,
-          asOf,
-        }).npv
+    breStructure && !nothingToLose
+      ? calculateBRELadderNPV({ year, breStructure, ...forecast }).npv
       : 0;
-
-  const gcpThreshold = roundCents(selbstbehalt + npvThreshold);
-  const restBisEinreichen = roundCents(Math.max(0, gcpThreshold - R_Y));
-  const sbExhaustion = selbstbehalt > 0 ? Math.min(1, Math.max(0, R_Y / selbstbehalt)) : 1;
 
   const state: SBRadarState = alreadyBroken
     ? 'bereits_gebrochen'
-    : R_Y > gcpThreshold
-      ? 'ueber_schwelle'
-      : R_Y > selbstbehalt
-        ? 'sb_erreicht_unter_schwelle'
-        : 'unter_sb';
+    : refundAfterDeductible === 0
+      ? 'unter_sb'
+      : refundAfterDeductible > npvThreshold
+        ? 'ueber_schwelle'
+        : 'sb_erreicht_unter_schwelle';
+
+  // Further costs first fill the main component's deductible before they are paid out. Below
+  // S that rest is part of `selbstbehalt` already.
+  const stillToFill = state === 'sb_erreicht_unter_schwelle' ? settled.openDeductible : 0;
+  const gcpThreshold = roundCents(selbstbehalt + npvThreshold + stillToFill);
+  const restBisEinreichen = roundCents(Math.max(0, gcpThreshold - R_Y));
+  const sbExhaustion = selbstbehalt > 0 ? Math.min(1, Math.max(0, R_Y / selbstbehalt)) : 1;
 
   return {
     year,
@@ -186,23 +161,22 @@ export function computeSelbstbehaltRadar(input: SBRadarInput): SBRadar {
 }
 
 /**
- * {@link computeSelbstbehaltRadar} for one versicherte Person: the tariff side
- * comes from the person, the forecast parameters from the settings.
+ * {@link computeSelbstbehaltRadar} for one versicherte Person: the tariff side comes from
+ * the person, the forecast parameters from the settings. `years` are the person's
+ * aggregates; a year without invoices is a real zero.
  */
 export function radarForPerson(
-  person: Pick<InsuredPerson, 'self_retention' | 'bre_structure' | 'monthly_premium'>,
-  amounts: Pick<SBRadarInput, 'R_Y' | 'alreadyReimbursed'>,
+  person: Pick<InsuredPerson, 'components' | 'bre_structure'>,
+  years: readonly GCP_YearAggregate[],
   year: number,
   settings: Pick<SBRadarInput, 'discountRate' | 'claimFreeProbability'>,
   asOf?: DateInput,
 ): SBRadar {
   return computeSelbstbehaltRadar({
     year,
-    R_Y: amounts.R_Y,
-    alreadyReimbursed: amounts.alreadyReimbursed,
-    selbstbehalt: person.self_retention,
+    components: years.find((y) => y.year === year)?.components ?? emptyYear(person.components),
     breStructure: person.bre_structure ?? null,
-    monthlyPremium: person.monthly_premium,
+    premiumOf: (y) => brePremiumOfYear(person.components, y),
     discountRate: settings.discountRate,
     claimFreeProbability: settings.claimFreeProbability,
     asOf,
