@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.1](https://github.com/justb81/selbstbehalt/compare/v1.18.0...v1.18.1) (2026-12-26)
+
+### Build System
+
+- **deps:** bump the actions-all group across 1 directory with 2 updates ([#657](https://github.com/justb81/selbstbehalt/issues/657)) ([af7751a](https://github.com/justb81/selbstbehalt/commit/af7751ad13f5f5bfd5252e8959ccbaa006f1ece1))
+- **deps:** bump the npm-minor-patch group with 5 updates ([#658](https://github.com/justb81/selbstbehalt/issues/658)) ([4439dd0](https://github.com/justb81/selbstbehalt/commit/4439dd0b5acfdba4e079921477c14a8a0aadad90))
+
 ## [1.18.0](https://github.com/justb81/selbstbehalt/compare/v1.17.0...v1.18.0) (2026-12-23)
 
 ### Features
