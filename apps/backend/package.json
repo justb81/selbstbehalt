@@ -21,7 +21,7 @@
   "dependencies": {
     "@hono/node-server": "^2.1.13",
     "@hono/zod-validator": "^0.9.1",
-    "@modelcontextprotocol/server": "^2.5.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@selbstbehalt/fee-rules": "workspace:*",
     "@selbstbehalt/shared": "workspace:*",
     "better-sqlite3": "^13.2.0",
@@ -30,7 +30,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "^2.5.0",
+    "@modelcontextprotocol/client": "^2.6.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.12",
     "drizzle-kit": "^0.31.11",
